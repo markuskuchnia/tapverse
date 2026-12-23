@@ -23,6 +23,12 @@ Dann im Browser `http://localhost:5173` öffnen.
 - Computer: **Leertaste** (oder Klick), **Escape** = zurück
 - Tablet/Handy: **Tippen**
 
+## Online stellen (GitHub Pages)
+
+Jeder Push auf `main` testet, baut und veröffentlicht das Spiel automatisch
+(`.github/workflows/deploy.yml`). Einmalig im GitHub-Repo einstellen:
+**Settings → Pages → Source: GitHub Actions**.
+
 ## Prüfen
 
 ```bash
