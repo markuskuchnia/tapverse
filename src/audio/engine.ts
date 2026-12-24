@@ -17,6 +17,8 @@ interface Player {
   pad: GainNode;
   step: number;
   nextTime: number;
+  /** Audio time of step 0. */
+  startTime: number;
 }
 
 /** Plays the generated music and the sound effects with Web Audio. */
@@ -61,6 +63,23 @@ export class AudioEngine implements AudioApi {
     if (!this.ctx) return;
     this.fadeOut();
     if (id) this.start(id);
+  }
+
+  restartMusic(id: string): void {
+    this.wanted = id;
+    if (!this.ctx) return;
+    this.fadeOut(0.05);
+    this.start(id, 0.01);
+  }
+
+  stopMusic(): void {
+    this.wanted = null;
+    this.fadeOut(0.08);
+  }
+
+  musicTime(): number | null {
+    if (!this.ctx || !this.player || this.ctx.state !== 'running') return null;
+    return this.ctx.currentTime - this.player.startTime;
   }
 
   sfx(name: SfxName, pitch = 0): void {
@@ -111,7 +130,7 @@ export class AudioEngine implements AudioApi {
     this.noise = createNoise(ctx);
   }
 
-  private start(id: string): void {
+  private start(id: string, fadeIn = FADE): void {
     const ctx = this.ctx;
     const track = TRACKS[id];
     if (!ctx || !track || !this.musicBus || !this.fxIn) return;
@@ -121,16 +140,17 @@ export class AudioEngine implements AudioApi {
     const pad = ctx.createGain();
     for (const g of [out, fx]) {
       g.gain.setValueAtTime(0, now);
-      g.gain.linearRampToValueAtTime(1, now + FADE);
+      g.gain.linearRampToValueAtTime(1, now + fadeIn);
     }
     out.connect(this.musicBus);
     fx.connect(this.fxIn);
     pad.connect(out);
     this.delay?.delayTime.setValueAtTime((60 / track.bpm) * 0.75, now);
-    this.player = { track, out, fx, pad, step: 0, nextTime: now + 0.06 };
+    const startTime = now + 0.06;
+    this.player = { track, out, fx, pad, step: 0, nextTime: startTime, startTime };
   }
 
-  private fadeOut(): void {
+  private fadeOut(duration = FADE): void {
     const ctx = this.ctx;
     const p = this.player;
     if (!ctx || !p) return;
@@ -138,12 +158,12 @@ export class AudioEngine implements AudioApi {
     for (const g of [p.out, p.fx]) {
       g.gain.cancelScheduledValues(now);
       g.gain.setValueAtTime(g.gain.value, now);
-      g.gain.linearRampToValueAtTime(0, now + FADE);
+      g.gain.linearRampToValueAtTime(0, now + duration);
     }
     setTimeout(() => {
       p.out.disconnect();
       p.fx.disconnect();
-    }, (FADE + 3) * 1000);
+    }, (duration + 3) * 1000);
     this.player = null;
   }
 
@@ -151,8 +171,12 @@ export class AudioEngine implements AudioApi {
     const ctx = this.ctx;
     const p = this.player;
     if (!ctx || !p || ctx.state !== 'running') return;
-    if (p.nextTime < ctx.currentTime - 0.2) p.nextTime = ctx.currentTime + 0.05;
     const stepDur = 60 / p.track.bpm / 4;
+    if (p.nextTime < ctx.currentTime - 0.2) {
+      const shift = ctx.currentTime + 0.05 - p.nextTime;
+      p.nextTime += shift;
+      p.startTime += shift;
+    }
     const swing = STYLES[p.track.style].swing * stepDur;
     while (p.nextTime < ctx.currentTime + LOOKAHEAD) {
       if (this.musicOn) {

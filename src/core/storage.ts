@@ -1,5 +1,27 @@
 export type Device = 'computer' | 'touch';
 
+export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop';
+export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop'];
+
+/**
+ * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town).
+ * Every game uses the fields it needs and ignores the rest.
+ */
+export interface GameSave {
+  /** This game's own coins. */
+  coins: number;
+  /** Best score (or best level, as the game defines it). */
+  best: number;
+  /** Current or highest unlocked level, as the game defines it. Starts at 1. */
+  level: number;
+  /** Bought items; always contains 'classic'. */
+  owned: string[];
+  /** Selected item, one of owned. */
+  selected: string;
+  /** Free per-game numbers, e.g. best percent per level: { 'level-1': 100 }. */
+  progress: Record<string, number>;
+}
+
 export interface SaveData {
   device: Device | null;
   /** Each game has its own coins. */
@@ -12,6 +34,11 @@ export interface SaveData {
   selectedWorld: string;
   ownedBlocks: string[];
   selectedBlock: string;
+  beat: GameSave;
+  spin: GameSave;
+  hop: GameSave;
+  /** Game opened last; shown big on the home screen. */
+  lastGame: GameId;
   musicOn: boolean;
   sfxOn: boolean;
 }
@@ -24,6 +51,11 @@ export interface KeyValueStore {
 const KEY = 'tapverse.save.v1';
 const DEFAULT_SKIN = 'classic';
 const DEFAULT_BLOCK = 'classic';
+const DEFAULT_ITEM = 'classic';
+
+export function defaultGameSave(): GameSave {
+  return { coins: 0, best: 0, level: 1, owned: [DEFAULT_ITEM], selected: DEFAULT_ITEM, progress: {} };
+}
 
 export function defaultSave(): SaveData {
   return {
@@ -37,6 +69,10 @@ export function defaultSave(): SaveData {
     selectedWorld: 'meadow',
     ownedBlocks: [DEFAULT_BLOCK],
     selectedBlock: DEFAULT_BLOCK,
+    beat: defaultGameSave(),
+    spin: defaultGameSave(),
+    hop: defaultGameSave(),
+    lastGame: 'beat',
     musicOn: true,
     sfxOn: true,
   };
@@ -53,6 +89,24 @@ function ownedList(v: unknown, always: string): string[] {
 
 function selection(v: unknown, owned: string[], fallback: string): string {
   return typeof v === 'string' && owned.includes(v) ? v : fallback;
+}
+
+function parseGameSave(v: unknown): GameSave {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return defaultGameSave();
+  const o = v as Record<string, unknown>;
+  const owned = ownedList(o.owned, DEFAULT_ITEM);
+  const progress: Record<string, number> = {};
+  if (typeof o.progress === 'object' && o.progress !== null && !Array.isArray(o.progress)) {
+    for (const [k, n] of Object.entries(o.progress as Record<string, unknown>)) progress[k] = nonNegativeInt(n);
+  }
+  return {
+    coins: nonNegativeInt(o.coins),
+    best: nonNegativeInt(o.best),
+    level: Math.max(1, nonNegativeInt(o.level)),
+    owned,
+    selected: selection(o.selected, owned, DEFAULT_ITEM),
+    progress,
+  };
 }
 
 /** Parses stored data defensively: anything broken falls back to defaults. */
@@ -75,6 +129,10 @@ export function parseSave(raw: string | null): SaveData {
       selectedWorld: typeof o.selectedWorld === 'string' ? o.selectedWorld : fallback.selectedWorld,
       ownedBlocks,
       selectedBlock: selection(o.selectedBlock, ownedBlocks, DEFAULT_BLOCK),
+      beat: parseGameSave(o.beat),
+      spin: parseGameSave(o.spin),
+      hop: parseGameSave(o.hop),
+      lastGame: GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,
       musicOn: o.musicOn !== false,
       sfxOn: o.sfxOn !== false,
     };

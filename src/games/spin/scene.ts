@@ -1,0 +1,838 @@
+import { clamp, smoothstep } from '../../core/math';
+import { Particles, rand } from '../../core/particles';
+import type { AppContext, Direction, Scene } from '../../core/scene';
+import {
+  H,
+  W,
+  backButton,
+  clickButtons,
+  drawButton,
+  drawCircle,
+  drawCoin,
+  drawCoinCounter,
+  drawGlow,
+  drawPanel,
+  drawText,
+  fillRoundRect,
+  type Button,
+} from '../../core/ui';
+import { drawBall, findBall, trailColor } from './balls';
+import { SPIN } from './config';
+import { SpinHubScene } from './hub';
+import {
+  TAU,
+  angleDiff,
+  cellAt,
+  generateLevel,
+  levelBonusCoins,
+  levelPoints,
+  localUnderBall,
+  ringCoins,
+  ringOffset,
+  ringPoints,
+  ringY,
+  startBall,
+  stepBall,
+  type Ball,
+  type BallEvent,
+  type Level,
+} from './logic';
+import { DANGER, PALETTES, type Palette } from './palettes';
+import { drawBackground, drawPillar, drawRing, ringPaint, ringPoint, solidArcs, type Half, type TowerView } from './tower';
+
+type State = 'playing' | 'dying' | 'complete' | 'over';
+
+const VIEW: TowerView = { cx: W / 2, s: 1 };
+const TILT = SPIN.tilt;
+const MAX_SHARDS = 180;
+const MAX_SPLATS = 24;
+
+interface Shard {
+  pts: number[];
+  x: number;
+  /** World y. */
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  vr: number;
+  age: number;
+  life: number;
+  color: string;
+  side: string;
+}
+
+interface Splat {
+  ring: number;
+  /** Ring angle. */
+  angle: number;
+  age: number;
+  color: string;
+  seed: number;
+}
+
+interface Popup {
+  text: string;
+  x: number;
+  /** World y. */
+  y: number;
+  age: number;
+  color: string;
+  size: number;
+}
+
+export class SpinScene implements Scene {
+  private readonly app: AppContext;
+  private readonly particles = new Particles();
+  private levelNo: number;
+  private level!: Level;
+  private ball: Ball = startBall();
+  private state: State = 'playing';
+  private rot = 0;
+  private rotVel = 0;
+  private keyLeft = false;
+  private keyRight = false;
+  private dragX: number | null = null;
+  private rotated = false;
+  private t = 0;
+  private levelTime = 0;
+  private timer = 0;
+  private camY = 0;
+  private camTarget = 0;
+  private score = 0;
+  private scorePop = 0;
+  private coinsRun = 0;
+  private ringsPassed = 0;
+  private squash = 0;
+  private shake = 0;
+  private flash = 0;
+  private flashColor = '255,255,255';
+  private trailTimer = 0;
+  private newBest = false;
+  private bonusCoins = 0;
+  private broken = new Set<number>();
+  private coinsTaken = new Set<number>();
+  private ringFlash = new Map<number, number>();
+  private shards: Shard[] = [];
+  private splats: Splat[] = [];
+  private popups: Popup[] = [];
+  private banner: { text: string; sub: string; age: number } | null = null;
+
+  constructor(app: AppContext) {
+    this.app = app;
+    this.levelNo = Math.max(1, app.save.spin.level);
+    this.startLevel(this.levelNo, false);
+  }
+
+  private get pal(): Palette {
+    return PALETTES[this.level.palette];
+  }
+
+  private startLevel(n: number, keepScore: boolean): void {
+    this.levelNo = n;
+    this.level = generateLevel(n);
+    this.ball = startBall();
+    this.state = 'playing';
+    this.rot = this.level.startRot;
+    this.rotVel = 0;
+    this.levelTime = 0;
+    this.timer = 0;
+    this.camTarget = ringY(this.level, 0) - SPIN.bounceScreenY;
+    this.camY = this.camTarget;
+    if (!keepScore) {
+      this.score = 0;
+      this.coinsRun = 0;
+      this.newBest = false;
+    }
+    this.ringsPassed = 0;
+    this.squash = 0;
+    this.broken.clear();
+    this.coinsTaken.clear();
+    this.ringFlash.clear();
+    this.shards = [];
+    this.splats = [];
+    this.popups = [];
+    this.particles.clear();
+    this.banner = { text: `Level ${n}`, sub: this.pal.name, age: 0 };
+    this.app.audio.playMusic(this.level.music);
+  }
+
+  // ------------------------------------------------------------ input
+
+  onKey(dir: Direction, down: boolean): void {
+    if (dir === 'left') this.keyLeft = down;
+    if (dir === 'right') this.keyRight = down;
+    if (down && (dir === 'left' || dir === 'right')) this.rotated = true;
+  }
+
+  onPointerDown(x: number, y: number): void {
+    if (clickButtons(this.buttons(), x, y, this.app.audio)) return;
+    this.dragX = x;
+  }
+
+  onPointerMove(x: number): void {
+    if (this.dragX === null) return;
+    const dx = x - this.dragX;
+    this.dragX = x;
+    if (this.state === 'over') return;
+    this.rot -= dx * SPIN.dragFactor;
+    if (Math.abs(dx) > 0.5) this.rotated = true;
+  }
+
+  onPointerUp(): void {
+    this.dragX = null;
+  }
+
+  onRelease(): void {
+    // window lost focus: let go of everything
+    this.keyLeft = false;
+    this.keyRight = false;
+    this.dragX = null;
+  }
+
+  onAction(): void {
+    if (this.state === 'over' && this.timer > 0.4) this.restart();
+  }
+
+  onBack(): void {
+    this.saveBest();
+    this.app.setScene(new SpinHubScene(this.app));
+  }
+
+  private restart(): void {
+    this.startLevel(this.levelNo, false);
+  }
+
+  private buttons(): Button[] {
+    const list: Button[] = [backButton(() => this.onBack())];
+    if (this.state === 'over') {
+      list.push(
+        {
+          x: 75,
+          y: 532,
+          w: 300,
+          h: 70,
+          label: 'Nochmal',
+          sub: this.app.isTouch ? undefined : 'Leertaste',
+          color: '#ffa13d',
+          onClick: () => this.restart(),
+        },
+        {
+          x: 75,
+          y: 620,
+          w: 300,
+          h: 50,
+          label: 'Menü',
+          size: 22,
+          color: '#5d7896',
+          textColor: '#ffffff',
+          onClick: () => this.onBack(),
+        },
+      );
+    }
+    return list;
+  }
+
+  // ------------------------------------------------------------ rules and effects
+
+  private saveBest(): void {
+    const save = this.app.save.spin;
+    if (this.score > save.best) {
+      save.best = this.score;
+      this.newBest = true;
+    }
+    this.app.persist();
+  }
+
+  private addCoins(n: number): void {
+    if (n <= 0) return;
+    this.app.save.spin.coins += n;
+    this.coinsRun += n;
+    this.app.persist();
+  }
+
+  private ballScreenX(): number {
+    return VIEW.cx;
+  }
+
+  /** Screen y where the ball touches the ring surface. */
+  private contactY(worldY: number): number {
+    return worldY - this.camY + SPIN.ballPath * TILT;
+  }
+
+  private popup(text: string, color = '#ffffff', size = 26, dx = 0): void {
+    this.popups.push({ text, x: this.ballScreenX() + 60 + dx, y: this.ball.y - 20, age: 0, color, size });
+  }
+
+  private shatter(index: number, smash: boolean): void {
+    const ring = this.level.rings[index];
+    const y0 = ring.y - this.camY;
+    const w = this.rot + ringOffset(ring, this.levelTime);
+    const pal = this.pal;
+    const midR = (SPIN.pillarRadius + SPIN.ringOuter) / 2;
+    for (const arc of solidArcs(ring)) {
+      const n = Math.max(1, Math.ceil(arc.size / 0.36));
+      for (let k = 0; k < n; k++) {
+        const a0 = arc.start + (arc.size * k) / n + w;
+        const a1 = arc.start + (arc.size * (k + 1)) / n + w;
+        const mid = (a0 + a1) / 2;
+        const danger = cellAt(ring, mid - w, this.levelTime) === 'danger';
+        for (const [r0, r1] of [
+          [SPIN.pillarRadius, midR],
+          [midR, SPIN.ringOuter],
+        ]) {
+          const raw = [
+            ringPoint(VIEW, y0, a0, r0),
+            ringPoint(VIEW, y0, a0, r1),
+            ringPoint(VIEW, y0, mid, r1),
+            ringPoint(VIEW, y0, a1, r1),
+            ringPoint(VIEW, y0, a1, r0),
+          ];
+          const cx = raw.reduce((s, p) => s + p[0], 0) / raw.length;
+          const cy = raw.reduce((s, p) => s + p[1], 0) / raw.length;
+          const speed = rand(120, smash ? 420 : 300) * (r1 / SPIN.ringOuter + 0.3);
+          if (this.shards.length >= MAX_SHARDS) this.shards.shift();
+          this.shards.push({
+            pts: raw.flatMap((p) => [p[0] - cx, p[1] - cy]),
+            x: cx,
+            y: cy + this.camY,
+            vx: Math.cos(mid) * speed,
+            vy: Math.sin(mid) * speed * 0.5 - rand(60, smash ? 340 : 220),
+            rot: 0,
+            vr: rand(-4, 4),
+            age: 0,
+            life: rand(0.5, 0.85),
+            color: danger ? DANGER.hot : pal.ring,
+            side: danger ? DANGER.side : pal.ringSide,
+          });
+        }
+      }
+    }
+    // a ring of light where it was
+    this.particles.burst(VIEW.cx, ring.y, smash ? 26 : 12, () => {
+      const a = rand(0, TAU);
+      const r = rand(SPIN.pillarRadius, SPIN.ringOuter);
+      return {
+        x: VIEW.cx + Math.cos(a) * r,
+        y: ring.y + Math.sin(a) * r * TILT,
+        vx: Math.cos(a) * rand(40, 160),
+        vy: rand(-160, -20),
+        life: rand(0.3, 0.6),
+        size: rand(2, 3.5),
+        color: smash ? (Math.random() < 0.5 ? '#ffb347' : '#ffffff') : '#ffffff',
+        shape: 'spark',
+        glow: true,
+        drag: 2,
+      };
+    });
+  }
+
+  private handle(e: BallEvent): void {
+    const ballDesign = findBall(this.app.save.spin.selected);
+    switch (e.type) {
+      case 'bounce': {
+        this.squash = 1;
+        this.app.audio.sfx('bounce', e.streak);
+        this.ringFlash.set(e.ring, 1);
+        if (this.splats.length >= MAX_SPLATS) this.splats.shift();
+        this.splats.push({ ring: e.ring, angle: e.angle, age: 0, color: trailColor(ballDesign, this.t), seed: Math.random() * 100 });
+        const cy = this.level.rings[e.ring].y + SPIN.ballPath * TILT;
+        this.particles.burst(this.ballScreenX(), cy, 7, () => ({
+          vx: rand(-140, 140),
+          vy: rand(-220, -60),
+          gravity: 900,
+          life: rand(0.25, 0.45),
+          size: rand(2, 3.5),
+          color: trailColor(ballDesign, this.t),
+        }));
+        if (e.streak >= 2) this.shake = Math.max(this.shake, 0.12);
+        if (e.shielded) {
+          this.popup('Glück gehabt!', '#7cffb2', 22);
+          this.app.audio.sfx('perfect');
+        }
+        break;
+      }
+      case 'pass':
+      case 'smash': {
+        this.broken.add(e.ring);
+        const pts = ringPoints(e.streak, this.levelNo);
+        this.score += pts;
+        this.scorePop = 1;
+        const before = this.ringsPassed;
+        this.ringsPassed += 1;
+        this.addCoins(ringCoins(before, this.ringsPassed));
+        this.shatter(e.ring, e.type === 'smash');
+        this.popup(`+${pts}`, e.streak >= 3 ? '#ffcf5a' : '#ffffff', 24 + Math.min(14, e.streak * 3));
+        const ring = this.level.rings[e.ring];
+        if (ring.coin !== null && !this.coinsTaken.has(e.ring) && Math.abs(angleDiff(e.angle, ring.coin)) < 0.45) {
+          this.coinsTaken.add(e.ring);
+          this.addCoins(1);
+          this.app.audio.sfx('coin');
+          this.particles.burst(this.ballScreenX(), ring.y - 20, 14, () => ({
+            vx: rand(-160, 160),
+            vy: rand(-160, 160),
+            drag: 3,
+            life: rand(0.3, 0.6),
+            size: rand(2, 3.5),
+            color: Math.random() < 0.5 ? '#ffcf9e' : '#ffffff',
+            shape: 'spark',
+            glow: true,
+          }));
+          this.popup('+1 Münze', '#ffcf9e', 20, -140);
+        }
+        if (e.type === 'smash') {
+          this.app.audio.sfx('smash', 10);
+          this.app.audio.sfx('shatter');
+          this.shake = Math.max(this.shake, 0.4);
+          this.flash = 0.5;
+          this.flashColor = '255,170,60';
+          this.popup('WUMMS!', '#ff9a3d', 34, -10);
+        } else {
+          this.app.audio.sfx('smash', e.streak);
+          if (e.streak >= 2) this.shake = Math.max(this.shake, 0.06 + e.streak * 0.03);
+        }
+        break;
+      }
+      case 'fire':
+        this.app.audio.sfx('fire');
+        this.popup('🔥 Feuerball!', '#ffb347', 26, -10);
+        this.flash = 0.25;
+        this.flashColor = '255,140,40';
+        break;
+      case 'die': {
+        this.state = 'dying';
+        this.timer = 0;
+        this.shake = 0.5;
+        this.flash = 0.8;
+        this.flashColor = '255,60,70';
+        this.app.audio.sfx('crash');
+        const color = trailColor(ballDesign, this.t);
+        const cy = this.ball.y - SPIN.ballRadius + SPIN.ballPath * TILT;
+        this.particles.burst(this.ballScreenX(), cy, 34, (i) => ({
+          vx: rand(-300, 300),
+          vy: rand(-420, 40),
+          gravity: 1300,
+          life: rand(0.6, 1.1),
+          size: rand(2.5, 5.5),
+          color: i % 4 === 0 ? '#ffffff' : i % 4 === 1 ? DANGER.hot : color,
+          shape: i % 2 === 0 ? 'square' : 'circle',
+          spin: rand(-10, 10),
+        }));
+        break;
+      }
+      case 'finish': {
+        this.state = 'complete';
+        this.timer = 0;
+        this.squash = 1;
+        this.score += levelPoints(this.levelNo);
+        this.scorePop = 1;
+        this.bonusCoins = levelBonusCoins(this.levelNo);
+        this.addCoins(this.bonusCoins);
+        const save = this.app.save.spin;
+        save.level = Math.max(save.level, this.levelNo + 1);
+        this.saveBest();
+        this.app.audio.sfx('win');
+        this.flash = 0.6;
+        this.flashColor = '255,255,255';
+        this.ringFlash.set(this.level.rings.length, 1);
+        const fy = this.level.finishY;
+        this.particles.burst(VIEW.cx, fy, 60, () => ({
+          x: VIEW.cx + rand(-150, 150),
+          y: fy + rand(-30, 30),
+          vx: rand(-260, 260),
+          vy: rand(-720, -260),
+          gravity: 900,
+          life: rand(0.9, 1.6),
+          size: rand(3, 6),
+          color: `hsl(${Math.floor(rand(0, 360))}, 95%, 65%)`,
+          shape: Math.random() < 0.5 ? 'square' : 'spark',
+          spin: rand(-8, 8),
+          glow: true,
+        }));
+        this.banner = { text: 'Level geschafft!', sub: `+${this.bonusCoins} Münzen`, age: 0 };
+        break;
+      }
+    }
+  }
+
+  update(dt: number): void {
+    this.t += dt;
+    this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.shake = Math.max(0, this.shake - dt);
+    this.scorePop = Math.max(0, this.scorePop - dt * 4);
+    this.squash = Math.max(0, this.squash - dt * 7);
+    this.particles.update(dt);
+    for (const [k, v] of this.ringFlash) {
+      if (v - dt * 4 <= 0) this.ringFlash.delete(k);
+      else this.ringFlash.set(k, v - dt * 4);
+    }
+    for (const s of this.shards) {
+      s.age += dt;
+      s.vy += 1100 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.rot += s.vr * dt;
+    }
+    this.shards = this.shards.filter((s) => s.age < s.life);
+    for (const s of this.splats) s.age += dt;
+    this.splats = this.splats.filter((s) => s.age < 2.6);
+    for (const p of this.popups) p.age += dt;
+    this.popups = this.popups.filter((p) => p.age < 0.9);
+    if (this.banner) {
+      this.banner.age += dt;
+      if (this.banner.age > 2) this.banner = null;
+    }
+
+    // rotation by keys (smooth start and stop)
+    const want = (this.keyLeft ? 1 : 0) - (this.keyRight ? 1 : 0);
+    const target = this.state === 'over' ? 0 : want * SPIN.keySpeed;
+    this.rotVel += (target - this.rotVel) * Math.min(1, SPIN.keyAccel * dt);
+    this.rot += this.rotVel * dt;
+
+    switch (this.state) {
+      case 'playing': {
+        this.levelTime += dt;
+        const events = stepBall(this.level, this.ball, this.rot, this.levelTime, dt);
+        for (const e of events) this.handle(e);
+        this.emitTrail(dt);
+        break;
+      }
+      case 'dying':
+        this.levelTime += dt;
+        this.timer += dt;
+        if (this.timer > 0.9) {
+          this.state = 'over';
+          this.timer = 0;
+          this.saveBest();
+        }
+        break;
+      case 'complete':
+        this.levelTime += dt;
+        this.timer += dt;
+        if (this.timer > 1.9) this.startLevel(this.levelNo + 1, true);
+        break;
+      case 'over':
+        this.timer += dt;
+        break;
+    }
+
+    this.camTarget = Math.max(this.camTarget, this.ball.y - SPIN.bounceScreenY);
+    this.camY += (this.camTarget - this.camY) * Math.min(1, dt * 9);
+  }
+
+  private emitTrail(dt: number): void {
+    this.trailTimer -= dt;
+    if (this.trailTimer > 0) return;
+    this.trailTimer = 0.016;
+    const r = SPIN.ballRadius;
+    const cy = this.ball.y - r + SPIN.ballPath * TILT;
+    const x = this.ballScreenX();
+    if (this.ball.burning) {
+      for (let i = 0; i < 2; i++) {
+        this.particles.emit({
+          x: x + rand(-r * 0.7, r * 0.7),
+          y: cy + rand(-r * 0.3, r * 0.5),
+          vx: rand(-30, 30),
+          vy: rand(-260, -120),
+          life: rand(0.25, 0.45),
+          size: rand(4, 7),
+          color: Math.random() < 0.5 ? '#ff7a1f' : '#ffd23f',
+          glow: true,
+        });
+      }
+    } else if (this.ball.vy > SPIN.bounceVelocity + 40) {
+      this.particles.emit({
+        x: x + rand(-3, 3),
+        y: cy - r * 0.5,
+        vy: -40,
+        life: 0.28,
+        size: r * 0.45,
+        color: trailColor(findBall(this.app.save.spin.selected), this.t),
+        glow: true,
+      });
+    }
+  }
+
+  // ------------------------------------------------------------ drawing
+
+  render(ctx: CanvasRenderingContext2D): void {
+    const pal = this.pal;
+    ctx.save();
+    if (this.shake > 0) {
+      const s = this.shake * 16;
+      ctx.translate(rand(-s, s), rand(-s, s));
+    }
+    drawBackground(ctx, pal, this.camY, this.t);
+
+    // which rings are on screen
+    const visible: { index: number; y0: number }[] = [];
+    this.level.rings.forEach((r, i) => {
+      const y0 = r.y - this.camY;
+      if (!this.broken.has(i) && y0 > -90 && y0 < H + 60) visible.push({ index: i, y0 });
+    });
+    const finishY0 = this.level.finishY - this.camY;
+    const finishVisible = finishY0 < H + 60;
+    const paint = ringPaint(ctx, VIEW, pal);
+    const finishPaint = ringPaint(ctx, VIEW, pal, pal.accent, pal.ringSide);
+    const finishRing = { y: this.level.finishY, gaps: [], dangers: [], movers: [], spin: 0, coin: null };
+
+    const pass = (half: Half): void => {
+      for (const { index, y0 } of visible) {
+        const ring = this.level.rings[index];
+        drawRing(ctx, VIEW, ring, y0, this.rot, this.levelTime, half, pal, paint, { flash: this.ringFlash.get(index) });
+        this.drawSplats(ctx, index, y0, half);
+        this.drawRingCoin(ctx, index, y0, half);
+      }
+      if (finishVisible) {
+        drawRing(ctx, VIEW, finishRing, finishY0, this.rot, this.levelTime, half, pal, finishPaint, {
+          finish: true,
+          flash: this.ringFlash.get(this.level.rings.length),
+        });
+      }
+    };
+
+    pass('back');
+    const pillarTop = -260 - this.camY;
+    drawPillar(ctx, VIEW, Math.max(-20, pillarTop), H + 20, this.rot, pal, pillarTop > -20);
+    if (finishVisible) drawGlow(ctx, VIEW.cx, finishY0 + 20, 190, `rgba(255,255,255,${0.12 + 0.06 * Math.sin(this.t * 4)})`);
+    pass('front');
+
+    this.drawShadow(ctx);
+    if (this.state !== 'dying' && this.state !== 'over') this.drawPlayerBall(ctx);
+    this.particles.render(ctx, this.camY);
+    this.drawShards(ctx);
+
+    for (const p of this.popups) {
+      const k = p.age / 0.9;
+      drawText(ctx, p.text, p.x, p.y - this.camY - k * 60, {
+        size: p.size * (1 + 0.25 * Math.max(0, 1 - p.age * 6)),
+        weight: 900,
+        color: p.color,
+        outline: 'rgba(0,0,0,0.45)',
+        outlineWidth: 6,
+        alpha: 1 - k * k,
+      });
+    }
+    ctx.restore();
+
+    if (this.flash > 0) {
+      ctx.fillStyle = `rgba(${this.flashColor},${this.flash * 0.45})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    this.drawHud(ctx);
+    if (this.state === 'over') this.drawGameOver(ctx);
+    for (const b of this.buttons()) drawButton(ctx, b);
+  }
+
+  private drawSplats(ctx: CanvasRenderingContext2D, index: number, y0: number, half: Half): void {
+    const ring = this.level.rings[index];
+    for (const s of this.splats) {
+      if (s.ring !== index) continue;
+      const a = s.angle + this.rot + ringOffset(ring, this.levelTime);
+      if ((Math.sin(a) > 0) !== (half === 'front')) continue;
+      const [x, y] = ringPoint(VIEW, y0, a, SPIN.ballPath);
+      const alpha = 0.6 * (1 - smoothstep(1.2, 2.6, s.age));
+      const grow = Math.min(1, s.age * 12);
+      const depth = 0.5 + 0.5 * Math.sin(a);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.ellipse(x, y, 14 * grow * (0.6 + depth * 0.4), 14 * grow * TILT, 0, 0, TAU);
+      for (let i = 0; i < 4; i++) {
+        const da = s.seed + i * 1.7;
+        const dx = Math.cos(da) * 21 * grow;
+        const dy = Math.sin(da) * 21 * grow * TILT;
+        ctx.moveTo(x + dx + 3.5, y + dy);
+        ctx.ellipse(x + dx, y + dy, 3.5, 3.5 * TILT * 1.4, 0, 0, TAU);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawRingCoin(ctx: CanvasRenderingContext2D, index: number, y0: number, half: Half): void {
+    const ring = this.level.rings[index];
+    if (ring.coin === null || this.coinsTaken.has(index)) return;
+    const a = ring.coin + this.rot + ringOffset(ring, this.levelTime);
+    if ((Math.sin(a) > 0) !== (half === 'front')) return;
+    const [x, y] = ringPoint(VIEW, y0, a, SPIN.ballPath);
+    const fy = y - 34 + Math.sin(this.t * 3 + index) * 5;
+    const depth = 0.75 + 0.25 * Math.sin(a);
+    drawGlow(ctx, x, fy, 26 * depth, 'rgba(255,170,70,0.5)');
+    drawCoin(ctx, x, fy, 11 * depth, this.t + index, 'orange');
+  }
+
+  private drawShadow(ctx: CanvasRenderingContext2D): void {
+    if (this.state === 'dying' || this.state === 'over') return;
+    const i = this.ball.ring;
+    const isFinish = i >= this.level.rings.length;
+    if (!isFinish) {
+      const ring = this.level.rings[i];
+      if (cellAt(ring, localUnderBall(ring, this.rot, this.levelTime), this.levelTime) === 'gap') return;
+    }
+    const ry = ringY(this.level, i);
+    const height = Math.max(0, ry - this.ball.y);
+    const k = clamp(1 - height / 260, 0.2, 1);
+    const y = this.contactY(ry);
+    ctx.fillStyle = `rgba(0,0,0,${0.32 * k})`;
+    ctx.beginPath();
+    ctx.ellipse(this.ballScreenX(), y, SPIN.ballRadius * (0.6 + 0.5 * k), SPIN.ballRadius * 0.32 * (0.6 + 0.5 * k), 0, 0, TAU);
+    ctx.fill();
+  }
+
+  private drawPlayerBall(ctx: CanvasRenderingContext2D): void {
+    const r = SPIN.ballRadius;
+    const x = this.ballScreenX();
+    const contact = this.contactY(this.ball.y);
+    const stretch = this.ball.vy > 0 ? Math.min(0.35, this.ball.vy / 3500) : Math.min(0.2, -this.ball.vy / 5000);
+    const squash = this.squash > 0 ? this.squash * 0.75 : -stretch;
+    const cy = contact - r * (1 - Math.max(0, squash) * 0.3) - (squash < 0 ? -squash * r * 0.3 : 0);
+    if (this.ball.burning) {
+      const f = 0.8 + 0.2 * Math.sin(this.t * 30);
+      drawGlow(ctx, x, cy, r * 4 * f, 'rgba(255,120,30,0.55)');
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 5; i++) {
+        const fx = x + Math.sin(this.t * 17 + i * 2.1) * r * 0.5;
+        const len = r * (1.6 + 0.6 * Math.sin(this.t * 23 + i));
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255,140,40,0.55)' : 'rgba(255,220,90,0.5)';
+        ctx.beginPath();
+        ctx.moveTo(fx - r * 0.6, cy);
+        ctx.quadraticCurveTo(fx, cy - len * 1.4, fx + r * 0.6, cy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (this.ball.shield) {
+      drawGlow(ctx, x, cy, r * 2.6, 'rgba(124,255,178,0.4)');
+    }
+    drawBall(ctx, this.app.save.spin.selected, x, cy, r, this.t, -this.rot, squash);
+  }
+
+  private drawShards(ctx: CanvasRenderingContext2D): void {
+    const th = SPIN.ringThickness * 0.7;
+    for (const s of this.shards) {
+      const k = s.age / s.life;
+      ctx.save();
+      ctx.globalAlpha = 1 - k * k;
+      ctx.translate(s.x, s.y - this.camY);
+      ctx.rotate(s.rot);
+      const shrink = 1 - k * 0.55;
+      ctx.scale(shrink, shrink);
+      const path = (dy: number): void => {
+        ctx.beginPath();
+        ctx.moveTo(s.pts[0], s.pts[1] + dy);
+        for (let i = 2; i < s.pts.length; i += 2) ctx.lineTo(s.pts[i], s.pts[i + 1] + dy);
+        ctx.closePath();
+      };
+      ctx.fillStyle = s.side;
+      path(th);
+      ctx.fill();
+      ctx.fillStyle = s.color;
+      path(0);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  private drawHud(ctx: CanvasRenderingContext2D): void {
+    const pal = this.pal;
+    drawCoinCounter(ctx, this.app.save.spin.coins, W - 16, 44, 'orange');
+
+    // progress bar from this level to the next
+    const total = this.level.rings.length;
+    const done = this.state === 'complete' ? 1 : Math.min(1, this.ball.ring / total);
+    const bx = 112;
+    const bw = W - 224;
+    const by = 100;
+    fillRoundRect(ctx, bx, by - 7, bw, 14, 7, 'rgba(0,0,0,0.35)');
+    if (done > 0) {
+      const g = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+      g.addColorStop(0, pal.ring);
+      g.addColorStop(1, pal.accent);
+      fillRoundRect(ctx, bx, by - 7, Math.max(14, bw * done), 14, 7, g);
+    }
+    const badge = (x: number, n: number, on: boolean): void => {
+      drawCircle(ctx, x, by, 22, on ? pal.accent : 'rgba(0,0,0,0.45)');
+      ctx.strokeStyle = on ? '#ffffff' : 'rgba(255,255,255,0.35)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(x, by, 22, 0, TAU);
+      ctx.stroke();
+      drawText(ctx, String(n), x, by + 1, { size: n > 99 ? 15 : 19, weight: 900, color: on ? '#0b1a2a' : '#ffffff' });
+    };
+    badge(bx - 26, this.levelNo, true);
+    badge(bx + bw + 26, this.levelNo + 1, this.state === 'complete');
+
+    drawText(ctx, String(this.score), W / 2, 168, {
+      size: 58 * (1 + this.scorePop * 0.2),
+      weight: 900,
+      outline: 'rgba(0,0,0,0.35)',
+      outlineWidth: 10,
+    });
+    if (this.ball.streak >= 2 && this.state === 'playing') {
+      drawText(ctx, `${this.ball.streak}× Combo`, W / 2, 214, {
+        size: 22,
+        weight: 900,
+        color: this.ball.burning ? '#ffb347' : '#ffe27a',
+        outline: 'rgba(0,0,0,0.45)',
+        outlineWidth: 6,
+      });
+    }
+
+    if (this.banner) {
+      const a = Math.min(1, this.banner.age * 5) * (1 - smoothstep(1.4, 2, this.banner.age));
+      const pop = 1 + 0.25 * Math.max(0, 1 - this.banner.age * 5);
+      drawText(ctx, this.banner.text, W / 2, 290, {
+        size: 44 * pop,
+        weight: 900,
+        alpha: a,
+        outline: 'rgba(0,0,0,0.45)',
+        outlineWidth: 10,
+        glow: pal.glow,
+      });
+      drawText(ctx, this.banner.sub, W / 2, 334, {
+        size: 20,
+        weight: 800,
+        alpha: a,
+        color: this.state === 'complete' ? '#ffcf9e' : pal.accent,
+        outline: 'rgba(0,0,0,0.45)',
+      });
+    }
+
+    if (!this.rotated && this.state === 'playing') {
+      const pulse = 0.7 + 0.3 * Math.sin(this.t * 4);
+      const sway = Math.sin(this.t * 3) * 14;
+      drawText(ctx, '◀', W / 2 - 150 - Math.abs(sway), 740, { size: 26, alpha: pulse, outline: 'rgba(0,0,0,0.4)' });
+      drawText(ctx, '▶', W / 2 + 150 + Math.abs(sway), 740, { size: 26, alpha: pulse, outline: 'rgba(0,0,0,0.4)' });
+      drawText(ctx, this.app.isTouch ? 'Ziehen zum Drehen' : '← → oder Maus ziehen', W / 2, 740, {
+        size: 21,
+        alpha: pulse,
+        outline: 'rgba(0,0,0,0.45)',
+        outlineWidth: 6,
+      });
+    }
+  }
+
+  private drawGameOver(ctx: CanvasRenderingContext2D): void {
+    ctx.fillStyle = `rgba(0,0,0,${Math.min(0.45, this.timer)})`;
+    ctx.fillRect(0, 0, W, H);
+    const slide = (1 - smoothstep(0, 0.35, this.timer)) * 60;
+    ctx.save();
+    ctx.translate(0, slide);
+    drawPanel(ctx, 45, 196, 360, 494);
+    drawText(ctx, 'Autsch!', W / 2, 244, { size: 34, weight: 900 });
+    const percent = Math.floor((this.ball.ring / this.level.rings.length) * 100);
+    drawText(ctx, `Level ${this.levelNo} · ${percent} % geschafft`, W / 2, 282, { size: 18, color: '#bcd3e6' });
+    drawText(ctx, String(this.score), W / 2, 352, { size: 80, weight: 900, color: '#ffcf9e', glow: 'rgba(255,150,60,0.7)' });
+    drawText(ctx, this.score === 1 ? 'Punkt' : 'Punkte', W / 2, 402, { size: 20, color: '#bcd3e6' });
+    drawText(ctx, this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.spin.best}`, W / 2, 442, {
+      size: 22,
+      color: this.newBest ? '#7cffb2' : '#ffffff',
+    });
+    drawCoin(ctx, W / 2 - 78, 482, 11, this.t, 'orange');
+    drawText(ctx, `+${this.coinsRun} ${this.coinsRun === 1 ? 'Münze' : 'Münzen'}`, W / 2 - 60, 483, { size: 20, align: 'left', color: '#ffcf9e' });
+    ctx.restore();
+  }
+}

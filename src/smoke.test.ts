@@ -16,6 +16,7 @@ import { MATERIALS } from './games/stack/materials';
 import { StackScene } from './games/stack/scene';
 import { stackShop } from './games/stack/shop';
 import { DeviceSelectScene } from './scenes/deviceSelect';
+import { GAMES } from './games/registry';
 import { GameSelectScene } from './scenes/gameSelect';
 import type { ShopScene } from './scenes/shop';
 
@@ -85,13 +86,24 @@ describe('smoke test of all screens', () => {
     expect(app.scene).toBeInstanceOf(GameSelectScene);
   });
 
-  it('game select opens both games', () => {
+  it('game select opens every game and remembers it as the big card', () => {
+    for (const game of GAMES) {
+      const app = fakeApp();
+      app.save.lastGame = game.id;
+      const scene = new GameSelectScene(app);
+      run(scene, 60, 0);
+      scene.onPointerDown(225, 230); // big card
+      expect(app.scene, game.id).toBeInstanceOf(game.open(app).constructor);
+      run(app.scene!, 120, 0);
+    }
     const app = fakeApp();
+    app.save.lastGame = 'beat';
     const scene = new GameSelectScene(app);
-    run(scene, 60, 0);
-    scene.onPointerDown(225, 330);
+    scene.onPointerDown(120, 440); // first tile: Sky Stack
     expect(app.scene).toBeInstanceOf(StackHubScene);
-    scene.onPointerDown(225, 550);
+    expect(app.save.lastGame).toBe('stack');
+    app.save.lastGame = 'beat';
+    new GameSelectScene(app).onPointerDown(330, 440); // second tile: Pixel Pilot
     expect(app.scene).toBeInstanceOf(PilotHubScene);
   });
 

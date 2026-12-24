@@ -2,7 +2,8 @@
 
 ## Grundsätze
 
-- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne Server. Zur Laufzeit gibt es keine Abhängigkeiten; das fertige Spiel ist samt Musik etwa 28 KB groß (gzip).
+- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne Server. Zur Laufzeit gibt es keine Abhängigkeiten; das fertige Spiel ist mit allen fünf Spielen und der Musik etwa 77 KB groß (gzip).
+- **Design „Midnight Aurora":** Menüs haben einen dunklen Nachthimmel mit Polarlicht-Bändern, Glas-Karten und ein leuchtendes Logo. Farben stehen in `THEME` in `core/ui.ts`.
 - **Alles wird gezeichnet:** Auch die Menüs sind Canvas. Damit gibt es nur ein System für Bild und Eingabe.
 - **Logik und Zeichnen sind getrennt:** Die Spielregeln liegen in `logic.ts` als reine Funktionen und haben Tests.
 - **Fester Takt:** Die Simulation läuft mit 120 Schritten pro Sekunde, unabhängig von der Bildwiederholrate. Damit ist das Spiel auf 60-Hz- und 120-Hz-Bildschirmen gleich schnell und gleich schwer.
@@ -30,7 +31,7 @@ src/
     sfx.ts                Soundeffekte
   scenes/
     deviceSelect.ts       Gerätewahl
-    gameSelect.ts         Spielauswahl mit Rekord und Münzen je Spiel
+    gameSelect.ts         Startseite: großes Spiel oben, vier Kacheln
     shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von beiden Spielen
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack
@@ -50,11 +51,31 @@ src/
     hub.ts                Startseite: Landschaft wählen (mit Musikvorschau), Shop, Start
     shop.ts               Figuren-Shop (Goldmünzen)
     scene.ts              Ablauf, Effekte und Zeichnen
+  games/beat/             Beat Rush
+    config.ts, logic.ts   Spielwerte, Physik und Kollision
+    builder.ts, levels.ts Level als Bewegungen auf Schlägen; der Builder baut daraus die Hindernisse
+    draw.ts, skins.ts     Hintergründe, Hindernisse, Figuren und Jets
+    hub.ts, shop.ts, scene.ts, card.ts
+  games/spin/             Spin Drop
+    config.ts, logic.ts   Spielwerte, Winkel, Ball-Regeln, Level-Erzeugung
+    tower.ts, palettes.ts Turm in Pseudo-3D, Farbwelten
+    balls.ts              Kugeln
+    hub.ts, shop.ts, scene.ts, card.ts
+  games/hop/              Hop Town
+    config.ts, logic.ts   Spielwerte, Bewegung, Kollision, Mitfahren auf dem Fluss
+    world.ts              Erzeugung der Reihen (mit festem Zufallsstartwert)
+    draw.ts, palette.ts   Zeichnen der Reihen und Zonen
+    characters.ts, preview.ts
+    hub.ts, shop.ts, scene.ts, card.ts
+  games/types.ts          GameCard: wie ein Spiel auf der Startseite erscheint
+  games/registry.ts       Liste aller Spiele
 ```
 ## Ablauf
 
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
-- Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Escape löst `onBack()` aus.
+- Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Escape löst `onBack()` aus.
+- **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop und Hop Town speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`). So braucht ein neues Spiel keine Änderung an `storage.ts`.
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio
@@ -64,6 +85,7 @@ src/
 - `stepEvents(track, step)` ist eine reine Funktion: Sie sagt, welche Noten bei einem Schritt erklingen. Darum ist die Musik testbar und bei jedem Durchlauf gleich.
 - Ein Stück besteht aus Stil (Schlagzeug, Bass, Flächen, Arpeggio, Melodie), Tonleiter, Grundton, Tempo und Akkordfolge.
 - Ist der Tab im Hintergrund, pausiert die Musik.
+- `restartMusic(id)` startet ein Stück sofort vom ersten Schlag an, `stopMusic()` stoppt es sofort, `musicTime()` sagt, wie weit das Stück ist. Beat Rush nutzt das, damit die Level im Takt bleiben.
 
 ## Tests
 
@@ -72,6 +94,10 @@ src/
 - `storage.test.ts`: Robustheit des Spielstands und Umzug von Version 1
 - `music.test.ts`: Tonhöhen, Muster und dass jedes Stück spielbare Noten liefert
 - `theme.test.ts`: Höhenzonen von Sky Stack
+- `beat/levels.test.ts`: spielt jedes Level von Beat Rush mit seiner gespeicherten Lösung durch und fliegt die Jet-Teile mit verzögerter Reaktion
+- `spin/logic.test.ts`: Fairness der Spin-Drop-Level (kein rotes Feld unter einer Lücke) und ein Test-Bot über 60 Level
+- `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
+- je Spiel ein `smoke.test.ts` im eigenen Ordner
 - `smoke.test.ts`: lässt alle Bildschirme, Blöcke, Figuren und Landschaften mit einem Fake-Canvas laufen. Prüft auch, dass jeder Shop nur die eigene Münzsorte ausgibt.
 
 ## Auf Tablet oder Handy spielen

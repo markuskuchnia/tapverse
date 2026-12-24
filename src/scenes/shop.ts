@@ -8,11 +8,13 @@ import {
   drawCircle,
   drawCoin,
   drawCoinCounter,
+  coinTextColor,
   drawMenuBackground,
   drawText,
   fillRoundRect,
   roundRect,
   type Button,
+  THEME,
   type CoinKind,
 } from '../core/ui';
 
@@ -155,14 +157,14 @@ export class ShopScene implements Scene {
     if (selected) {
       drawText(ctx, '✓ Gewählt', x + CARD_W / 2, sy, { size: 16, color: '#7cffb2' });
     } else if (owned) {
-      drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 16, color: '#d8d2ff' });
+      drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 16, color: THEME.textSoft });
     } else {
       const affordable = this.cfg.coins(save) >= item.price;
       drawCoin(ctx, x + CARD_W / 2 - 24, sy, 9, 0, this.cfg.coinKind);
       drawText(ctx, String(item.price), x + CARD_W / 2 - 10, sy + 1, {
         size: 17,
         align: 'left',
-        color: affordable ? (this.cfg.coinKind === 'gold' ? '#ffe27a' : '#a8e6ff') : '#ff8a8a',
+        color: affordable ? coinTextColor(this.cfg.coinKind) : '#ff8a8a',
       });
       drawText(ctx, '🔒', x + CARD_W - 22, y + 22, { size: 16 });
     }
@@ -183,7 +185,7 @@ export class ShopScene implements Scene {
 
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
-    drawText(ctx, this.cfg.title, W / 2, 80, { size: 38, weight: 900, outline: '#140b3a', outlineWidth: 8 });
+    drawText(ctx, this.cfg.title, W / 2, 80, { size: 38, weight: 900, outline: THEME.ink, outlineWidth: 8 });
     drawCoinCounter(ctx, this.cfg.coins(this.app.save), W - 16, 44, this.cfg.coinKind);
     for (const b of this.buttons()) drawButton(ctx, b);
     if (this.pages > 1) {

@@ -11,7 +11,17 @@ export interface Scene {
   onPointerDown?(x: number, y: number): void;
   /** Escape key. */
   onBack?(): void;
+  /** Space bar released (for "hold to fly"). Also sent when the window loses focus. */
+  onRelease?(): void;
+  /** Pointer moved while pressed (drag), in game coordinates. */
+  onPointerMove?(x: number, y: number): void;
+  /** Pointer released or cancelled, in game coordinates. */
+  onPointerUp?(x: number, y: number): void;
+  /** Arrow keys and W/A/S/D. down = pressed (no key repeat), false = released. */
+  onKey?(dir: Direction, down: boolean): void;
 }
+
+export type Direction = 'left' | 'right' | 'up' | 'down';
 
 /** What scenes need from the app. Kept small so scenes can be tested without a browser. */
 export interface AppContext {

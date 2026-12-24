@@ -1,0 +1,778 @@
+import { rgba } from '../../core/color';
+import { clamp, mod, smoothstep } from '../../core/math';
+import { Particles, rand } from '../../core/particles';
+import type { AppContext, Scene } from '../../core/scene';
+import {
+  H,
+  W,
+  backButton,
+  clickButtons,
+  drawButton,
+  drawCircle,
+  drawCoin,
+  drawGlow,
+  drawPanel,
+  drawText,
+  fillRoundRect,
+  roundRect,
+  type Button,
+} from '../../core/ui';
+import { BEAT } from './config';
+import { drawBlock, drawFinish, drawGround, drawPad, drawPortal, drawRing, drawRoof, drawSaw, drawSecretCoin, drawSky, drawSpike, portalColor, sx, sy, type View } from './draw';
+import { BeatHubScene } from './hub';
+import { LEVELS, getLevel, type Level } from './levels';
+import {
+  beatAt,
+  cloneRun,
+  coinKey,
+  collectSecretCoin,
+  isUnlocked,
+  levelKey,
+  newRun,
+  objectSpan,
+  objectsNear,
+  progressPercent,
+  recordAttempt,
+  stepRun,
+  type AttemptReward,
+  type RunEvent,
+  type RunState,
+} from './logic';
+import { drawJet, drawSkin, findSkin } from './skins';
+
+type State = 'play' | 'dead' | 'done';
+
+const S = BEAT.block;
+const AIR_TIME = (2 * BEAT.jumpVelocity) / BEAT.gravity;
+
+interface Wave {
+  x: number;
+  y: number;
+  age: number;
+  color: string;
+  size: number;
+}
+
+interface Popup {
+  text: string;
+  x: number;
+  y: number;
+  age: number;
+  color: string;
+}
+
+interface RoofZone {
+  x0: number;
+  x1: number;
+  roof: number;
+}
+
+interface Checkpoint {
+  run: RunState;
+}
+
+/** One level of Beat Rush: runs attempt after attempt until the level is done. */
+export class BeatScene implements Scene {
+  private readonly app: AppContext;
+  private readonly level: Level;
+  private readonly practice: boolean;
+  private readonly particles = new Particles();
+  private readonly roofZones: RoofZone[] = [];
+  private run: RunState = newRun();
+  private state: State = 'play';
+  private timer = 0;
+  private t = 0;
+  private attempts = 0;
+  private camX = -BEAT.screenX;
+  private camY = 0;
+  private rot = 0;
+  private stretch = 0;
+  private shake = 0;
+  private flash = 0;
+  private flashColor = '255,255,255';
+  private keyHeld = false;
+  private pointerHeld = false;
+  private pressQueued = false;
+  private trailTimer = 0;
+  private waves: Wave[] = [];
+  private popups: Popup[] = [];
+  private toast: { text: string; age: number } | null = null;
+  private reward: AttemptReward | null = null;
+  private newCoins = 0;
+  private bestAtStart = 0;
+  private checkpoints: Checkpoint[] = [];
+  private sinceCheckpoint = 0;
+  private respawnAt = 0;
+  private exitX = 0;
+  private exitY = 0;
+
+  constructor(app: AppContext, n: number, practice = false) {
+    this.app = app;
+    this.level = getLevel(n);
+    this.practice = practice;
+    let roof: number | null = null;
+    let from = 0;
+    for (const o of this.level.data.objects) {
+      if (o.kind !== 'portal' || o.roof === undefined) continue;
+      if (roof !== null) this.roofZones.push({ x0: from, x1: o.x, roof });
+      roof = o.roof;
+      from = o.x;
+    }
+    if (roof !== null) this.roofZones.push({ x0: from, x1: this.level.data.length + W, roof });
+    if (practice) app.audio.playMusic(this.level.spec.track);
+    this.startAttempt();
+  }
+
+  private get n(): number {
+    return this.level.spec.n;
+  }
+
+  private get save() {
+    return this.app.save.beat;
+  }
+
+  private get skinId(): string {
+    return this.save.selected;
+  }
+
+  // ------------------------------------------------------------ attempts
+
+  private startAttempt(): void {
+    const cp = this.practice ? this.checkpoints[this.checkpoints.length - 1] : undefined;
+    this.run = cp ? cloneRun(cp.run) : newRun();
+    this.state = 'play';
+    this.timer = 0;
+    this.attempts += 1;
+    this.rot = 0;
+    this.stretch = 0;
+    this.sinceCheckpoint = 0;
+    this.respawnAt = this.run.time;
+    this.newCoins = 0;
+    this.reward = null;
+    this.bestAtStart = this.save.progress[levelKey(this.n)] ?? 0;
+    this.camX = this.run.x - BEAT.screenX;
+    if (!this.practice) this.app.audio.restartMusic(this.level.spec.track);
+  }
+
+  private get holding(): boolean {
+    return this.keyHeld || this.pointerHeld;
+  }
+
+  private press(): void {
+    if (this.state === 'play') this.pressQueued = true;
+    else if (this.state === 'done' && this.timer > 1.2) this.restartLevel();
+  }
+
+  private restartLevel(): void {
+    this.checkpoints = [];
+    this.attempts = 0;
+    this.particles.clear();
+    this.startAttempt();
+  }
+
+  onAction(): void {
+    this.keyHeld = true;
+    this.press();
+  }
+
+  onRelease(): void {
+    this.keyHeld = false;
+  }
+
+  onPointerDown(x: number, y: number): void {
+    if (clickButtons(this.buttons(), x, y, this.app.audio)) return;
+    this.pointerHeld = true;
+    this.press();
+  }
+
+  onPointerUp(): void {
+    this.pointerHeld = false;
+  }
+
+  onBack(): void {
+    if (this.state === 'play' && !this.practice) this.saveAttempt();
+    this.app.audio.playMusic(null);
+    this.app.setScene(new BeatHubScene(this.app));
+  }
+
+  private buttons(): Button[] {
+    const list: Button[] = [backButton(() => this.onBack())];
+    if (this.state === 'done' && this.timer > 1.2) {
+      const next = LEVELS[this.n];
+      const canNext = next && isUnlocked(this.save.progress, next.n);
+      if (canNext) {
+        list.push({
+          x: 75,
+          y: 486,
+          w: 300,
+          h: 66,
+          label: `Weiter: ${next.name}`,
+          size: 22,
+          color: '#ff6bcf',
+          onClick: () => this.app.setScene(new BeatScene(this.app, next.n, this.practice)),
+        });
+      }
+      list.push(
+        {
+          x: 75,
+          y: canNext ? 566 : 500,
+          w: 300,
+          h: 62,
+          label: 'Nochmal',
+          sub: this.app.isTouch ? undefined : 'Leertaste',
+          size: canNext ? 24 : 28,
+          color: '#ffcc33',
+          onClick: () => this.restartLevel(),
+        },
+        {
+          x: 75,
+          y: canNext ? 640 : 580,
+          w: 300,
+          h: 48,
+          label: 'Menü',
+          size: 22,
+          color: '#8f86c9',
+          onClick: () => this.onBack(),
+        },
+      );
+    }
+    return list;
+  }
+
+  // ------------------------------------------------------------ results
+
+  /** Saves the best percent of this attempt (normal mode only). */
+  private saveAttempt(): void {
+    if (this.practice) return;
+    const percent = this.run.finished ? 100 : progressPercent(this.run.x, this.level.data.length);
+    this.reward = recordAttempt(this.save, this.n, percent, LEVELS.length);
+    for (const mark of this.reward.milestones) {
+      this.popups.push({ text: `${mark} % geschafft! +2`, x: W / 2, y: 150, age: 0, color: '#ffb8ea' });
+    }
+    this.app.persist();
+  }
+
+  private die(): void {
+    this.state = 'dead';
+    this.timer = 0;
+    this.shake = 0.5;
+    this.flash = 0.6;
+    this.flashColor = '255,255,255';
+    this.app.audio.sfx('crash');
+    if (!this.practice) this.app.audio.stopMusic();
+    const skin = findSkin(this.skinId);
+    const p = this.playerScreen();
+    this.waves.push({ x: this.run.x, y: this.run.y + S / 2, age: 0, color: skin.color, size: 90 });
+    this.particles.burst(p.x, p.y, 34, (i) => ({
+      vx: rand(-380, 380),
+      vy: rand(-420, 200),
+      gravity: 900,
+      drag: 1.2,
+      life: rand(0.5, 1.1),
+      size: rand(3, 7),
+      color: i % 3 === 0 ? '#ffffff' : i % 2 ? skin.color : skin.color2,
+      shape: i % 2 ? 'shard' : 'square',
+      spin: rand(-12, 12),
+    }));
+    if (this.practice) {
+      // a checkpoint that kills right away is useless: drop it
+      if (this.run.time - this.respawnAt < 0.6 && this.checkpoints.length > 0) this.checkpoints.pop();
+    } else {
+      this.saveAttempt();
+      const percent = progressPercent(this.run.x, this.level.data.length);
+      if (percent > this.bestAtStart && this.bestAtStart > 0) {
+        this.popups.push({ text: `Neuer Rekord: ${percent} %`, x: W / 2, y: 190, age: 0, color: '#7cffb2' });
+      }
+    }
+  }
+
+  private complete(): void {
+    this.state = 'done';
+    this.timer = 0;
+    this.exitX = this.run.x;
+    this.exitY = this.run.y;
+    this.app.audio.sfx('win');
+    this.flash = 0.5;
+    this.flashColor = '255,230,250';
+    if (!this.practice) {
+      this.saveAttempt();
+      if (this.reward?.unlocked) {
+        this.toast = { text: `🔓 ${LEVELS[this.reward.unlocked - 1].name} ist frei!`, age: 0 };
+        this.app.audio.sfx('unlock');
+      }
+    }
+    const pal = this.level.spec.palette;
+    for (let i = 0; i < 70; i++) {
+      this.particles.emit({
+        x: rand(0, W),
+        y: rand(-40, 0),
+        vx: rand(-60, 60),
+        vy: rand(80, 260),
+        gravity: 120,
+        life: rand(1.6, 3),
+        size: rand(3, 6),
+        color: [pal.accent, pal.line, '#ffffff', '#ff6bcf'][i % 4],
+        shape: i % 2 ? 'square' : 'spark',
+        spin: rand(-8, 8),
+        glow: i % 3 === 0,
+        shrink: false,
+      });
+    }
+  }
+
+  private onEvent(e: RunEvent): void {
+    const skin = findSkin(this.skinId);
+    const p = this.playerScreen();
+    const view = this.view();
+    switch (e.type) {
+      case 'jump':
+        this.app.audio.sfx('jump');
+        this.stretch = 1;
+        this.particles.burst(p.x, p.y + (S / 2) * this.run.grav, 6, () => ({
+          vx: rand(-140, -20),
+          vy: rand(-60, 60),
+          life: rand(0.2, 0.4),
+          size: rand(2, 3.5),
+          color: skin.color2,
+          shape: 'square',
+          glow: true,
+        }));
+        break;
+      case 'land':
+        if (e.speed > 120) {
+          this.stretch = -0.7;
+          this.particles.burst(p.x, p.y + (S / 2) * this.run.grav, 8, (i) => ({
+            vx: (i % 2 ? 1 : -1) * rand(40, 160),
+            vy: rand(-80, -10) * this.run.grav,
+            life: rand(0.25, 0.45),
+            size: rand(1.5, 3),
+            color: this.level.spec.palette.line,
+            shape: 'circle',
+            glow: true,
+          }));
+        }
+        break;
+      case 'pad':
+      case 'ring':
+        this.app.audio.sfx('orb', e.type === 'pad' ? 3 : 0);
+        this.stretch = 1;
+        this.waves.push({ x: e.x, y: e.y, age: 0, color: '#ffe14d', size: 46 });
+        this.particles.burst(sx(view, e.x), sy(view, e.y), 14, () => ({
+          vx: rand(-160, 160),
+          vy: rand(-200, 120),
+          drag: 3,
+          life: rand(0.3, 0.6),
+          size: rand(2, 3.5),
+          color: '#ffe14d',
+          shape: 'spark',
+          glow: true,
+          spin: rand(-6, 6),
+        }));
+        break;
+      case 'portal': {
+        this.app.audio.sfx('portal');
+        const color = portalColor(e.portal);
+        this.flash = 0.25;
+        this.flashColor = '255,255,255';
+        this.waves.push({ x: e.portal.x, y: e.portal.y, age: 0, color, size: 80 });
+        this.particles.burst(p.x, p.y, 18, () => ({
+          vx: rand(-220, 220),
+          vy: rand(-220, 220),
+          drag: 2.5,
+          life: rand(0.35, 0.7),
+          size: rand(2, 4),
+          color,
+          shape: 'spark',
+          glow: true,
+          spin: rand(-6, 6),
+        }));
+        break;
+      }
+      case 'coin': {
+        const fresh = !this.practice && collectSecretCoin(this.save, this.n, e.index);
+        if (fresh) {
+          this.newCoins += 1;
+          this.app.persist();
+          this.popups.push({ text: '+5', x: sx(view, e.x), y: sy(view, e.y), age: 0, color: '#ffb8ea' });
+        }
+        this.app.audio.sfx('coin');
+        this.particles.burst(sx(view, e.x), sy(view, e.y), 18, () => ({
+          vx: rand(-200, 200),
+          vy: rand(-200, 200),
+          drag: 3,
+          life: rand(0.35, 0.7),
+          size: rand(2, 4),
+          color: Math.random() < 0.5 ? '#ff6bcf' : '#ffffff',
+          shape: 'spark',
+          glow: true,
+          spin: rand(-6, 6),
+        }));
+        break;
+      }
+      case 'death':
+        this.die();
+        break;
+      case 'finish':
+        this.complete();
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------ update
+
+  update(dt: number): void {
+    this.t += dt;
+    this.shake = Math.max(0, this.shake - dt);
+    this.flash = Math.max(0, this.flash - dt * 2.5);
+    this.stretch += (0 - this.stretch) * Math.min(1, dt * 12);
+    this.particles.update(dt);
+    for (const w of this.waves) w.age += dt;
+    this.waves = this.waves.filter((w) => w.age < 0.6);
+    for (const p of this.popups) p.age += dt;
+    this.popups = this.popups.filter((p) => p.age < 1.4);
+    if (this.toast) {
+      this.toast.age += dt;
+      if (this.toast.age > 3) this.toast = null;
+    }
+
+    switch (this.state) {
+      case 'play':
+        this.updatePlay(dt);
+        break;
+      case 'dead':
+        this.timer += dt;
+        if (this.timer > (this.practice ? BEAT.practiceRestartDelay : BEAT.restartDelay)) this.startAttempt();
+        break;
+      case 'done':
+        this.timer += dt;
+        this.exitX += this.level.data.speed * dt * 1.4;
+        this.exitY += 160 * dt;
+        this.rot += dt * 8;
+        break;
+    }
+  }
+
+  private updatePlay(dt: number): void {
+    const run = this.run;
+    const input = { hold: this.holding, press: this.pressQueued };
+    this.pressQueued = false;
+
+    // stay in time with the music: nudge the position a little (never jumps)
+    if (!this.practice) {
+      const mt = this.app.audio.musicTime();
+      if (mt !== null && mt > 0.25) {
+        const err = mt * this.level.data.speed - run.x;
+        if (Math.abs(err) > 4 && Math.abs(err) < 240) run.shift += clamp(err * 0.05, -1.2, 1.2);
+      }
+    }
+
+    const events = stepRun(this.level.data, run, input, dt);
+    const g = run.grav;
+    if (run.mode === 'cube') {
+      if (run.onGround) {
+        const target = Math.round(this.rot / (Math.PI / 2)) * (Math.PI / 2);
+        this.rot += (target - this.rot) * Math.min(1, dt * 20);
+      } else {
+        this.rot += (BEAT.turnPerJump / AIR_TIME) * dt * g;
+      }
+    } else {
+      const target = -Math.atan2(run.vy, this.level.data.speed) * 0.8;
+      this.rot += (target - this.rot) * Math.min(1, dt * 14);
+    }
+    for (const e of events) this.onEvent(e);
+    if (this.state !== 'play') return;
+
+    // camera
+    this.camX = run.x - BEAT.screenX;
+    const targetY = run.roof !== null ? Math.max(0, run.roof - 360) : Math.max(0, run.y - BEAT.cameraFollowAbove);
+    this.camY += (targetY - this.camY) * Math.min(1, dt * 4);
+
+    // trail
+    this.trailTimer -= dt;
+    const skin = findSkin(this.skinId);
+    if (this.trailTimer <= 0) {
+      const p = this.playerScreen();
+      if (run.mode === 'jet') {
+        this.trailTimer = 0.016;
+        const back = Math.cos(this.rot) * S * 0.6;
+        this.particles.emit({
+          x: p.x - back,
+          y: p.y + Math.sin(-this.rot) * S * 0.6 * -1 + rand(-3, 3),
+          vx: -this.level.data.speed * 0.6 + rand(-30, 30),
+          vy: rand(-30, 30),
+          life: 0.35,
+          size: rand(3, 5),
+          color: this.holding ? skin.color2 : skin.color,
+          shape: 'circle',
+          glow: true,
+        });
+      } else if (run.onGround) {
+        this.trailTimer = 0.05;
+        this.particles.emit({
+          x: p.x - S / 2,
+          y: p.y + (S / 2) * g,
+          vx: rand(-120, -40),
+          vy: rand(-40, -5) * g,
+          life: 0.3,
+          size: rand(1.5, 2.5),
+          color: this.level.spec.palette.line,
+          shape: 'square',
+          glow: true,
+        });
+      } else {
+        this.trailTimer = 0.02;
+        this.particles.emit({
+          x: p.x + rand(-6, 6),
+          y: p.y + rand(-6, 6),
+          vx: -this.level.data.speed * 0.3,
+          life: 0.22,
+          size: rand(1.5, 3),
+          color: skin.color2,
+          shape: 'circle',
+          glow: true,
+        });
+      }
+    }
+
+    // practice: checkpoints every few seconds in a calm moment
+    if (this.practice) {
+      this.sinceCheckpoint += dt;
+      if (this.sinceCheckpoint >= BEAT.checkpointEvery && (run.mode === 'jet' || run.onGround)) {
+        this.sinceCheckpoint = 0;
+        this.checkpoints.push({ run: cloneRun(run) });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ drawing
+
+  private view(): View {
+    return { camX: this.camX, camY: this.camY, groundY: BEAT.groundScreenY };
+  }
+
+  private playerScreen(): { x: number; y: number } {
+    const v = this.view();
+    if (this.state === 'done') return { x: sx(v, this.exitX), y: sy(v, this.exitY + S / 2) };
+    return { x: sx(v, this.run.x), y: sy(v, this.run.y + S / 2) };
+  }
+
+  render(ctx: CanvasRenderingContext2D): void {
+    const pal = this.level.spec.palette;
+    const v = this.view();
+    const beat = beatAt(this.run.time, this.level.spec.bpm);
+    const pulse = Math.exp(-mod(beat, 1) * 5);
+    ctx.save();
+    if (this.shake > 0) {
+      const s = this.shake * 16;
+      ctx.translate(rand(-s, s), rand(-s, s));
+    }
+    drawSky(ctx, pal, v, this.t, beat);
+    for (const z of this.roofZones) drawRoof(ctx, pal, v, sx(v, z.x0), sx(v, z.x1), z.roof, beat);
+    drawGround(ctx, pal, v, beat);
+    this.drawAttemptText(ctx, v);
+    this.drawObjects(ctx, v, pulse);
+    drawFinish(ctx, pal, sx(v, this.level.data.length), sy(v, 0), this.t);
+    this.drawCheckpoints(ctx, v);
+
+    for (const w of this.waves) {
+      const k = w.age / 0.6;
+      ctx.save();
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = w.color;
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.arc(sx(v, w.x), sy(v, w.y), 8 + k * w.size, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    this.particles.render(ctx);
+    this.drawPlayer(ctx, pulse);
+    for (const p of this.popups) {
+      drawText(ctx, p.text, p.x, p.y - p.age * 40, {
+        size: 24,
+        color: p.color,
+        outline: 'rgba(0,0,0,0.5)',
+        alpha: 1 - smoothstep(0.9, 1.4, p.age),
+      });
+    }
+    ctx.restore();
+
+    if (this.flash > 0) {
+      ctx.fillStyle = `rgba(${this.flashColor},${this.flash * 0.5})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    this.drawHud(ctx);
+    if (this.state === 'done') this.drawComplete(ctx);
+    for (const b of this.buttons()) drawButton(ctx, b);
+  }
+
+  private drawAttemptText(ctx: CanvasRenderingContext2D, v: View): void {
+    const x = sx(v, 200);
+    if (x < -200 || x > W + 200) return;
+    drawText(ctx, this.practice ? 'Übungsmodus' : `Versuch ${this.attempts}`, x, sy(v, 200), {
+      size: 38,
+      weight: 900,
+      color: '#ffffff',
+      alpha: 0.9,
+      outline: 'rgba(0,0,0,0.35)',
+      outlineWidth: 8,
+    });
+  }
+
+  private drawObjects(ctx: CanvasRenderingContext2D, v: View, pulse: number): void {
+    const pal = this.level.spec.palette;
+    const left = v.camX - 80;
+    const right = v.camX + W + 80;
+    const objects = this.level.data.objects;
+    const near = objectsNear(this.level.data, left, right);
+    // blocks first, then everything else on top
+    for (let pass = 0; pass < 2; pass++) {
+      for (const i of near) {
+        const o = objects[i];
+        const [l, r] = objectSpan(o);
+        if (r < left || l > right) continue;
+        if ((o.kind === 'block') !== (pass === 0)) continue;
+        switch (o.kind) {
+          case 'block':
+            drawBlock(ctx, pal, sx(v, o.x), sy(v, o.y + o.h), o.w, o.h, pulse);
+            break;
+          case 'spike':
+            drawSpike(ctx, pal, sx(v, o.x), sy(v, o.y), o.dir, o.size, pulse);
+            break;
+          case 'saw':
+            drawSaw(ctx, pal, sx(v, o.x), sy(v, o.y), o.r, this.t);
+            break;
+          case 'pad':
+            drawPad(ctx, sx(v, o.x), sy(v, o.y), o.dir, this.t, this.run.used.includes(i));
+            break;
+          case 'ring':
+            drawRing(ctx, sx(v, o.x), sy(v, o.y), this.t, this.run.used.includes(i), pulse);
+            break;
+          case 'portal':
+            drawPortal(ctx, o, sx(v, o.x), sy(v, o.y), S * 3, this.t);
+            break;
+          case 'coin':
+            if (this.run.coins.includes(o.index)) break;
+            drawSecretCoin(ctx, sx(v, o.x), sy(v, o.y), this.t, this.practice || !!this.save.progress[coinKey(this.n, o.index)]);
+            break;
+        }
+      }
+    }
+  }
+
+  private drawCheckpoints(ctx: CanvasRenderingContext2D, v: View): void {
+    for (const cp of this.checkpoints) {
+      const x = sx(v, cp.run.x);
+      if (x < -20 || x > W + 20) continue;
+      const y = sy(v, cp.run.y + S / 2);
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.PI / 4);
+      fillRoundRect(ctx, -7, -7, 14, 14, 3, 'rgba(124,255,178,0.85)');
+      ctx.restore();
+    }
+  }
+
+  private drawPlayer(ctx: CanvasRenderingContext2D, pulse: number): void {
+    if (this.state === 'dead') return;
+    const p = this.playerScreen();
+    const skin = findSkin(this.skinId);
+    drawGlow(ctx, p.x, p.y, 46, rgba(skin.color, 0.35 + pulse * 0.2));
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (this.run.grav === -1) ctx.scale(1, -1);
+    const rot = this.run.grav === -1 ? -this.rot : this.rot;
+    if (this.run.mode === 'jet' && this.state === 'play') {
+      drawJet(ctx, this.skinId, 0, 0, S * 1.25, rot, this.t, this.holding ? 1 : 0.3, pulse);
+    } else {
+      drawSkin(ctx, this.skinId, 0, 0, S, rot, this.t, this.stretch, pulse);
+    }
+    ctx.restore();
+  }
+
+  private drawHud(ctx: CanvasRenderingContext2D): void {
+    const percent = this.state === 'done' ? 100 : progressPercent(this.run.x, this.level.data.length);
+    const x = 86;
+    const w = 268;
+    const y = 30;
+    fillRoundRect(ctx, x, y, w, 16, 8, 'rgba(0,0,0,0.45)');
+    const best = this.practice ? 0 : (this.save.progress[levelKey(this.n)] ?? 0);
+    if (best > 0) fillRoundRect(ctx, x + 2, y + 2, ((w - 4) * best) / 100, 12, 6, 'rgba(255,255,255,0.18)');
+    const pal = this.level.spec.palette;
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0, pal.line);
+    g.addColorStop(1, pal.accent);
+    if (percent > 0) fillRoundRect(ctx, x + 2, y + 2, Math.max(12, ((w - 4) * percent) / 100), 12, 6, g);
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, x, y, w, 16, 8);
+    ctx.stroke();
+    drawText(ctx, `${percent} %`, x + w / 2, y + 34, { size: 20, outline: 'rgba(0,0,0,0.45)', outlineWidth: 5 });
+    if (this.practice) {
+      drawText(ctx, 'ÜBEN', x + w / 2, y + 60, { size: 14, color: '#7cffb2', outline: 'rgba(0,0,0,0.45)', outlineWidth: 4 });
+    }
+    // secret coins of this level
+    for (let i = 0; i < 3; i++) {
+      const cx = 380 + i * 24;
+      const cy = 44;
+      const owned = !!this.save.progress[coinKey(this.n, i)];
+      const now = this.run.coins.includes(i);
+      if (owned || now) drawCoin(ctx, cx, cy, 9, 0, 'pink');
+      else drawCircle(ctx, cx, cy, 9, 'rgba(255,255,255,0.15)');
+    }
+    if (this.toast) {
+      const a = Math.min(1, this.toast.age * 4) * (1 - smoothstep(2.4, 3, this.toast.age));
+      drawText(ctx, this.toast.text, W / 2, 128, { size: 22, color: '#7cffb2', outline: 'rgba(0,0,0,0.5)', alpha: a });
+    }
+    if (this.state === 'play' && this.attempts <= 2 && this.run.time < 4) {
+      const a = 1 - smoothstep(3.2, 4, this.run.time);
+      drawText(ctx, this.app.isTouch ? 'Tippen = Springen' : 'Leertaste = Springen', W / 2, 690, { size: 22, alpha: a, outline: 'rgba(0,0,0,0.45)', outlineWidth: 5 });
+      drawText(ctx, 'Gedrückt halten = Fliegen', W / 2, 722, { size: 17, weight: 700, alpha: a * 0.85, outline: 'rgba(0,0,0,0.45)', outlineWidth: 5 });
+    }
+  }
+
+  private drawComplete(ctx: CanvasRenderingContext2D): void {
+    const k = smoothstep(0.6, 1.2, this.timer);
+    if (k <= 0) {
+      drawText(ctx, 'GESCHAFFT!', W / 2, 330, {
+        size: 52 * (1 + Math.max(0, 0.6 - this.timer)),
+        weight: 900,
+        color: '#ffffff',
+        outline: 'rgba(0,0,0,0.4)',
+        outlineWidth: 10,
+        glow: '#ff6bcf',
+      });
+      return;
+    }
+    ctx.fillStyle = `rgba(0,0,0,${0.45 * k})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(0, (1 - k) * 60);
+    ctx.globalAlpha = k;
+    drawPanel(ctx, 45, 150, 360, 560);
+    const spec = this.level.spec;
+    drawText(ctx, this.practice ? 'Übung geschafft!' : 'Level geschafft!', W / 2, 200, { size: 32, glow: '#ff6bcf' });
+    drawText(ctx, spec.name, W / 2, 240, { size: 20, color: spec.palette.accent });
+    if (this.practice) {
+      drawText(ctx, 'Jetzt im echten Modus probieren!', W / 2, 300, { size: 18, color: '#cfc8ff' });
+    } else {
+      drawText(ctx, `${this.attempts} ${this.attempts === 1 ? 'Versuch' : 'Versuche'}`, W / 2, 290, { size: 24, color: '#ffffff' });
+      for (let i = 0; i < 3; i++) {
+        const cx = W / 2 + (i - 1) * 46;
+        const owned = !!this.save.progress[coinKey(this.n, i)];
+        if (owned) {
+          drawGlow(ctx, cx, 350, 30, 'rgba(255,107,207,0.5)');
+          drawCoin(ctx, cx, 350, 16, this.t + i, 'pink');
+        } else {
+          drawCircle(ctx, cx, 350, 16, 'rgba(255,255,255,0.12)');
+        }
+      }
+      const earned = (this.reward?.coins ?? 0) + this.newCoins * 5;
+      drawText(ctx, earned > 0 ? `+${earned} Münzen` : 'Geheime Münzen', W / 2, 396, { size: 20, color: '#ffb8ea' });
+      if (this.reward?.unlocked) {
+        drawText(ctx, `🔓 Neu: ${LEVELS[this.reward.unlocked - 1].name}`, W / 2, 436, { size: 18, color: '#7cffb2' });
+      }
+    }
+    ctx.restore();
+  }
+}

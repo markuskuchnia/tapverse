@@ -1,6 +1,6 @@
 import { AudioEngine } from '../audio/engine';
 import type { AudioApi } from '../audio/types';
-import type { AppContext, Scene } from './scene';
+import type { AppContext, Direction, Scene } from './scene';
 import { loadSave, writeSave, type SaveData } from './storage';
 import { H, W, setUiClock } from './ui';
 
@@ -8,6 +8,17 @@ import { H, W, setUiClock } from './ui';
 const STEP = 1 / 120;
 /** Upper bound per frame, so a hidden tab does not cause a huge jump. */
 const MAX_FRAME = 0.1;
+
+const KEY_DIRECTIONS: Record<string, Direction> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  KeyA: 'left',
+  KeyD: 'right',
+  KeyW: 'up',
+  KeyS: 'down',
+};
 
 export class App implements AppContext {
   save: SaveData;
@@ -75,7 +86,7 @@ export class App implements AppContext {
     this.scene?.render(ctx);
     ctx.restore();
     if (this.fade > 0) {
-      ctx.fillStyle = `rgba(10,6,30,${this.fade})`;
+      ctx.fillStyle = `rgba(4,10,20,${this.fade})`;
       ctx.fillRect(0, 0, W, H);
     }
     requestAnimationFrame((t) => this.frame(t));
@@ -92,8 +103,14 @@ export class App implements AppContext {
     this.canvas.height = Math.floor(cssH * dpr);
   }
 
+  private toGame(e: PointerEvent): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * W, y: ((e.clientY - r.top) / r.height) * H };
+  }
+
   private bindInput(): void {
     window.addEventListener('keydown', (e) => {
+      const dir = KEY_DIRECTIONS[e.code];
       if (e.code === 'Space') {
         e.preventDefault();
         this.audio.unlock();
@@ -101,18 +118,41 @@ export class App implements AppContext {
       } else if (e.code === 'Escape') {
         this.audio.unlock();
         this.scene?.onBack?.();
+      } else if (dir) {
+        e.preventDefault();
+        this.audio.unlock();
+        if (!e.repeat) this.scene?.onKey?.(dir, true);
       }
     });
+    window.addEventListener('keyup', (e) => {
+      const dir = KEY_DIRECTIONS[e.code];
+      if (e.code === 'Space') this.scene?.onRelease?.();
+      else if (dir) this.scene?.onKey?.(dir, false);
+    });
+    window.addEventListener('blur', () => this.scene?.onRelease?.());
 
     // Listen on the whole window: a tap next to the canvas still counts as an action.
+    let pointerDown = false;
     window.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.audio.unlock();
-      const r = this.canvas.getBoundingClientRect();
-      const x = ((e.clientX - r.left) / r.width) * W;
-      const y = ((e.clientY - r.top) / r.height) * H;
-      this.scene?.onPointerDown?.(x, y);
+      pointerDown = true;
+      const p = this.toGame(e);
+      this.scene?.onPointerDown?.(p.x, p.y);
     });
+    window.addEventListener('pointermove', (e) => {
+      if (!pointerDown) return;
+      const p = this.toGame(e);
+      this.scene?.onPointerMove?.(p.x, p.y);
+    });
+    const up = (e: PointerEvent): void => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      const p = this.toGame(e);
+      this.scene?.onPointerUp?.(p.x, p.y);
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
 
     // Stop scrolling, zooming and the long-press menu on tablets.
     document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });

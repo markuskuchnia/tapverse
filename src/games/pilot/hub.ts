@@ -105,7 +105,7 @@ export class PilotHubScene implements Scene {
     drawText(ctx, 'PIXEL PILOT', W / 2, 125, {
       size: 50,
       weight: 900,
-      outline: '#140b3a',
+      outline: '#06101c',
       outlineWidth: 10,
       glow: 'rgba(80,190,255,0.8)',
     });
@@ -128,7 +128,7 @@ export class PilotHubScene implements Scene {
       this.unlocked ? `Landschaft ${this.index + 1} von ${WORLDS.length}` : `🔒 Ab ${this.world.unlockAt} Punkten Rekord`,
       W / 2,
       474,
-      { size: 17, color: this.unlocked ? '#d8d2ff' : '#ffb4a8', outline: 'rgba(0,0,0,0.5)' },
+      { size: 17, color: this.unlocked ? '#cfe6f5' : '#ffb4a8', outline: 'rgba(0,0,0,0.5)' },
     );
     WORLDS.forEach((w, i) => {
       const x = W / 2 + (i - (WORLDS.length - 1) / 2) * 18;

@@ -1,5 +1,5 @@
 import type { AppContext } from '../core/scene';
-import { drawButton, type Button } from '../core/ui';
+import { THEME, drawButton, type Button } from '../core/ui';
 
 /** Two small toggle buttons: music and sound effects. */
 export function audioButtons(app: AppContext, x: number, y: number): Button[] {
@@ -11,7 +11,7 @@ export function audioButtons(app: AppContext, x: number, y: number): Button[] {
       h: 52,
       label,
       size: 22,
-      color: on ? '#3a3360' : '#2a2540',
+      color: on ? THEME.surface : THEME.surfaceOff,
       textColor: '#ffffff',
       onClick,
       draw: (ctx, self) => {

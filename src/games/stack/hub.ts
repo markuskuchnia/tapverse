@@ -73,7 +73,7 @@ export class StackHubScene implements Scene {
     drawText(ctx, 'SKY STACK', W / 2, 125, {
       size: 52,
       weight: 900,
-      outline: '#140b3a',
+      outline: '#06101c',
       outlineWidth: 10,
       glow: 'rgba(255,140,90,0.8)',
     });
@@ -81,7 +81,7 @@ export class StackHubScene implements Scene {
     drawText(ctx, `Höchste Zone: ${ZONES[zoneIndexAt(best)].label}`, W / 2, 210, {
       size: 17,
       weight: 700,
-      color: '#d8d2ff',
+      color: '#cfe6f5',
       outline: 'rgba(0,0,0,0.4)',
     });
 

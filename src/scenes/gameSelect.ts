@@ -1,40 +1,37 @@
 import { shade } from '../core/color';
 import type { AppContext, Scene } from '../core/scene';
 import {
+  THEME,
   W,
   clickButtons,
+  coinTextColor,
   drawButton,
   drawCoin,
+  drawGlassCard,
   drawLogo,
   drawMenuBackground,
   drawText,
   fillRoundRect,
+  font,
   roundRect,
   type Button,
-  type CoinKind,
 } from '../core/ui';
-import { PilotHubScene } from '../games/pilot/hub';
-import { drawSkin } from '../games/pilot/skins';
-import { findWorld } from '../games/pilot/worlds';
-import { StackHubScene } from '../games/stack/hub';
-import { drawTowerPreview } from '../games/stack/materials';
+import { GAMES } from '../games/registry';
+import type { Box, GameCard } from '../games/types';
 import { audioButtons } from './common';
 import { DeviceSelectScene } from './deviceSelect';
 
-type Preview = (ctx: CanvasRenderingContext2D, cx: number, cy: number) => void;
+const HERO: Box = { x: 22, y: 136, w: 406, h: 200 };
+const TILE_W = 197;
+const TILE_H = 178;
+const TILES: Box[] = [
+  { x: 22, y: 352, w: TILE_W, h: TILE_H },
+  { x: 231, y: 352, w: TILE_W, h: TILE_H },
+  { x: 22, y: 544, w: TILE_W, h: TILE_H },
+  { x: 231, y: 544, w: TILE_W, h: TILE_H },
+];
 
-interface CardInfo {
-  y: number;
-  title: string;
-  subtitle: string;
-  best: number;
-  coins: number;
-  coinKind: CoinKind;
-  accent: string;
-  preview: Preview;
-  onClick: () => void;
-}
-
+/** Home screen: the last played game big on top, the other four as tiles. */
 export class GameSelectScene implements Scene {
   private readonly app: AppContext;
   private t = 0;
@@ -44,91 +41,112 @@ export class GameSelectScene implements Scene {
     app.audio.playMusic('menu');
   }
 
-  private card(c: CardInfo): Button {
-    return {
-      x: 30,
-      y: c.y,
-      w: 390,
-      h: 196,
-      label: c.title,
-      onClick: c.onClick,
-      draw: (ctx, b) => {
-        fillRoundRect(ctx, b.x, b.y + 8, b.w, b.h, 28, 'rgba(0,0,0,0.35)');
-        const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h);
-        g.addColorStop(0, shade(c.accent, 0.1));
-        g.addColorStop(1, shade(c.accent, -0.45));
-        fillRoundRect(ctx, b.x, b.y, b.w, b.h, 28, g);
-        fillRoundRect(ctx, b.x + 8, b.y + 8, b.w - 16, 56, 22, 'rgba(255,255,255,0.12)');
-        ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-        ctx.lineWidth = 2;
-        roundRect(ctx, b.x, b.y, b.w, b.h, 28);
-        ctx.stroke();
-        c.preview(ctx, b.x + 88, b.y + b.h / 2);
-        drawText(ctx, c.title, b.x + 172, b.y + 56, { size: 30, weight: 900, align: 'left' });
-        drawText(ctx, c.subtitle, b.x + 172, b.y + 92, {
-          size: 17,
-          weight: 700,
-          align: 'left',
-          color: 'rgba(255,255,255,0.88)',
-        });
-        drawText(ctx, `🏆 ${c.best}`, b.x + 172, b.y + 136, { size: 22, align: 'left', color: '#ffe27a' });
-        drawCoin(ctx, b.x + 184, b.y + 168, 11, 0, c.coinKind);
-        drawText(ctx, String(c.coins), b.x + 202, b.y + 169, {
-          size: 20,
-          align: 'left',
-          color: c.coinKind === 'gold' ? '#ffe27a' : '#a8e6ff',
-        });
-      },
-    };
+  private open(game: GameCard): void {
+    this.app.save.lastGame = game.id;
+    this.app.persist();
+    this.app.setScene(game.open(this.app));
+  }
+
+  private get hero(): GameCard {
+    return GAMES.find((g) => g.id === this.app.save.lastGame) ?? GAMES[0];
   }
 
   private buttons(): Button[] {
-    const save = this.app.save;
+    const hero = this.hero;
+    const others = GAMES.filter((g) => g !== hero);
     return [
-      this.card({
-        y: 232,
-        title: 'SKY STACK',
-        subtitle: 'Staple bis ins All',
-        best: save.stackBest,
-        coins: save.stackCoins,
-        coinKind: 'blue',
-        accent: '#ff7a59',
-        preview: (ctx, cx, cy) => drawTowerPreview(ctx, save.selectedBlock, cx, cy + 52, this.t, 0.85, 14),
-        onClick: () => this.app.setScene(new StackHubScene(this.app)),
-      }),
-      this.card({
-        y: 450,
-        title: 'PIXEL PILOT',
-        subtitle: 'Flieg durch die Lücken',
-        best: save.pilotBest,
-        coins: save.pilotCoins,
-        coinKind: 'gold',
-        accent: '#3fb6ff',
-        preview: (ctx, cx, cy) => this.pilotPreview(ctx, cx, cy),
-        onClick: () => this.app.setScene(new PilotHubScene(this.app)),
-      }),
+      { ...HERO, label: hero.title, onClick: () => this.open(hero), draw: (ctx) => this.drawHero(ctx, hero) },
+      ...others.map((g, i) => ({
+        ...TILES[i],
+        label: g.title,
+        onClick: () => this.open(g),
+        draw: (ctx: CanvasRenderingContext2D) => this.drawTile(ctx, g, TILES[i]),
+      })),
       {
-        x: 30,
-        y: 712,
-        w: 258,
+        x: 22,
+        y: 738,
+        w: 280,
         h: 52,
-        label: this.app.isTouch ? '📱 Tablet · ändern' : '💻 Computer · ändern',
+        label: this.app.isTouch ? '📱  Tablet · ändern' : '💻  Computer · ändern',
         size: 17,
-        color: '#3a3360',
+        color: THEME.surface,
         textColor: '#ffffff',
         onClick: () => this.onBack(),
       },
-      ...audioButtons(this.app, 308, 712),
+      ...audioButtons(this.app, 316, 738),
     ];
   }
 
-  private pilotPreview(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-    const world = findWorld(this.app.save.selectedWorld);
-    fillRoundRect(ctx, cx + 22, cy - 84, 34, 56, 10, world.pillar);
-    fillRoundRect(ctx, cx + 22, cy + 30, 34, 56, 10, world.pillar);
-    fillRoundRect(ctx, cx + 19, cy - 34, 40, 7, 3, world.pillarLight);
-    fillRoundRect(ctx, cx + 19, cy + 30, 40, 7, 3, world.pillarLight);
-    drawSkin(ctx, this.app.save.selectedSkin, cx - 18, cy + Math.sin(this.t * 3) * 12, 46, Math.sin(this.t * 3) * 0.2, this.t);
+  private drawPreview(ctx: CanvasRenderingContext2D, game: GameCard, box: Box, r: number): void {
+    ctx.save();
+    roundRect(ctx, box.x, box.y, box.w, box.h, r);
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, box.y, 0, box.y + box.h);
+    g.addColorStop(0, shade(game.accent, -0.7));
+    g.addColorStop(1, shade(game.accent, -0.86));
+    ctx.fillStyle = g;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.save();
+    game.preview(ctx, this.app.save, box, this.t);
+    ctx.restore();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+    ctx.lineWidth = 1;
+    roundRect(ctx, box.x + 0.5, box.y + 0.5, box.w - 1, box.h - 1, r);
+    ctx.stroke();
+  }
+
+  private badge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
+    ctx.font = font(12, 900);
+    const w = ctx.measureText(text).width + 18;
+    fillRoundRect(ctx, x, y, w, 22, 11, color);
+    drawText(ctx, text, x + w / 2, y + 11.5, { size: 12, weight: 900, color: THEME.ink });
+  }
+
+  /** Coin icon and amount, right-aligned at x. */
+  private coins(ctx: CanvasRenderingContext2D, game: GameCard, right: number, y: number): void {
+    const text = String(game.coins(this.app.save));
+    ctx.font = font(17);
+    const start = right - ctx.measureText(text).width - 22;
+    drawCoin(ctx, start + 8, y, 8, 0, game.coinKind);
+    drawText(ctx, text, start + 21, y + 1, { size: 17, align: 'left', color: coinTextColor(game.coinKind) });
+  }
+
+  private drawHero(ctx: CanvasRenderingContext2D, game: GameCard): void {
+    const b = HERO;
+    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 28, game.accent, true);
+    this.drawPreview(ctx, game, { x: b.x + 10, y: b.y + 12, w: 186, h: 176 }, 20);
+    const tx = b.x + 212;
+    const right = b.x + b.w - 16;
+    const isNew = game.isNew(this.app.save);
+    this.badge(ctx, isNew ? 'NEU' : 'ZULETZT GESPIELT', tx, b.y + 18, isNew ? THEME.lime : 'rgba(255,255,255,0.88)');
+    drawText(ctx, game.title, tx, b.y + 66, { size: game.title.length > 9 ? 24 : 27, weight: 900, align: 'left' });
+    drawText(ctx, game.tagline, tx, b.y + 93, { size: 13, weight: 700, align: 'left', color: THEME.textSoft });
+    drawText(ctx, game.stat(this.app.save), tx, b.y + 122, { size: 16, align: 'left', color: '#ffe9a8' });
+    this.coins(ctx, game, right, b.y + 123);
+
+    const pw = right - tx;
+    const py = b.y + b.h - 32;
+    const pulse = 1 + Math.sin(this.t * 4) * 0.025;
+    ctx.save();
+    ctx.translate(tx + pw / 2, py);
+    ctx.scale(pulse, pulse);
+    const g = ctx.createLinearGradient(-pw / 2, 0, pw / 2, 0);
+    g.addColorStop(0, shade(game.accent, 0.2));
+    g.addColorStop(1, shade(game.accent, -0.12));
+    fillRoundRect(ctx, -pw / 2, -20, pw, 40, 20, g);
+    fillRoundRect(ctx, -pw / 2 + 6, -17, pw - 12, 14, 7, 'rgba(255,255,255,0.22)');
+    drawText(ctx, 'Spielen  ▶', 0, 1, { size: 19, weight: 900, outline: 'rgba(0,0,0,0.22)', outlineWidth: 4 });
+    ctx.restore();
+  }
+
+  private drawTile(ctx: CanvasRenderingContext2D, game: GameCard, b: Box): void {
+    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 24, game.accent, false);
+    this.drawPreview(ctx, game, { x: b.x + 10, y: b.y + 10, w: b.w - 20, h: 92 }, 16);
+    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 18, b.y + 18, THEME.lime);
+    drawText(ctx, game.title, b.x + 14, b.y + 124, { size: 20, weight: 900, align: 'left' });
+    drawText(ctx, game.stat(this.app.save), b.x + 14, b.y + 155, { size: 15, align: 'left', color: '#ffe9a8' });
+    this.coins(ctx, game, b.x + b.w - 14, b.y + 156);
   }
 
   update(dt: number): void {
@@ -137,13 +155,18 @@ export class GameSelectScene implements Scene {
 
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
-    drawLogo(ctx, 130, this.t, 58);
-    drawText(ctx, 'Wähle dein Spiel', W / 2, 190, { size: 20, weight: 700, color: '#d8d2ff' });
+    drawLogo(ctx, 66, this.t, 50);
+    drawText(ctx, 'Fünf Spiele. Ein Universum.', W / 2, 108, { size: 16, weight: 700, color: THEME.textSoft });
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 
   onPointerDown(x: number, y: number): void {
     clickButtons(this.buttons(), x, y, this.app.audio);
+  }
+
+  /** Space starts the big game. */
+  onAction(): void {
+    this.open(this.hero);
   }
 
   onBack(): void {

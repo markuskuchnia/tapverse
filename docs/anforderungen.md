@@ -1,16 +1,18 @@
 # Tapverse – Anforderungen
 
-Stand: 2026-12-24, Version 2
+Stand: 2026-12-24, Version 3
 
-Tapverse ist eine Spielesammlung für den Browser mit zwei Ein-Tasten-Spielen. Man spielt allein.
+Tapverse ist eine Spieleseite für den Browser mit fünf Spielen. Man spielt allein.
 
 ## Allgemein
 
 - **Gerätewahl bei jedem Start:** „Computer" oder „Tablet / Handy". Die letzte Wahl ist markiert. Wer die Leertaste drückt, wählt „Computer".
-- **Steuerung:** Im Spiel gibt es genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Auch ein Klick oder Tipp auf den Bildschirm zählt. Menüs bedient man per Klick oder Touch. Escape führt zurück.
+- **Startseite (neu in v3):** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila mehr). Das zuletzt gespielte Spiel ist groß oben, die anderen vier sind Kacheln mit animierter Vorschau, Rekord und Münzen. Neue Spiele tragen ein „NEU"-Schild.
+- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Die neuen Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop) und Wischen oder Pfeiltasten (Hop Town). Menüs bedient man per Klick oder Touch. Escape führt zurück.
 - **Hochformat** mit fester Spielfläche (450 × 800). Sie wird auf jeden Bildschirm skaliert und nutzt die volle Pixeldichte (scharf auf Retina-Bildschirmen).
 - **Speichern:** Rekorde, Münzen, Käufe und Auswahl liegen im Browser (localStorage). Sie gelten **pro Gerät**.
-- **Getrennte Münzen (neu in v2):** Sky Stack hat **blaue Münzen**, Pixel Pilot hat **Goldmünzen**. Jede Sorte kann man nur im eigenen Spiel ausgeben. Münzen aus Version 1 wurden zu Goldmünzen; Sky Stack startet bei 0.
+- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün. Münzen aus Version 1 wurden zu Goldmünzen.
+- **Eigene Ideen:** Die neuen Spiele sind von bekannten Spielarten inspiriert, aber Namen, Figuren, Level, Grafik und Musik sind eigene Erfindungen.
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
 
@@ -18,7 +20,7 @@ Tapverse ist eine Spielesammlung für den Browser mit zwei Ein-Tasten-Spielen. M
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 21 Stücke: eines für die Menüs, je zehn für die Zonen von Sky Stack und die Landschaften von Pixel Pilot. Beim Wechsel wird übergeblendet.
+- 34 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sechs für die Level von Beat Rush, vier für Spin Drop und drei für Hop Town. Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -108,6 +110,51 @@ Landschaften schaltet man über den **Rekord** dauerhaft frei. Vor dem Flug wäh
 | Vulkaninsel | 55 | |
 | Polarlicht | 65 | Kristall-Säulen |
 | Weltraum | 80 | Planet, Mond |
+
+## Spiel 3: Beat Rush (Rhythmus-Lauf), Schwierigkeit „schwer"
+
+- Die Figur läuft automatisch nach rechts. Leertaste oder Tipp = springen, gedrückt halten = bei jeder Landung wieder springen.
+- **Flugteile:** Über Portale wird die Figur zum Jet: halten = steigen, loslassen = sinken. In Level 5 und 6 gibt es Schwerkraft-Portale.
+- Hindernisse: Stacheln, Blöcke und Treppen (oben landen ist okay, seitlich ist ein Crash), Plattformen über Stachelgruben, Sägeblätter ab Level 4. Hilfen: Sprungfedern und Sprungringe.
+- **Im Takt:** Alle Hindernisse liegen auf Schlägen der Musik. Jeder Versuch startet die Musik neu. Nach einem Crash geht es nach 0,8 s mit dem nächsten Versuch weiter.
+- Fortschrittsbalken in Prozent; der beste Wert pro Level wird gespeichert. Level N+1 öffnet sich, wenn Level N geschafft ist.
+- **Üben:** Im Übungsmodus gibt es Speicherpunkte, aber keine Münzen und keinen Fortschritt.
+- **Münzen (pink):** 3 versteckte Münzen pro Level (je einmal), Belohnung beim ersten Schaffen eines Levels und beim ersten Erreichen von 25, 50 und 75 %.
+- **Fairness:** Jedes Level hat eine gespeicherte Lösung. Ein Test spielt sie nach und muss 100 % erreichen.
+
+| Level | Name | Schwierigkeit |
+|---|---|---|
+| 1 | Neon-Start | Leicht |
+| 2 | Pixel-Party | Normal |
+| 3 | Tiefsee-Groove | Normal |
+| 4 | Dschungel-Turbo | Schwer |
+| 5 | Retro-Horizont | Sehr schwer |
+| 6 | Vulkan-Fieber | Extrem |
+
+Shop: 16 Figuren mit passendem Jet, von Beaty (gratis) bis Majestät.
+
+## Spiel 4: Spin Drop (Turm-Fall)
+
+- Ein Ball hüpft auf Ringen um eine Säule. Man dreht den Turm durch Ziehen (Finger oder Maus) oder mit den Pfeiltasten. Über einer Lücke fällt der Ball einen Ring tiefer.
+- Landet der Ball auf einem glühend roten Feld, ist das Spiel vorbei.
+- **Feuerball:** Wer durch 3 Ringe fällt, ohne aufzukommen, brennt und zerschlägt beim nächsten Aufprall den Ring, auch ein rotes Feld. Danach ist die nächste Landung sicher.
+- **Level:** Unten wartet die Zielplattform. Jedes Level hat mehr Ringe (10 + 2 pro Level, höchstens 36), engere Lücken und mehr rote Felder; ab Level 4 wandern rote Felder, ab Level 6 drehen sich Ringe. 8 Farbwelten wechseln sich ab.
+- Die Punkte zählen über mehrere Level weiter. Bei einem Fehler startet das Level neu, die Punkte beginnen wieder bei 0.
+- **Münzen (orange):** 1 Münze pro 5 Ringe, Bonus pro Level, schwebende Münzen.
+- **Fairness:** Die Level sind fest vorgegeben (immer gleich). Tests prüfen für 80 Level: Unter jeder Lücke liegt kein rotes Feld, jeder Ring hat eine Lücke.
+
+Shop: 16 Kugeln mit eigener Leuchtspur, von Flummi (gratis) bis Goldkugel.
+
+## Spiel 5: Hop Town (Straßen-Hüpfer)
+
+- Tippen, Leertaste oder ↑ = ein Feld vor. Wischen oder ← → = zur Seite. **Zurück geht nicht.**
+- Die Welt entsteht endlos neu: Wiesen mit Bäumen und Steinen, Straßen mit Autos, Lastwagen und Bussen, Gleise mit Zügen (Warnlicht und Signal 1,5 s vorher) und Flüsse mit Baumstämmen, Flößen und Seerosen.
+- **Pixelsturm:** Die Kamera rückt langsam vor und wird schneller. Wer zu lange wartet, wird vom Pixelsturm unten eingeholt.
+- Punkte = am weitesten erreichte Reihe. Ab 50 und ab 120 ändern sich Musik und Landschaft (Blumenwiese, Herbstwald, Mondnacht).
+- **Münzen (grün)** liegen auf den Wiesen.
+- **Fairness:** Tests erzeugen viele Welten und prüfen, dass jede Reihe erreichbar ist, Züge rechtzeitig warnen und Flüsse überquerbar sind.
+
+Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 
 ## Bewusst noch nicht umgesetzt
 

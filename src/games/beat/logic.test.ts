@@ -1,0 +1,258 @@
+import { describe, expect, it } from 'vitest';
+import { defaultGameSave } from '../../core/storage';
+import { BEAT, REWARDS, STEP } from './config';
+import {
+  SpanPlayer,
+  collectSecretCoin,
+  completedCount,
+  isUnlocked,
+  newRun,
+  progressPercent,
+  recordAttempt,
+  simulate,
+  stepRun,
+  type LevelData,
+  type LevelObj,
+  type RunEvent,
+  type RunState,
+} from './logic';
+
+const S = BEAT.block;
+const SPEED = 320;
+
+function level(objects: LevelObj[], length = 5000): LevelData {
+  return { bpm: 120, speed: SPEED, length, objects };
+}
+
+/** Steps a run with a constant input until a condition or a time limit. */
+function runFor(lv: LevelData, s: RunState, seconds: number, hold = false, firstPress = false): RunEvent[] {
+  const events: RunEvent[] = [];
+  const steps = Math.round(seconds / STEP);
+  for (let i = 0; i < steps; i++) events.push(...stepRun(lv, s, { hold, press: firstPress && i === 0 }));
+  return events;
+}
+
+/** x where the player's center is after a number of seconds. */
+const xAt = (seconds: number) => seconds * SPEED;
+
+describe('Beat Rush physics', () => {
+  it('the cube runs at constant speed and stays on the ground', () => {
+    const s = newRun();
+    runFor(level([]), s, 1);
+    expect(s.x).toBeCloseTo(SPEED, 0);
+    expect(s.y).toBe(0);
+    expect(s.onGround).toBe(true);
+  });
+
+  it('a jump is about 2.3 blocks high and lands after about 0.42 s', () => {
+    const s = newRun();
+    const lv = level([]);
+    const events = runFor(lv, s, STEP, false, true);
+    expect(events.map((e) => e.type)).toContain('jump');
+    let top = 0;
+    let time = 0;
+    while (!s.onGround) {
+      stepRun(lv, s, { hold: false, press: false });
+      top = Math.max(top, s.y);
+      time += STEP;
+    }
+    expect(top / S).toBeGreaterThan(2.1);
+    expect(top / S).toBeLessThan(2.5);
+    expect(time).toBeGreaterThan(0.38);
+    expect(time).toBeLessThan(0.46);
+  });
+
+  it('holding the button keeps jumping on every landing', () => {
+    const s = newRun();
+    const events = runFor(level([]), s, 2, true, true);
+    expect(events.filter((e) => e.type === 'jump').length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('a press shortly before landing still jumps (press buffer)', () => {
+    const s = newRun();
+    const lv = level([]);
+    runFor(lv, s, STEP, false, true);
+    // wait until just before landing
+    while (s.y > 8 || s.vy > 0) stepRun(lv, s, { hold: false, press: false });
+    const events = runFor(lv, s, 0.1, false, true);
+    expect(events.filter((e) => e.type === 'jump').length).toBe(1);
+  });
+
+  it('running into a spike crashes, jumping over it does not', () => {
+    const spike: LevelObj = { kind: 'spike', x: xAt(1), y: 0, dir: 1, size: 1 };
+    const a = newRun();
+    runFor(level([spike]), a, 1.5);
+    expect(a.dead).toBe(true);
+    const b = newRun();
+    const lv = level([spike]);
+    runFor(lv, b, 1 - 0.2 + 0.05);
+    runFor(lv, b, STEP, false, true);
+    runFor(lv, b, 1);
+    expect(b.dead).toBe(false);
+  });
+
+  it('landing on a block is fine, running into its side crashes', () => {
+    const block: LevelObj = { kind: 'block', x: xAt(1) + S / 2, y: 0, w: 400, h: S };
+    const a = newRun();
+    runFor(level([block]), a, 1.2);
+    expect(a.dead).toBe(true);
+    const b = newRun();
+    const lv = level([block]);
+    runFor(lv, b, 0.8);
+    runFor(lv, b, STEP, false, true);
+    runFor(lv, b, 0.6);
+    expect(b.dead).toBe(false);
+    expect(b.y).toBe(S);
+    expect(b.onGround).toBe(true);
+  });
+
+  it('a cube that hits the underside of a block crashes', () => {
+    const roof: LevelObj = { kind: 'block', x: 0, y: S * 1.6, w: 2000, h: S };
+    const s = newRun();
+    runFor(level([roof]), s, 0.5, false, true);
+    expect(s.dead).toBe(true);
+  });
+
+  it('a jump pad launches higher than a jump', () => {
+    const pad: LevelObj = { kind: 'pad', x: xAt(0.5), y: 0, dir: 1 };
+    const s = newRun();
+    const lv = level([pad]);
+    let top = 0;
+    const events: RunEvent[] = [];
+    for (let i = 0; i < 150; i++) {
+      events.push(...stepRun(lv, s, { hold: false, press: false }));
+      top = Math.max(top, s.y);
+    }
+    expect(events.some((e) => e.type === 'pad')).toBe(true);
+    expect(top / S).toBeGreaterThan(4);
+  });
+
+  it('a jump ring only works with a press while touching it', () => {
+    const ring: LevelObj = { kind: 'ring', x: xAt(0.2), y: S * 2.5 };
+    const lv = level([ring]);
+    const a = newRun();
+    runFor(lv, a, STEP, false, true);
+    let ev: RunEvent[] = [];
+    for (let i = 0; i < 40; i++) ev.push(...stepRun(lv, a, { hold: false, press: false }));
+    expect(ev.some((e) => e.type === 'ring')).toBe(false);
+
+    const b = newRun();
+    runFor(lv, b, STEP, false, true);
+    ev = [];
+    for (let i = 0; i < 40; i++) {
+      const near = Math.abs(b.x - ring.x) < 6;
+      ev.push(...stepRun(lv, b, { hold: near, press: near }));
+    }
+    expect(ev.some((e) => e.type === 'ring')).toBe(true);
+  });
+
+  it('the jet rises while holding and sinks when released, with smooth speed', () => {
+    const portal: LevelObj = { kind: 'portal', x: 10, y: 50, mode: 'jet', roof: S * 9 };
+    const lv = level([portal]);
+    const s = newRun();
+    runFor(lv, s, 0.1);
+    expect(s.mode).toBe('jet');
+    runFor(lv, s, 0.05, true);
+    expect(s.vy).toBeGreaterThan(0);
+    expect(s.vy).toBeLessThan(BEAT.jetMaxSpeed);
+    runFor(lv, s, 0.5, true);
+    expect(s.vy).toBeCloseTo(BEAT.jetMaxSpeed);
+    const high = s.y;
+    expect(high).toBeGreaterThan(S * 3);
+    runFor(lv, s, 0.6, false);
+    expect(s.y).toBeLessThan(high);
+    // floor and roof are safe
+    runFor(lv, s, 2, false);
+    expect(s.y).toBe(0);
+    runFor(lv, s, 3, true);
+    expect(s.y).toBe(S * 9 - S);
+    expect(s.dead).toBe(false);
+  });
+
+  it('a gravity portal turns the cube upside down onto the ceiling', () => {
+    const portal: LevelObj = { kind: 'portal', x: 10, y: 50, grav: -1, roof: S * 7 };
+    const lv = level([portal]);
+    const s = newRun();
+    runFor(lv, s, 0.6);
+    expect(s.grav).toBe(-1);
+    expect(s.onGround).toBe(true);
+    expect(s.y + S).toBe(S * 7);
+    // jumping goes down now
+    runFor(lv, s, STEP, false, true);
+    runFor(lv, s, 0.1);
+    expect(s.y + S).toBeLessThan(S * 7);
+  });
+
+  it('saws are deadly around their center', () => {
+    const saw: LevelObj = { kind: 'saw', x: xAt(0.5), y: 0, r: S * 0.9 };
+    const s = newRun();
+    runFor(level([saw]), s, 1);
+    expect(s.dead).toBe(true);
+  });
+
+  it('collects a coin once and finishes at the end', () => {
+    const coin: LevelObj = { kind: 'coin', x: xAt(0.3), y: S / 2, index: 1 };
+    const s = newRun();
+    const events = runFor(level([coin], xAt(1)), s, 1.2);
+    expect(events.filter((e) => e.type === 'coin').length).toBe(1);
+    expect(s.coins).toEqual([1]);
+    expect(s.finished).toBe(true);
+  });
+
+  it('plays back recorded inputs exactly', () => {
+    const player = new SpanPlayer([{ from: 1, to: 1.05 }, { from: 2, to: 3 }], 120);
+    const seen: string[] = [];
+    for (let t = 0; t < 2; t += STEP) {
+      const i = player.input(t);
+      if (i.press) seen.push(`press@${(t * 2).toFixed(2)}`);
+    }
+    expect(seen.length).toBe(2);
+    const spike: LevelObj = { kind: 'spike', x: xAt(1), y: 0, dir: 1, size: 1 };
+    expect(simulate(level([spike], xAt(2)), [{ from: 1.6, to: 1.65 }]).state.finished).toBe(true);
+  });
+});
+
+describe('Beat Rush progress and rewards', () => {
+  it('level 1 is open, the next opens when the previous is completed', () => {
+    const p: Record<string, number> = {};
+    expect(isUnlocked(p, 1)).toBe(true);
+    expect(isUnlocked(p, 2)).toBe(false);
+    p['level-1'] = 99;
+    expect(isUnlocked(p, 2)).toBe(false);
+    p['level-1'] = 100;
+    expect(isUnlocked(p, 2)).toBe(true);
+    expect(completedCount(p, 6)).toBe(1);
+  });
+
+  it('pays milestones once, the first clear once and less for repeats', () => {
+    const save = defaultGameSave();
+    let r = recordAttempt(save, 1, 30, 6);
+    expect(r.milestones).toEqual([25]);
+    expect(save.progress['level-1']).toBe(30);
+    r = recordAttempt(save, 1, 20, 6);
+    expect(r.coins).toBe(0);
+    expect(save.progress['level-1']).toBe(30);
+    r = recordAttempt(save, 1, 100, 6);
+    expect(r.firstClear).toBe(true);
+    expect(r.unlocked).toBe(2);
+    expect(r.coins).toBe(REWARDS.firstClear[0] + 2 * REWARDS.milestone);
+    r = recordAttempt(save, 1, 100, 6);
+    expect(r.firstClear).toBe(false);
+    expect(r.coins).toBe(REWARDS.repeatClear);
+    expect(save.level).toBe(2);
+    expect(save.best).toBe(100);
+  });
+
+  it('a secret coin pays only the first time', () => {
+    const save = defaultGameSave();
+    expect(collectSecretCoin(save, 3, 1)).toBe(true);
+    expect(collectSecretCoin(save, 3, 1)).toBe(false);
+    expect(save.coins).toBe(REWARDS.secretCoin);
+  });
+
+  it('progress is shown in whole percent', () => {
+    expect(progressPercent(0, 1000)).toBe(0);
+    expect(progressPercent(505, 1000)).toBe(50);
+    expect(progressPercent(2000, 1000)).toBe(100);
+  });
+});

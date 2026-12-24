@@ -106,5 +106,49 @@ export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, n
       sweep(ctx, out, t, 300, 1400, 0.45, 'sine', 0.12);
       arpeggio(ctx, out, t + 0.25, 440, [0, 7, 12], 0.09, 'triangle', 0.12);
       break;
+    case 'jump':
+      sweep(ctx, out, t, 300, 720, 0.07, 'square', 0.07);
+      break;
+    case 'orb':
+      sweep(ctx, out, t, 600, 1500, 0.1, 'triangle', 0.14);
+      voice(ctx, out, t, 1760, 0.04, { wave: 'sine', cutoff: 9000, gain: 0.08, release: 0.2 });
+      break;
+    case 'portal':
+      sweep(ctx, out, t, 200, 1200, 0.25, 'sawtooth', 0.07);
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 3000, q: 2, dur: 0.25, gain: 0.12 });
+      break;
+    case 'win':
+      arpeggio(ctx, out, t, 523, [0, 4, 7, 12, 7, 12, 16, 19, 24], 0.075, 'square', 0.1);
+      break;
+    case 'bounce': {
+      const f = 330 * 2 ** ((Math.min(pitch, 12) * 2) / 12);
+      sweep(ctx, out, t, f * 1.6, f, 0.08, 'sine', 0.35);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 700, dur: 0.04, gain: 0.2 });
+      break;
+    }
+    case 'smash':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 1800 + Math.min(pitch, 10) * 150, q: 1, dur: 0.14, gain: 0.35 });
+      sweep(ctx, out, t, 520 + Math.min(pitch, 10) * 40, 200, 0.1, 'square', 0.08);
+      break;
+    case 'fire':
+      sweep(ctx, out, t, 150, 900, 0.35, 'sawtooth', 0.1);
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 2500, dur: 0.35, gain: 0.18 });
+      break;
+    case 'hop':
+      sweep(ctx, out, t, 420 + Math.min(pitch, 6) * 30, 760 + Math.min(pitch, 6) * 30, 0.05, 'triangle', 0.13);
+      break;
+    case 'splash':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 2200, dur: 0.45, gain: 0.4 });
+      sweep(ctx, out, t + 0.05, 500, 120, 0.3, 'sine', 0.15);
+      break;
+    case 'honk':
+      voice(ctx, out, t, 392, 0.18, { wave: 'square', cutoff: 1400, gain: 0.08 });
+      voice(ctx, out, t, 494, 0.18, { wave: 'square', cutoff: 1400, gain: 0.06 });
+      break;
+    case 'train':
+      for (let i = 0; i < 4; i++) {
+        voice(ctx, out, t + i * 0.22, 988, 0.1, { wave: 'triangle', cutoff: 5000, gain: 0.1, release: 0.05 });
+      }
+      break;
   }
 }

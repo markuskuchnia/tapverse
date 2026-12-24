@@ -1,14 +1,16 @@
 # Tapverse
 
-Ein Tipp. Zwei Spiele. Eine kleine Spielesammlung für den Browser.
+Fünf Spiele. Ein Universum. Eine kleine Spieleseite für den Browser.
 
 Live: https://markuskuchnia.github.io/tapverse/
 
-
 - **Sky Stack**: Staple Blöcke mit perfektem Timing durch zehn Höhenzonen bis ins Tiefe All. Mit blauen Münzen kaufst du neue Blöcke wie Glas, Wackelpudding oder Lava.
 - **Pixel Pilot**: Flieg als Viereck durch enge Lücken, sammle Goldmünzen, kaufe 16 Figuren und schalte zehn Landschaften frei.
+- **Beat Rush**: Spring und flieg im Takt der Musik durch 6 Level.
+- **Spin Drop**: Dreh den Turm, damit der Ball durch die Lücken fällt und nicht auf roten Feldern landet.
+- **Hop Town**: Hüpf über Straßen, Gleise und Flüsse, bevor dich der Pixelsturm einholt.
 
-Jede Zone und jede Landschaft hat eigene Musik. Sie wird live im Browser erzeugt.
+Jedes Spiel hat eigene Musik. Sie wird live im Browser erzeugt.
 
 ## Starten
 
@@ -25,8 +27,8 @@ Dann im Browser `http://localhost:5173` öffnen.
 
 ## Steuerung
 
-- Computer: **Leertaste** (oder Klick), **Escape** = zurück
-- Tablet/Handy: **Tippen**
+- Computer: **Leertaste** (oder Klick), in Spin Drop und Hop Town auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
+- Tablet/Handy: **Tippen**, in Spin Drop **Ziehen**, in Hop Town **Wischen**
 
 ## Online stellen (GitHub Pages)
 

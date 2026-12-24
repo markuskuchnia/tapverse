@@ -15,13 +15,33 @@ export type SfxName =
   | 'buy'
   | 'denied'
   | 'unlock'
-  | 'zone';
+  | 'zone'
+  // Beat Rush
+  | 'jump'
+  | 'orb'
+  | 'portal'
+  | 'win'
+  // Spin Drop
+  | 'bounce'
+  | 'smash'
+  | 'fire'
+  // Hop Town
+  | 'hop'
+  | 'splash'
+  | 'honk'
+  | 'train';
 
 export interface AudioApi {
   /** Must be called from a user gesture (browsers block sound before that). */
   unlock(): void;
   /** Crossfades to a track from TRACKS. Same id again does nothing; null fades out. */
   playMusic(id: string | null): void;
+  /** Starts a track from its first beat right now, without crossfade (Beat Rush attempts). */
+  restartMusic(id: string): void;
+  /** Stops the music at once (e.g. on a crash in Beat Rush). */
+  stopMusic(): void;
+  /** Seconds since the current track started on the audio clock, or null without sound. */
+  musicTime(): number | null;
   /** pitch: optional step, e.g. the perfect streak. */
   sfx(name: SfxName, pitch?: number): void;
   setMusicOn(on: boolean): void;
@@ -32,6 +52,9 @@ export interface AudioApi {
 export const silentAudio: AudioApi = {
   unlock: () => undefined,
   playMusic: () => undefined,
+  restartMusic: () => undefined,
+  stopMusic: () => undefined,
+  musicTime: () => null,
   sfx: () => undefined,
   setMusicOn: () => undefined,
   setSfxOn: () => undefined,

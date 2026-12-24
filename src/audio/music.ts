@@ -5,7 +5,7 @@
  */
 import { hash, mod } from '../core/math';
 
-export type StyleId = 'lofi' | 'house' | 'synthwave' | 'chiptune' | 'dnb' | 'ambient' | 'trap' | 'world';
+export type StyleId = 'lofi' | 'house' | 'synthwave' | 'chiptune' | 'dnb' | 'ambient' | 'trap' | 'world' | 'electro';
 
 interface SynthPart {
   /** 16 chars, 'x' = note on this 16th step. */
@@ -173,6 +173,24 @@ export const STYLES: Record<StyleId, Style> = {
     lead: part({ pattern: 'x.x.xx..x.x.x...', wave: 'sawtooth', octave: 1, cutoff: 2600, gain: 0.075, length: 1, fx: 0.4 }),
     pump: false,
   },
+  electro: {
+    swing: 0,
+    kick: 'x...x...x...x...',
+    snare: NONE,
+    clap: '....x.......x...',
+    hat: 'x.xxx.xxx.xxx.xx',
+    openHat: '..x...x...x...x.',
+    perc: NONE,
+    hatGain: 0.13,
+    bass: {
+      ...part({ pattern: '..x.x.x...x.x.xx', wave: 'sawtooth', octave: -2, cutoff: 1300, gain: 0.26, length: 1 }),
+      octaveJump: true,
+    },
+    pad: { wave: 'sawtooth', cutoff: 2200, gain: 0.06 },
+    arp: part({ pattern: 'xxxxxxxxxxxxxxxx', wave: 'square', octave: 1, cutoff: 3200, gain: 0.04, fx: 0.35 }),
+    lead: part({ pattern: 'x.x..x.x..x.x.x.', wave: 'sawtooth', octave: 1, cutoff: 3800, gain: 0.08, length: 2, fx: 0.35 }),
+    pump: true,
+  },
 };
 
 export const SCALES = {
@@ -230,6 +248,25 @@ export const TRACKS: Record<string, Track> = {
   'pilot-volcano': t('trap', 150, 52, phrygianDominant, [0, 1, 6, 1], 38),
   'pilot-aurora': t('ambient', 92, 64, major, [0, 4, 5, 3], 39),
   'pilot-space': t('synthwave', 104, 55, dorian, [0, 3, 6, 4], 40),
+
+  // Beat Rush: one track per level. Level obstacles are placed on these beats.
+  'beat-1': t('electro', 128, 60, minor, [0, 5, 3, 4], 51),
+  'beat-2': t('chiptune', 140, 62, major, [0, 4, 5, 3], 52),
+  'beat-3': t('house', 126, 57, dorian, [0, 3, 6, 4], 53),
+  'beat-4': t('dnb', 170, 55, minor, [0, 5, 6, 4], 54),
+  'beat-5': t('synthwave', 120, 59, minor, [0, 5, 3, 6], 55),
+  'beat-6': t('electro', 136, 53, phrygianDominant, [0, 1, 6, 1], 56),
+
+  // Spin Drop: changes every few levels
+  'spin-1': t('house', 122, 62, major, [0, 5, 3, 4], 61),
+  'spin-2': t('synthwave', 112, 57, minor, [0, 3, 5, 4], 62),
+  'spin-3': t('chiptune', 132, 60, major, [0, 4, 5, 3], 63),
+  'spin-4': t('electro', 128, 55, minor, [0, 5, 6, 4], 64),
+
+  // Hop Town: cheerful, changes with the distance walked
+  'hop-1': t('world', 112, 64, major, [0, 3, 4, 0], 71),
+  'hop-2': t('chiptune', 136, 62, major, [0, 5, 3, 4], 72),
+  'hop-3': t('house', 120, 60, dorian, [0, 3, 6, 4], 73),
 };
 
 export type MusicEvent =
