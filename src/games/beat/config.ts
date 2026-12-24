@@ -16,19 +16,35 @@ export const BEAT = {
   /** Jump ring: press while touching it for a jump in the air. */
   ringVelocity: 760,
   ringRadius: 20,
-  /** A press counts this long, so pressing slightly before landing still jumps. */
-  pressBuffer: 0.1,
+  /** A press counts this long, so pressing slightly before landing still jumps (was 0.1). */
+  pressBuffer: 0.13,
+  /** "Coyote time": a jump still works this long after running off an edge. */
+  coyoteTime: 0.08,
   /** Visual turn of the cube during one jump (90 degrees). */
   turnPerJump: Math.PI / 2,
 
-  /** Jet: hold to rise, release to sink. Same acceleration both ways feels predictable. */
-  jetAccel: 2400,
-  jetMaxSpeed: 420,
+  /**
+   * Jet: hold to rise, release to sink. Same acceleration both ways feels predictable.
+   * Gentler than before (was 2400 / 420) so it is easy to steer on a tablet.
+   */
+  jetAccel: 1500,
+  /** Turning around (holding while sinking or letting go while rising) stops faster: feels like a little float. */
+  jetBrake: 3000,
+  jetMaxSpeed: 300,
+  /** The jet slides over or under a block edge it touches by at most this much instead of crashing. */
+  jetSnap: 14,
+  /** The jet only crashes into a block side when it is more than this deep inside. */
+  jetBlockInset: 4,
 
   /** A falling player that is at most this far inside a block lands on top instead of crashing. */
   landingSnap: 9,
-  /** Hazards (spikes, saws) use a smaller player hitbox, so near misses feel fair. */
-  hazardInset: 6,
+  /** Hazards (spikes, saws) use a smaller player hitbox, so near misses feel fair (was 6). */
+  hazardInset: 7.5,
+  /** Deadly part of a spike as a share of its triangle: width and height (was 0.4 / 0.6). */
+  spikeHitW: 0.32,
+  spikeHitH: 0.52,
+  /** Deadly radius of a saw as a share of its drawn radius (was 0.8). */
+  sawHit: 0.7,
   /** Above this height without a roof the player is lost. */
   maxHeight: 32 * 30,
 

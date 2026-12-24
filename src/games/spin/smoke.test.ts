@@ -4,7 +4,8 @@ import { silentAudio } from '../../audio/types';
 import type { AppContext, Scene } from '../../core/scene';
 import { defaultSave } from '../../core/storage';
 import type { ShopScene } from '../../scenes/shop';
-import { GameSelectScene } from '../../scenes/gameSelect';
+import { GameSelectScene, tileBox } from '../../scenes/gameSelect';
+import { GAMES } from '../registry';
 import { BALLS } from './balls';
 import { spinCard } from './card';
 import { SPIN } from './config';
@@ -88,7 +89,8 @@ describe('Spin Drop smoke test', () => {
     app.save.lastGame = 'spin';
     const select = new GameSelectScene(app);
     select.update(0.1);
-    select.onPointerDown(225, 230);
+    const tile = tileBox(GAMES.findIndex((g) => g.id === 'spin'));
+    select.onPointerDown(tile.x + tile.w / 2, tile.y + tile.h / 2);
     expect(app.scene).toBeInstanceOf(SpinHubScene);
     const hub = app.scene as SpinHubScene;
     play(hub, 240);
@@ -187,7 +189,7 @@ describe('Spin Drop smoke test', () => {
     const ctx = fakeCtx();
     for (let t = 0; t < 5; t += 0.1) {
       spinCard.preview(ctx, save, { x: 10, y: 10, w: 186, h: 176 }, t);
-      spinCard.preview(ctx, save, { x: 10, y: 10, w: 177, h: 92 }, t);
+      spinCard.preview(ctx, save, { x: 10, y: 10, w: 181, h: 70 }, t);
     }
     expect(spinCard.stat(save)).toBe('🏁 Level 1');
     expect(spinCard.isNew(save)).toBe(true);

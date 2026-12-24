@@ -19,9 +19,9 @@ export const HOP = {
 
   // ------------------------------------------------------------ pressure: the pixel storm
   /** Camera scroll in rows per second: starts after the first hop and gets faster. */
-  scrollStart: 0.3,
-  scrollMax: 0.85,
-  scrollAccel: 0.0035,
+  scrollStart: 0.34,
+  scrollMax: 0.97,
+  scrollAccel: 0.0048,
   /** How fast the camera catches up with the player (per second). */
   camFollow: 6,
   /** The storm catches the player when their row is this far below the screen bottom line. */
@@ -29,16 +29,16 @@ export const HOP = {
 
   // ------------------------------------------------------------ difficulty
   /** Rows until the difficulty reaches its maximum. */
-  difficultyRows: 220,
+  difficultyRows: 190,
   /** The first rows are always meadow. */
   safeRows: 4,
   /** Rows before the first rail and the first river. */
-  firstRail: 14,
+  firstRail: 12,
   firstRiver: 8,
 
   // ------------------------------------------------------------ grass
   /** Chance that a tile is blocked, at difficulty 0 and 1. */
-  blockChance: [0.12, 0.3] as const,
+  blockChance: [0.12, 0.32] as const,
   /** Never more than this many blocked tiles in one row. */
   maxBlocked: 6,
   coinChance: 0.5,
@@ -47,31 +47,38 @@ export const HOP = {
   // ------------------------------------------------------------ roads
   /** Vehicle speed range [min, max] at difficulty 0 and 1. */
   carSpeed: [
-    [55, 95],
-    [110, 190],
+    [60, 105],
+    [125, 215],
   ] as const,
   /** Time a tile is free between two vehicles, at least (difficulty 0 and 1). */
-  carWindow: [0.95, 0.62] as const,
+  carWindow: [0.9, 0.58] as const,
   /** Vehicles are drawn a bit longer than their hitbox, so near misses feel fair. */
   vehicleInset: 5,
   carLen: 64,
   truckLen: 112,
   busLen: 142,
+  vanLen: 80,
   /** Max road lanes in one group. */
-  maxRoadLanes: 4,
+  maxRoadLanes: 5,
+  /** Chance of a fast lane (sports cars, police) at difficulty 0 and 1, and how much faster it is. */
+  fastLaneChance: [0.06, 0.28] as const,
+  fastLaneBoost: 1.5,
 
   // ------------------------------------------------------------ rails
   /** The warning light blinks this long before the train arrives. */
   trainWarn: 1.5,
-  trainSpeed: [950, 1250] as const,
+  trainSpeed: [1000, 1350] as const,
   trainCarLen: 100,
   /** Time without a train between two trains, at least. */
-  trainIdle: 2.4,
+  trainIdle: 2.0,
+  /** Chance that a rail comes as a double track (from difficulty railDoubleFrom). */
+  railDoubleChance: 0.35,
+  railDoubleFrom: 0.35,
 
   // ------------------------------------------------------------ rivers
   riverSpeed: [
-    [35, 60],
-    [65, 105],
+    [40, 68],
+    [75, 122],
   ] as const,
   /** Water between two floating things takes at most this long to drift past. */
   riverMaxGapTime: 1.4,
@@ -79,9 +86,17 @@ export const HOP = {
   riverMaxGap: 150,
   /** Standing this close next to a log still counts as on it. */
   floaterTolerance: 8,
-  maxRiverLanes: 3,
+  maxRiverLanes: 4,
   /** Chance that a river lane is a still lane with lily pads instead of drifting logs. */
-  padChance: 0.3,
+  padChance: 0.22,
+
+  // ------------------------------------------------------------ diving hippos
+  /** Hippos float like rafts but dive now and then: bubbles warn for sinkWarn seconds, then they are under water for sinkDown seconds. */
+  sinkFrom: 0.3,
+  sinkChance: [0.3, 0.65] as const,
+  sinkPeriod: 5.2,
+  sinkWarn: 1.0,
+  sinkDown: 1.0,
 
   // ------------------------------------------------------------ music
   music: [

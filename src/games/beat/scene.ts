@@ -17,8 +17,26 @@ import {
   roundRect,
   type Button,
 } from '../../core/ui';
+import { getBackdrop, type Backdrop } from './backdrop';
 import { BEAT } from './config';
-import { drawBlock, drawFinish, drawGround, drawPad, drawPortal, drawRing, drawRoof, drawSaw, drawSecretCoin, drawSky, drawSpike, portalColor, sx, sy, type View } from './draw';
+import {
+  drawBlock,
+  drawFinish,
+  drawFlash,
+  drawGround,
+  drawPad,
+  drawPortal,
+  drawRing,
+  drawRoof,
+  drawSaw,
+  drawSecretCoin,
+  drawSpike,
+  portalColor,
+  sx,
+  sy,
+  type View,
+} from './draw';
+import { glow } from './fx';
 import { BeatHubScene } from './hub';
 import { LEVELS, getLevel, type Level } from './levels';
 import {
@@ -33,6 +51,7 @@ import {
   objectsNear,
   progressPercent,
   recordAttempt,
+  SpanPlayer,
   stepRun,
   type AttemptReward,
   type RunEvent,
@@ -71,12 +90,37 @@ interface Checkpoint {
   run: RunState;
 }
 
+/** A short light burst in world coordinates. */
+interface Flash {
+  x: number;
+  y: number;
+  age: number;
+  life: number;
+  size: number;
+  color: string;
+}
+
+/** Firework rocket after a completed level (screen coordinates). */
+interface Rocket {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  fuse: number;
+  color: string;
+}
+
+/** How far the camera looks further ahead while flying (pixels). */
+const JET_LEAD = 34;
+
 /** One level of Beat Rush: runs attempt after attempt until the level is done. */
 export class BeatScene implements Scene {
   private readonly app: AppContext;
   private readonly level: Level;
   private readonly practice: boolean;
   private readonly particles = new Particles();
+  /** Fireworks after a completed level: drawn above the dimmed level, below the result panel. */
+  private readonly fireworks = new Particles();
   private readonly roofZones: RoofZone[] = [];
   private run: RunState = newRun();
   private state: State = 'play';
@@ -105,6 +149,15 @@ export class BeatScene implements Scene {
   private respawnAt = 0;
   private exitX = 0;
   private exitY = 0;
+  private readonly backdrop: Backdrop;
+  /** Recent player centers (world), for the light trail. */
+  private trail: { x: number; y: number }[] = [];
+  private flashes: Flash[] = [];
+  private rockets: Rocket[] = [];
+  private rocketTimer = 0;
+  /** Practice mode: the verified route through the jet parts, shown as a faint dotted line. */
+  private readonly guide: { x: number; y: number }[] = [];
+  private lead = 0;
 
   constructor(app: AppContext, n: number, practice = false) {
     this.app = app;
@@ -119,12 +172,26 @@ export class BeatScene implements Scene {
       from = o.x;
     }
     if (roof !== null) this.roofZones.push({ x0: from, x1: this.level.data.length + W, roof });
-    if (practice) app.audio.playMusic(this.level.spec.track);
+    this.backdrop = getBackdrop(this.level.spec.scenery, this.level.spec.palette);
+    if (practice) {
+      app.audio.playMusic(this.level.spec.track);
+      this.buildGuide();
+    }
     this.startAttempt();
   }
 
   private get n(): number {
     return this.level.spec.n;
+  }
+
+  private buildGuide(): void {
+    const s = newRun();
+    const player = new SpanPlayer(this.level.basic, this.level.spec.bpm);
+    let k = 0;
+    while (!s.dead && !s.finished && s.time < 300) {
+      stepRun(this.level.data, s, player.input(s.time));
+      if (s.mode === 'jet' && k++ % 3 === 0) this.guide.push({ x: s.x, y: s.y + S / 2 });
+    }
   }
 
   private get save() {
@@ -150,7 +217,10 @@ export class BeatScene implements Scene {
     this.newCoins = 0;
     this.reward = null;
     this.bestAtStart = this.save.progress[levelKey(this.n)] ?? 0;
-    this.camX = this.run.x - BEAT.screenX;
+    this.trail = [];
+    this.rockets = [];
+    this.lead = this.run.mode === 'jet' ? JET_LEAD : 0;
+    this.camX = this.run.x - BEAT.screenX + this.lead;
     if (!this.practice) this.app.audio.restartMusic(this.level.spec.track);
   }
 
@@ -167,6 +237,7 @@ export class BeatScene implements Scene {
     this.checkpoints = [];
     this.attempts = 0;
     this.particles.clear();
+    this.fireworks.clear();
     this.startAttempt();
   }
 
@@ -246,7 +317,7 @@ export class BeatScene implements Scene {
     if (this.practice) return;
     const percent = this.run.finished ? 100 : progressPercent(this.run.x, this.level.data.length);
     this.reward = recordAttempt(this.save, this.n, percent, LEVELS.length);
-    for (const mark of this.reward.milestones) {
+    for (const mark of this.run.finished ? [] : this.reward.milestones) {
       this.popups.push({ text: `${mark} % geschafft! +2`, x: W / 2, y: 150, age: 0, color: '#ffb8ea' });
     }
     this.app.persist();
@@ -263,6 +334,8 @@ export class BeatScene implements Scene {
     const skin = findSkin(this.skinId);
     const p = this.playerScreen();
     this.waves.push({ x: this.run.x, y: this.run.y + S / 2, age: 0, color: skin.color, size: 90 });
+    this.waves.push({ x: this.run.x, y: this.run.y + S / 2, age: -0.08, color: '#ffffff', size: 140 });
+    this.flashes.push({ x: this.run.x, y: this.run.y + S / 2, age: 0, life: 0.35, size: 70, color: skin.color });
     this.particles.burst(p.x, p.y, 34, (i) => ({
       vx: rand(-380, 380),
       vy: rand(-420, 200),
@@ -302,6 +375,7 @@ export class BeatScene implements Scene {
       }
     }
     const pal = this.level.spec.palette;
+    this.rocketTimer = 0;
     for (let i = 0; i < 70; i++) {
       this.particles.emit({
         x: rand(0, W),
@@ -341,6 +415,7 @@ export class BeatScene implements Scene {
       case 'land':
         if (e.speed > 120) {
           this.stretch = -0.7;
+          this.flashes.push({ x: this.run.x, y: this.run.grav === 1 ? this.run.y : this.run.y + S, age: 0, life: 0.18, size: 16, color: this.level.spec.palette.line });
           this.particles.burst(p.x, p.y + (S / 2) * this.run.grav, 8, (i) => ({
             vx: (i % 2 ? 1 : -1) * rand(40, 160),
             vy: rand(-80, -10) * this.run.grav,
@@ -357,6 +432,7 @@ export class BeatScene implements Scene {
         this.app.audio.sfx('orb', e.type === 'pad' ? 3 : 0);
         this.stretch = 1;
         this.waves.push({ x: e.x, y: e.y, age: 0, color: '#ffe14d', size: 46 });
+        this.flashes.push({ x: e.x, y: e.y, age: 0, life: 0.25, size: 30, color: '#ffe14d' });
         this.particles.burst(sx(view, e.x), sy(view, e.y), 14, () => ({
           vx: rand(-160, 160),
           vy: rand(-200, 120),
@@ -371,10 +447,14 @@ export class BeatScene implements Scene {
         break;
       case 'portal': {
         this.app.audio.sfx('portal');
+        if (e.portal.mode === 'jet' && this.attempts <= 2 && !this.practice) {
+          this.toast = { text: 'Halten = hoch · Loslassen = runter', age: 0 };
+        }
         const color = portalColor(e.portal);
         this.flash = 0.25;
         this.flashColor = '255,255,255';
         this.waves.push({ x: e.portal.x, y: e.portal.y, age: 0, color, size: 80 });
+        this.flashes.push({ x: e.portal.x, y: e.portal.y, age: 0, life: 0.3, size: 60, color });
         this.particles.burst(p.x, p.y, 18, () => ({
           vx: rand(-220, 220),
           vy: rand(-220, 220),
@@ -396,6 +476,7 @@ export class BeatScene implements Scene {
           this.popups.push({ text: '+5', x: sx(view, e.x), y: sy(view, e.y), age: 0, color: '#ffb8ea' });
         }
         this.app.audio.sfx('coin');
+        this.flashes.push({ x: e.x, y: e.y, age: 0, life: 0.3, size: 34, color: '#ff6bcf' });
         this.particles.burst(sx(view, e.x), sy(view, e.y), 18, () => ({
           vx: rand(-200, 200),
           vy: rand(-200, 200),
@@ -426,8 +507,12 @@ export class BeatScene implements Scene {
     this.flash = Math.max(0, this.flash - dt * 2.5);
     this.stretch += (0 - this.stretch) * Math.min(1, dt * 12);
     this.particles.update(dt);
+    this.fireworks.update(dt);
     for (const w of this.waves) w.age += dt;
     this.waves = this.waves.filter((w) => w.age < 0.6);
+    for (const f of this.flashes) f.age += dt;
+    this.flashes = this.flashes.filter((f) => f.age < f.life);
+    this.updateRockets(dt);
     for (const p of this.popups) p.age += dt;
     this.popups = this.popups.filter((p) => p.age < 1.4);
     if (this.toast) {
@@ -445,11 +530,61 @@ export class BeatScene implements Scene {
         break;
       case 'done':
         this.timer += dt;
+        this.rocketTimer -= dt;
+        if (this.rocketTimer <= 0 && this.timer < 6) {
+          this.rocketTimer = this.timer < 1.5 ? 0.22 : 0.55;
+          const pal = this.level.spec.palette;
+          // first a few in the middle, then along the sides around the result panel
+          const side = Math.random() < 0.5 ? -1 : 1;
+          const early = this.timer < 1;
+          this.rockets.push({
+            x: early ? rand(80, W - 80) : W / 2 + side * rand(170, 210),
+            y: H - 80,
+            vx: early ? rand(-40, 40) : side * rand(0, 30),
+            vy: rand(-760, -620),
+            fuse: rand(0.7, 0.95),
+            color: [pal.accent, pal.line, '#ff6bcf', '#ffffff', '#7cffb2'][Math.floor(rand(0, 5))],
+          });
+        }
         this.exitX += this.level.data.speed * dt * 1.4;
         this.exitY += 160 * dt;
         this.rot += dt * 8;
         break;
     }
+  }
+
+  private updateRockets(dt: number): void {
+    for (const r of this.rockets) {
+      r.fuse -= dt;
+      r.vy += 500 * dt;
+      r.x += r.vx * dt;
+      r.y += r.vy * dt;
+      if (this.fireworks.count < 500 && Math.random() < 0.7) {
+        this.fireworks.emit({ x: r.x, y: r.y, vx: rand(-20, 20), vy: rand(20, 60), life: 0.35, size: rand(1.5, 2.5), color: '#ffe9b0', glow: true });
+      }
+      if (r.fuse <= 0) {
+        const n = 44;
+        this.app.audio.sfx('orb', 6);
+        this.fireworks.burst(r.x, r.y, n, (i) => {
+          const a = (i / n) * Math.PI * 2;
+          const sp = rand(150, 260);
+          return {
+            vx: Math.cos(a) * sp,
+            vy: Math.sin(a) * sp,
+            gravity: 160,
+            drag: 1.6,
+            life: rand(0.8, 1.3),
+            size: rand(2, 3.2),
+            color: i % 4 === 0 ? '#ffffff' : r.color,
+            shape: i % 3 === 0 ? 'spark' : 'circle',
+            glow: true,
+            spin: rand(-6, 6),
+          };
+        });
+        this.flashes.push({ x: r.x + this.camX, y: BEAT.groundScreenY + this.camY - r.y, age: 0, life: 0.3, size: 50, color: r.color });
+      }
+    }
+    this.rockets = this.rockets.filter((r) => r.fuse > 0);
   }
 
   private updatePlay(dt: number): void {
@@ -482,8 +617,11 @@ export class BeatScene implements Scene {
     for (const e of events) this.onEvent(e);
     if (this.state !== 'play') return;
 
-    // camera
-    this.camX = run.x - BEAT.screenX;
+    // camera: looks a bit further ahead while flying
+    this.lead += ((run.mode === 'jet' ? JET_LEAD : 0) - this.lead) * Math.min(1, dt * 3);
+    this.camX = run.x - BEAT.screenX + this.lead;
+    this.trail.push({ x: run.x, y: run.y + S / 2 });
+    if (this.trail.length > 26) this.trail.shift();
     const targetY = run.roof !== null ? Math.max(0, run.roof - 360) : Math.max(0, run.y - BEAT.cameraFollowAbove);
     this.camY += (targetY - this.camY) * Math.min(1, dt * 4);
 
@@ -494,18 +632,34 @@ export class BeatScene implements Scene {
       const p = this.playerScreen();
       if (run.mode === 'jet') {
         this.trailTimer = 0.016;
-        const back = Math.cos(this.rot) * S * 0.6;
+        const back = Math.cos(this.rot) * S * 0.7;
+        const ex = p.x - back;
+        const ey = p.y + Math.sin(this.rot) * S * 0.7 * (run.grav === -1 ? -1 : 1) + 3 * run.grav;
+        const hot = this.holding;
         this.particles.emit({
-          x: p.x - back,
-          y: p.y + Math.sin(-this.rot) * S * 0.6 * -1 + rand(-3, 3),
-          vx: -this.level.data.speed * 0.6 + rand(-30, 30),
-          vy: rand(-30, 30),
-          life: 0.35,
-          size: rand(3, 5),
-          color: this.holding ? skin.color2 : skin.color,
+          x: ex,
+          y: ey + rand(-2, 2),
+          vx: -this.level.data.speed * 0.5 + rand(-40, 0),
+          vy: rand(-20, 20) + (hot ? 90 : 30) * run.grav,
+          life: hot ? 0.32 : 0.22,
+          size: hot ? rand(3.5, 5.5) : rand(2, 3.5),
+          color: hot ? (Math.random() < 0.4 ? '#ffffff' : skin.color2) : skin.color,
           shape: 'circle',
           glow: true,
         });
+        if (Math.random() < 0.35) {
+          this.particles.emit({
+            x: ex - 6,
+            y: ey,
+            vx: -this.level.data.speed * 0.35 + rand(-20, 20),
+            vy: rand(-20, 20),
+            life: 0.6,
+            size: rand(4, 7),
+            color: 'rgba(200,200,220,0.25)',
+            shape: 'circle',
+            shrink: false,
+          });
+        }
       } else if (run.onGround) {
         this.trailTimer = 0.05;
         this.particles.emit({
@@ -566,15 +720,17 @@ export class BeatScene implements Scene {
       const s = this.shake * 16;
       ctx.translate(rand(-s, s), rand(-s, s));
     }
-    drawSky(ctx, pal, v, this.t, beat);
+    this.backdrop.back(ctx, v, this.t, beat);
     for (const z of this.roofZones) drawRoof(ctx, pal, v, sx(v, z.x0), sx(v, z.x1), z.roof, beat);
-    drawGround(ctx, pal, v, beat);
+    drawGround(ctx, pal, v, beat, this.level.spec.scenery);
     this.drawAttemptText(ctx, v);
+    this.drawGuide(ctx, v);
     this.drawObjects(ctx, v, pulse);
     drawFinish(ctx, pal, sx(v, this.level.data.length), sy(v, 0), this.t);
     this.drawCheckpoints(ctx, v);
 
     for (const w of this.waves) {
+      if (w.age < 0) continue;
       const k = w.age / 0.6;
       ctx.save();
       ctx.globalAlpha = 1 - k;
@@ -585,8 +741,11 @@ export class BeatScene implements Scene {
       ctx.stroke();
       ctx.restore();
     }
+    this.drawTrail(ctx, v);
     this.particles.render(ctx);
+    for (const f of this.flashes) drawFlash(ctx, sx(v, f.x), sy(v, f.y), f.size, f.color, f.age / f.life);
     this.drawPlayer(ctx, pulse);
+    this.backdrop.front(ctx, v, this.t, beat);
     for (const p of this.popups) {
       drawText(ctx, p.text, p.x, p.y - p.age * 40, {
         size: 24,
@@ -660,6 +819,56 @@ export class BeatScene implements Scene {
     }
   }
 
+  /** Practice mode: faint dots along a safe route through the flying parts (only ahead of the player). */
+  private drawGuide(ctx: CanvasRenderingContext2D, v: View): void {
+    if (!this.guide.length || this.state === 'done') return;
+    const x0 = Math.max(v.camX, this.run.x + S);
+    const x1 = v.camX + W + 20;
+    ctx.save();
+    let k = 0;
+    for (const g of this.guide) {
+      if (g.x < x0 || g.x > x1 || k++ % 2) continue;
+      const fade = Math.min(1, (g.x - this.run.x - S) / 60);
+      ctx.globalAlpha = 0.75 * fade;
+      drawCircle(ctx, sx(v, g.x), sy(v, g.y), 3, 'rgba(124,255,178,0.45)');
+      drawCircle(ctx, sx(v, g.x), sy(v, g.y), 1.5, '#eafff3');
+    }
+    ctx.restore();
+  }
+
+  /** Glowing ribbon behind the player. */
+  private drawTrail(ctx: CanvasRenderingContext2D, v: View): void {
+    const n = this.trail.length;
+    if (n < 3 || this.state !== 'play') return;
+    const skin = findSkin(this.skinId);
+    const jet = this.run.mode === 'jet';
+    const width = jet ? 9 : 7;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      const top: [number, number][] = [];
+      const bottom: [number, number][] = [];
+      for (let i = 0; i < n; i++) {
+        const k = i / (n - 1);
+        const w = (pass === 0 ? width : width * 0.35) * k;
+        const p = this.trail[i];
+        top.push([sx(v, p.x) - (jet ? 10 : 0) * k, sy(v, p.y) - w]);
+        bottom.push([sx(v, p.x) - (jet ? 10 : 0) * k, sy(v, p.y) + w]);
+      }
+      top.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      for (let i = bottom.length - 1; i >= 0; i--) ctx.lineTo(bottom[i][0], bottom[i][1]);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(top[0][0], 0, top[n - 1][0], 0);
+      const col = pass === 0 ? (jet ? skin.color2 : skin.color) : '#ffffff';
+      g.addColorStop(0, rgba(col, 0));
+      g.addColorStop(1, rgba(col, pass === 0 ? 0.45 : 0.6));
+      ctx.fillStyle = g;
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   private drawCheckpoints(ctx: CanvasRenderingContext2D, v: View): void {
     for (const cp of this.checkpoints) {
       const x = sx(v, cp.run.x);
@@ -677,7 +886,7 @@ export class BeatScene implements Scene {
     if (this.state === 'dead') return;
     const p = this.playerScreen();
     const skin = findSkin(this.skinId);
-    drawGlow(ctx, p.x, p.y, 46, rgba(skin.color, 0.35 + pulse * 0.2));
+    glow(ctx, p.x, p.y, 50, skin.color, 0.3 + pulse * 0.2);
     ctx.save();
     ctx.translate(p.x, p.y);
     if (this.run.grav === -1) ctx.scale(1, -1);
@@ -702,7 +911,23 @@ export class BeatScene implements Scene {
     const g = ctx.createLinearGradient(x, 0, x + w, 0);
     g.addColorStop(0, pal.line);
     g.addColorStop(1, pal.accent);
-    if (percent > 0) fillRoundRect(ctx, x + 2, y + 2, Math.max(12, ((w - 4) * percent) / 100), 12, 6, g);
+    if (percent > 0) {
+      const fw = Math.max(12, ((w - 4) * percent) / 100);
+      glow(ctx, x + 2 + fw, y + 8, 22, pal.accent, 0.6);
+      fillRoundRect(ctx, x + 2, y + 2, fw, 12, 6, g);
+      fillRoundRect(ctx, x + 6, y + 3.5, fw - 8, 3, 1.5, 'rgba(255,255,255,0.45)');
+      // a little marker at the tip
+      ctx.save();
+      ctx.translate(x + 2 + fw, y + 8);
+      ctx.rotate(Math.PI / 4);
+      fillRoundRect(ctx, -6, -6, 12, 12, 3, '#ffffff');
+      fillRoundRect(ctx, -3.5, -3.5, 7, 7, 2, pal.accent);
+      ctx.restore();
+    }
+    if (best > 0 && best < 100) {
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillRect(x + 2 + ((w - 4) * best) / 100 - 1, y - 3, 2, 22);
+    }
     ctx.strokeStyle = 'rgba(255,255,255,0.35)';
     ctx.lineWidth = 1.5;
     roundRect(ctx, x, y, w, 16, 8);
@@ -722,7 +947,7 @@ export class BeatScene implements Scene {
     }
     if (this.toast) {
       const a = Math.min(1, this.toast.age * 4) * (1 - smoothstep(2.4, 3, this.toast.age));
-      drawText(ctx, this.toast.text, W / 2, 128, { size: 22, color: '#7cffb2', outline: 'rgba(0,0,0,0.5)', alpha: a });
+      drawText(ctx, this.toast.text, W / 2, 128, { size: this.toast.text.length > 26 ? 19 : 22, color: '#7cffb2', outline: 'rgba(0,0,0,0.5)', alpha: a });
     }
     if (this.state === 'play' && this.attempts <= 2 && this.run.time < 4) {
       const a = 1 - smoothstep(3.2, 4, this.run.time);
@@ -734,6 +959,7 @@ export class BeatScene implements Scene {
   private drawComplete(ctx: CanvasRenderingContext2D): void {
     const k = smoothstep(0.6, 1.2, this.timer);
     if (k <= 0) {
+      this.fireworks.render(ctx);
       drawText(ctx, 'GESCHAFFT!', W / 2, 330, {
         size: 52 * (1 + Math.max(0, 0.6 - this.timer)),
         weight: 900,
@@ -746,6 +972,7 @@ export class BeatScene implements Scene {
     }
     ctx.fillStyle = `rgba(0,0,0,${0.45 * k})`;
     ctx.fillRect(0, 0, W, H);
+    this.fireworks.render(ctx);
     ctx.save();
     ctx.translate(0, (1 - k) * 60);
     ctx.globalAlpha = k;

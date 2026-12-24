@@ -35,26 +35,35 @@ export const SPIN = {
   bounceScreenY: 500,
 
   // ------------------------------------------------------------ levels
-  ringsStart: 10,
+  ringsStart: 12,
   ringsPerLevel: 2,
   ringsMax: 36,
-  gapStart: 1.0,
-  gapMin: 0.55,
-  gapShrinkPerLevel: 0.04,
-  /** Chance for a second gap in a ring at level 1, falls per level. */
-  twoGapStart: 0.5,
-  twoGapDrop: 0.06,
+  gapStart: 0.92,
+  gapMin: 0.52,
+  gapShrinkPerLevel: 0.05,
+  /** Chance for a second (easy) gap in a ring at level 1, falls per level. */
+  twoGapStart: 0.35,
+  twoGapDrop: 0.07,
+  /** From this level some rings have two small gaps instead of one normal gap. */
+  twinFromLevel: 4,
+  twinChanceStart: 0.1,
+  twinChanceGrow: 0.02,
+  twinChanceMax: 0.24,
+  /** Size of each small gap compared to the normal gap of the level (never below gapMin). */
+  twinGapFactor: 0.72,
+  /** Smallest small gap: still about 1.4 ball widths. */
+  twinGapMin: 0.44,
   /** Expected number of danger fields per ring. */
-  dangerStart: 0.6,
-  dangerPerLevel: 0.22,
-  dangerMax: 3,
+  dangerStart: 0.9,
+  dangerPerLevel: 0.3,
+  dangerMax: 3.4,
   dangerSizeMin: 0.35,
-  dangerSizeStart: 0.5,
-  dangerSizeMax: 1.1,
-  dangerSizeGrow: 0.05,
+  dangerSizeStart: 0.55,
+  dangerSizeMax: 1.15,
+  dangerSizeGrow: 0.06,
   /** Max share of a ring that may be dangerous. */
-  dangerShareStart: 0.18,
-  dangerShareGrow: 0.03,
+  dangerShareStart: 0.22,
+  dangerShareGrow: 0.035,
   dangerShareMax: 0.5,
   /** Free angle around the spot below a gap (both sides), so a straight fall always lands safely. */
   safeMargin: 0.25,
@@ -62,14 +71,19 @@ export const SPIN = {
   gapDangerMargin: 0.06,
   /** Free angle between two danger fields: always a spot to land on when jumping over them. */
   dangerSpacing: 0.4,
-  moverFromLevel: 4,
-  moverChanceGrow: 0.08,
-  moverChanceMax: 0.35,
-  spinFromLevel: 6,
-  spinChanceGrow: 0.05,
-  spinChanceMax: 0.25,
+  moverFromLevel: 3,
+  moverChanceGrow: 0.1,
+  moverChanceMax: 0.45,
+  /** Moving danger gets faster in later levels (radians per second of the swing). */
+  moverSpeedMin: 1.2,
+  moverSpeedRange: 1.0,
+  moverSpeedGrow: 0.08,
+  moverSpeedMax: 3.4,
+  spinFromLevel: 5,
+  spinChanceGrow: 0.06,
+  spinChanceMax: 0.3,
   spinSpeedMin: 0.5,
-  spinSpeedMax: 1.2,
+  spinSpeedMax: 1.3,
   coinChance: 0.3,
 
   // ------------------------------------------------------------ rewards

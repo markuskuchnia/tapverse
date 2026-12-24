@@ -190,19 +190,33 @@ describe('levels', () => {
     expect(levelParams(10).dangerCount).toBeGreaterThan(levelParams(1).dangerCount);
     expect(levelParams(1).moverChance).toBe(0);
     expect(levelParams(1).spinChance).toBe(0);
-    const movers = LEVELS.slice(0, 3).flatMap((l) => l.rings.flatMap((r) => r.movers));
+    const before = (from: number): Level[] => LEVELS.slice(0, from - 1);
+    const movers = before(SPIN.moverFromLevel).flatMap((l) => l.rings.flatMap((r) => r.movers));
     expect(movers).toHaveLength(0);
-    const spins = LEVELS.slice(0, 5).flatMap((l) => l.rings.filter((r) => r.spin !== 0));
+    const spins = before(SPIN.spinFromLevel).flatMap((l) => l.rings.filter((r) => r.spin !== 0));
     expect(spins).toHaveLength(0);
-    expect(LEVELS.slice(3, 20).some((l) => l.rings.some((r) => r.movers.length > 0))).toBe(true);
-    expect(LEVELS.slice(5, 20).some((l) => l.rings.some((r) => r.spin !== 0))).toBe(true);
+    expect(LEVELS[SPIN.moverFromLevel - 1].rings.some((r) => r.movers.length > 0)).toBe(true);
+    expect(LEVELS.slice(SPIN.spinFromLevel - 1, 12).some((l) => l.rings.some((r) => r.spin !== 0))).toBe(true);
+    // moving danger gets faster later
+    expect(levelParams(30).moverSpeed).toBeGreaterThan(levelParams(SPIN.moverFromLevel).moverSpeed);
+    // some rings have two small gaps (both smaller than a normal gap of that level)
+    const twins = LEVELS.slice(SPIN.twinFromLevel - 1, 40).flatMap((l) =>
+      l.rings.filter((r) => r.gaps.length === 2 && r.gaps.every((g) => g.size < levelParams(l.number).gap * 0.85)),
+    );
+    expect(twins.length).toBeGreaterThan(20);
+    const early = before(SPIN.twinFromLevel).flatMap((l) =>
+      l.rings.filter((r) => r.gaps.length === 2 && r.gaps.every((g) => g.size < levelParams(l.number).gap * 0.85)),
+    );
+    expect(early).toHaveLength(0);
   });
 
   it('every ring has a gap, and danger never covers a whole ring', () => {
     for (const lv of LEVELS) {
       for (const [i, r] of lv.rings.entries()) {
         expect(r.gaps.length, `level ${lv.number} ring ${i}`).toBeGreaterThan(0);
-        for (const g of r.gaps) expect(g.size).toBeGreaterThanOrEqual(SPIN.gapMin);
+        // small gaps come only in pairs (two small gaps instead of one normal gap)
+        const min = r.gaps.length === 2 && r.gaps.some((g) => g.size < SPIN.gapMin) ? SPIN.twinGapMin : SPIN.gapMin;
+        for (const g of r.gaps) expect(g.size).toBeGreaterThanOrEqual(min);
         const danger = r.dangers.reduce((s, d) => s + d.size, 0);
         expect(danger).toBeLessThanOrEqual(SPIN.dangerShareMax * TAU + 1e-9);
         let solid = 0;

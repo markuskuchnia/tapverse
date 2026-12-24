@@ -44,6 +44,8 @@ export interface CharOpts {
   alpha?: number;
   /** Flattened by a car. */
   flat?: boolean;
+  /** Eyes closed (blinking). */
+  blink?: boolean;
 }
 
 interface Geo {
@@ -58,9 +60,14 @@ interface Geo {
   /** Pupil shift for the looking direction. */
   lx: number;
   ly: number;
+  blink: boolean;
 }
 
 function eye(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, g: Geo, pupil = '#1b1d2e'): void {
+  if (g.blink) {
+    line(ctx, x - r * 0.9, y + 0.5, x + r * 0.9, y + 0.5, '#1b1d2e', 1.6);
+    return;
+  }
   drawCircle(ctx, x, y, r, '#ffffff');
   drawCircle(ctx, x + g.lx * r * 0.35, y + g.ly * r * 0.35, r * 0.58, pupil);
   drawCircle(ctx, x + g.lx * r * 0.35 - r * 0.22, y + g.ly * r * 0.35 - r * 0.25, r * 0.2, '#ffffff');
@@ -163,6 +170,7 @@ export function drawCharacter(ctx: CanvasRenderingContext2D, id: string, x: numb
     bottom: d / 2,
     lx: facing === 'left' ? -1 : facing === 'right' ? 1 : 0,
     ly: facing === 'up' ? -1 : facing === 'down' ? 0.4 : 0,
+    blink: o.blink === true && !o.flat,
   };
   const c = ch.color;
   const fy = g.front + g.h * 0.36; // eye line on the front face

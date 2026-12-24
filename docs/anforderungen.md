@@ -1,17 +1,17 @@
 # Tapverse – Anforderungen
 
-Stand: 2026-12-24, Version 3
+Stand: 2026-12-24, Version 4
 
-Tapverse ist eine Spieleseite für den Browser mit fünf Spielen. Man spielt allein.
+Tapverse ist eine Spieleseite für den Browser mit acht Spielen. Man spielt allein, im Daumen-Duell auch zu zweit oder online gegen einen Freund.
 
 ## Allgemein
 
 - **Gerätewahl bei jedem Start:** „Computer" oder „Tablet / Handy". Die letzte Wahl ist markiert. Wer die Leertaste drückt, wählt „Computer".
-- **Startseite (neu in v3):** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila mehr). Das zuletzt gespielte Spiel ist groß oben, die anderen vier sind Kacheln mit animierter Vorschau, Rekord und Münzen. Neue Spiele tragen ein „NEU"-Schild.
-- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Die neuen Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop) und Wischen oder Pfeiltasten (Hop Town). Menüs bedient man per Klick oder Touch. Escape führt zurück.
+- **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle acht Spiele als Kacheln in zwei Spalten, mit animierter Vorschau, Rekord und Münzen. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
+- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Menüs bedient man per Klick oder Touch. Escape führt zurück.
 - **Hochformat** mit fester Spielfläche (450 × 800). Sie wird auf jeden Bildschirm skaliert und nutzt die volle Pixeldichte (scharf auf Retina-Bildschirmen).
 - **Speichern:** Rekorde, Münzen, Käufe und Auswahl liegen im Browser (localStorage). Sie gelten **pro Gerät**.
-- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün. Münzen aus Version 1 wurden zu Goldmünzen.
+- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Daumen-Duell bronze. Münzen aus Version 1 wurden zu Goldmünzen.
 - **Eigene Ideen:** Die neuen Spiele sind von bekannten Spielarten inspiriert, aber Namen, Figuren, Level, Grafik und Musik sind eigene Erfindungen.
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
@@ -20,7 +20,7 @@ Tapverse ist eine Spieleseite für den Browser mit fünf Spielen. Man spielt all
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 34 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sechs für die Level von Beat Rush, vier für Spin Drop und drei für Hop Town. Beim Wechsel wird übergeblendet.
+- 42 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für das Daumen-Duell. Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -111,7 +111,9 @@ Landschaften schaltet man über den **Rekord** dauerhaft frei. Vor dem Flug wäh
 | Polarlicht | 65 | Kristall-Säulen |
 | Weltraum | 80 | Planet, Mond |
 
-## Spiel 3: Beat Rush (Rhythmus-Lauf), Schwierigkeit „schwer"
+## Spiel 3: Beat Rush (Rhythmus-Lauf), Schwierigkeit „mittel"
+
+- **v4:** auf Wunsch leichter, vor allem die Flugteile: breitere Flugstrecken, sanfterer Jet, kleinere Trefferflächen, Kanten streifen ist kein Crash mehr. Ein Test-Bot mit 0,16 s Reaktionszeit muss alle Flugteile schaffen. Im Übungsmodus zeigt eine Linie den Weg.
 
 - Die Figur läuft automatisch nach rechts. Leertaste oder Tipp = springen, gedrückt halten = bei jeder Landung wieder springen.
 - **Flugteile:** Über Portale wird die Figur zum Jet: halten = steigen, loslassen = sinken. In Level 5 und 6 gibt es Schwerkraft-Portale.
@@ -135,6 +137,8 @@ Shop: 16 Figuren mit passendem Jet, von Beaty (gratis) bis Majestät.
 
 ## Spiel 4: Spin Drop (Turm-Fall)
 
+- **v4:** etwas schwerer (wandernde Felder ab Level 3, drehende Ringe ab Level 5, Ringe mit zwei kleinen Lücken), 10 animierte Welten.
+
 - Ein Ball hüpft auf Ringen um eine Säule. Man dreht den Turm durch Ziehen (Finger oder Maus) oder mit den Pfeiltasten. Über einer Lücke fällt der Ball einen Ring tiefer.
 - Landet der Ball auf einem glühend roten Feld, ist das Spiel vorbei.
 - **Feuerball:** Wer durch 3 Ringe fällt, ohne aufzukommen, brennt und zerschlägt beim nächsten Aufprall den Ring, auch ein rotes Feld. Danach ist die nächste Landung sicher.
@@ -147,6 +151,8 @@ Shop: 16 Kugeln mit eigener Leuchtspur, von Flummi (gratis) bis Goldkugel.
 
 ## Spiel 5: Hop Town (Straßen-Hüpfer)
 
+- **v4:** etwas schwerer (schnellerer Pixelsturm, mehr Spuren, Doppelgleise, abtauchende Nilpferde im Fluss ab Reihe 57), detailliertere Grafik und eine 4. Zone „Schneegipfel" ab Reihe 200.
+
 - Tippen, Leertaste oder ↑ = ein Feld vor. Wischen oder ← → = zur Seite. **Zurück geht nicht.**
 - Die Welt entsteht endlos neu: Wiesen mit Bäumen und Steinen, Straßen mit Autos, Lastwagen und Bussen, Gleise mit Zügen (Warnlicht und Signal 1,5 s vorher) und Flüsse mit Baumstämmen, Flößen und Seerosen.
 - **Pixelsturm:** Die Kamera rückt langsam vor und wird schneller. Wer zu lange wartet, wird vom Pixelsturm unten eingeholt.
@@ -155,6 +161,34 @@ Shop: 16 Kugeln mit eigener Leuchtspur, von Flummi (gratis) bis Goldkugel.
 - **Fairness:** Tests erzeugen viele Welten und prüfen, dass jede Reihe erreichbar ist, Züge rechtzeitig warnen und Flüsse überquerbar sind.
 
 Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
+
+## Spiel 6: Rico Shot (Abpraller-Rätsel)
+
+- Agent Rico muss Ninjas erledigen. Ziehen (oder Pfeiltasten) zum Zielen; ein roter Laser zeigt den Weg mit Abprallern. Loslassen, „Feuer" oder Leertaste schießt.
+- Kugeln prallen von Stein und Metall ab, Holz stoppt sie, Glas zerspringt. Seile durchschießen lässt Dinge fallen, TNT explodiert. Gepanzerte Ninjas fallen nur durch Treffer von oben oder Explosionen. Geiseln dürfen nicht getroffen werden.
+- 5 Schüsse pro Level. **Sterne:** so wenige Schüsse wie möglich = 3 Sterne, einer mehr = 2, sonst 1.
+- 30 Level in 3 Kapiteln: Dojo im Abendrot, Neon-Dächer, Hafen bei Nacht. Kein Blut: Getroffene Ninjas purzeln und verschwinden in Rauch.
+- **Münzen (rot):** 10 pro neuem Stern, 2 pro übrigem Schuss. Shop: 16 Outfits.
+- **Fairness:** Jedes Level hat eine gespeicherte Lösung, die ein Test nachspielt.
+
+## Spiel 7: Street Dash (Endlos-Läufer)
+
+- Drei Spuren, Blick von hinten. Wischen oder Pfeiltasten: links/rechts = Spur, hoch = springen, runter = rollen.
+- Hindernisse: stehende Fahrzeuge mit Rampen aufs Dach, entgegenkommende Fahrzeuge, Hürden, Schranken, hohe Balken. Frontal = Crash; seitlich = Stolpern, zweimal stolpern in 6 s = erwischt.
+- **Verfolger:** eine Wach-Drohne.
+- Power-ups: Münz-Sauger, Sprungfedern, Schutzblase, Doppelpunkte.
+- 4 Welten im Wechsel alle 1200 m: Sonnenhafen, Neon-City, Wüstenbahn, Schneegipfel.
+- **Münzen (silber)**, Shop: 16 Läufer.
+- **Fairness:** Ein Test-Bot findet auf vielen Strecken immer einen Weg.
+
+## Spiel 8: Daumen-Duell (zu zweit)
+
+- Zwei Hände sind ineinander verhakt. Wer seinen Knopf drückt, schlägt mit dem Daumen zu. Landet dein Daumen, während der andere unten ist, hast du ihn gepinnt: ein Punkt. Wer zuerst 5 hat, gewinnt.
+- Gleichzeitig (innerhalb von 0,07 s) = niemand bekommt einen Punkt. Die Daumen schwanken; ein Pin klappt nur, wenn sie nah beieinander sind.
+- **Druck-Leiste:** Wer zu lange wartet, dessen Daumen zuckt nach 2,5 s von selbst.
+- **Modi:** gegen Bot (Leicht, Mittel, Schwer), zu zweit am selben Gerät (jeder seine Bildschirmhälfte; Leertaste gegen Pfeiltasten), gegen Freund online.
+- **Online:** „Spiel erstellen" zeigt einen 5-stelligen Code, der Freund tippt ihn ein. Die Verbindung vermittelt der kostenlose Dienst PeerJS; danach spielen die Geräte direkt miteinander. Hinweis im Spiel: „Teile den Code nur mit Freunden."
+- **Münzen (bronze)** für Siege, Shop: 16 Hand-Designs.
 
 ## Bewusst noch nicht umgesetzt
 

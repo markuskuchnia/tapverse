@@ -31,6 +31,16 @@ const S = BEAT.block;
 const HALF = S / 2;
 /** Length of a quick tap in seconds. */
 const TAP = 0.04;
+/**
+ * Obstacles are placed with the old, stricter hitboxes, so the levels look as they did,
+ * while the game itself uses the smaller, more forgiving ones from config.ts.
+ */
+const DESIGN_INSET = 6;
+const DESIGN_SPIKE_W = 0.4;
+const DESIGN_SPIKE_H = 0.6;
+const DESIGN_SAW = 0.8;
+const designSpike = (o: { kind: 'spike'; x: number; y: number; dir: Grav; size: number }): Rect =>
+  spikeRect(o, BEAT, DESIGN_SPIKE_W, DESIGN_SPIKE_H);
 
 export type Route = 'both' | 'basic' | 'full';
 
@@ -207,7 +217,7 @@ export class Builder {
   private assertClear(r: Rect, margin: number, what: string): void {
     const grown = { x: r.x - margin, y: r.y - margin, w: r.w + margin * 2, h: r.h + margin * 2 };
     for (const p of this.pointsIn(grown.x, grown.x + grown.w)) {
-      if (overlaps(playerRect(p, BEAT.hazardInset), grown)) this.fail(`${what} at x=${r.x.toFixed(0)} is in the way`);
+      if (overlaps(playerRect(p, DESIGN_INSET), grown)) this.fail(`${what} at x=${r.x.toFixed(0)} is in the way`);
     }
   }
 
@@ -221,14 +231,14 @@ export class Builder {
 
   spike(x: number, y: number, dir: Grav = 1, size = 1, margin = 1): this {
     const o = { kind: 'spike' as const, x, y, dir, size };
-    this.assertClear(spikeRect(o), margin, 'spike');
+    this.assertClear(designSpike(o), margin, 'spike');
     this.objects.push(o);
     return this;
   }
 
   saw(x: number, y: number, r: number, margin = 1): this {
     // checked as a square around the deadly circle
-    const k = r * 0.8;
+    const k = r * DESIGN_SAW;
     this.assertClear({ x: x - k, y: y - k, w: k * 2, h: k * 2 }, margin, 'saw');
     this.objects.push({ kind: 'saw', x, y, r });
     return this;
@@ -387,7 +397,7 @@ export class Builder {
     for (const size of [1, 0.5]) {
       const o = { kind: 'spike' as const, x, y, dir, size };
       try {
-        this.assertClear(spikeRect(o), margin, 'spike');
+        this.assertClear(designSpike(o), margin, 'spike');
       } catch {
         continue;
       }
@@ -436,7 +446,7 @@ export class Builder {
         const s = sim.state;
         if (s.mode !== 'jet') return;
         const target = targetAt(path, b1) * S;
-        const ahead = s.y + s.vy * 0.16 + (s.vy * Math.abs(s.vy)) / (2 * BEAT.jetAccel) * 0.6;
+        const ahead = s.y + s.vy * 0.16 + ((s.vy * Math.abs(s.vy)) / (2 * BEAT.jetBrake)) * 0.6;
         // like a human: keep a decision for at least 0.08 s
         since[i] += STEP;
         const want = ahead < target - 3 ? true : ahead > target + 3 ? false : holding[i];
@@ -472,7 +482,7 @@ export class Builder {
       const up = beat % 2 === 0;
       const y = up ? floorTop : roofBottom;
       const room = up ? low - floorTop : roofBottom - high;
-      if (room < r * 0.8 + clearance * 0.5 + BEAT.hazardInset) continue;
+      if (room < r * DESIGN_SAW + clearance * 0.5 + DESIGN_INSET) continue;
       try {
         this.saw(x, y, r, clearance * 0.4);
       } catch {

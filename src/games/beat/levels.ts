@@ -20,10 +20,14 @@ export interface Palette {
   accent: string;
 }
 
+/** Which detailed background a level uses (see backdrop.ts). */
+export type Scenery = 'city' | 'party' | 'ocean' | 'jungle' | 'synth' | 'volcano';
+
 export interface LevelSpec {
   /** 1..6 */
   n: number;
   name: string;
+  scenery: Scenery;
   difficulty: string;
   track: string;
   bpm: number;
@@ -46,6 +50,7 @@ export const LEVELS: LevelSpec[] = [
   {
     n: 1,
     name: 'Neon-Start',
+    scenery: 'city',
     difficulty: 'Leicht',
     track: 'beat-1',
     bpm: 128,
@@ -70,9 +75,9 @@ export const LEVELS: LevelSpec[] = [
       b.jump(36).jump(37).jump(38, 2);
       b.jet(40, 56, {
         roof: 9,
-        clearance: 64,
-        path: [[40, 0], [41.5, 3.5], [43, 3.5], [44.5, 5.5], [46, 5.5], [47.5, 2.5], [49.5, 2.5], [51, 5], [52.5, 5], [54, 3], [56, 1.5]],
-        coinPath: [[46, 5.5], [47, 7.1], [48, 7.1], [49.5, 2.5]],
+        clearance: 82,
+        path: [[40, 0], [42, 3], [44, 3], [46, 4.5], [48, 4.5], [50, 2.5], [52, 2.5], [54, 3.5], [56, 2]],
+        coinPath: [[46, 4.5], [47.2, 6.6], [48.4, 6.6], [50.2, 2.5]],
         spikes: true,
       });
       b.jump(58).jump(59).jump(60, 2);
@@ -82,9 +87,9 @@ export const LEVELS: LevelSpec[] = [
       b.jump(76).jump(77).jump(78).jump(79);
       b.jet(80, 96, {
         roof: 9,
-        clearance: 60,
-        path: [[80, 0], [81.5, 4], [83, 4], [84, 2], [85, 2], [86.5, 5], [87.5, 5], [89, 3], [90, 3], [91.5, 6], [92.5, 6], [94, 3], [96, 1.5]],
-        coinPath: [[87.5, 5], [88.5, 7.2], [89.2, 7.2], [90, 3]],
+        clearance: 80,
+        path: [[80, 0], [82, 3.5], [84, 3.5], [85.5, 2], [87, 2], [88.5, 4.5], [90, 4.5], [91.8, 2.5], [93, 2.5], [94.5, 3.5], [96, 2]],
+        coinPath: [[88.5, 4.5], [89.4, 6.6], [90.5, 6.6], [92.2, 2.5]],
         spikes: true,
       });
       b.jump(98).jump(100, 2).jump(102).jump(103).jump(104, 2).jump(106, 2);
@@ -93,6 +98,7 @@ export const LEVELS: LevelSpec[] = [
   {
     n: 2,
     name: 'Pixel-Party',
+    scenery: 'party',
     difficulty: 'Normal',
     track: 'beat-2',
     bpm: 140,
@@ -116,32 +122,33 @@ export const LEVELS: LevelSpec[] = [
       b.ringJump(30, 30.5, 5);
       b.jet(33, 49, {
         roof: 9,
-        clearance: 56,
-        path: [[33, 0], [34.5, 4], [36, 4], [37, 6], [38.5, 6], [39.5, 2.5], [41, 2.5], [42, 5], [43.5, 5], [44.5, 2], [46, 2], [47, 4], [49, 1.5]],
-        coinPath: [[41, 2.5], [41.8, 0.4], [42.6, 0.4], [43.5, 5]],
+        clearance: 72,
+        path: [[33, 0], [35, 3.5], [37, 3.5], [38.5, 5], [40, 5], [41.5, 2.5], [43, 2.5], [44.5, 4.5], [46, 4.5], [47.5, 2.5], [49, 1.5]],
+        coinPath: [[41.5, 2.5], [42.3, 0.4], [43.3, 0.4], [44.8, 4.5]],
         spikes: true,
       });
-      b.jump(51).jump(52.5, 2).jump(54).jump(55.5, 3);
+      b.jump(51).jump(52.5, 2).jump(54).jump(55.5, 2);
       b.climb(57, 1, 61).jump(59, 2);
       b.ringCoin(62.5, 63, 2);
       b.climb(65, 1, 67.6).climb(67, 1, 70).jump(69);
       b.pad(71.5).fillUnder(71, 73.5, { clearance: 34, spikes: true });
       b.jet(75, 91, {
         roof: 9,
-        clearance: 54,
-        path: [[75, 0], [76.5, 5], [77.5, 5], [78.5, 2], [79.5, 2], [80.5, 6], [81.5, 6], [82.5, 3], [84, 3], [85, 6.5], [86, 6.5], [87, 3.5], [88.5, 3.5], [91, 1.5]],
+        clearance: 70,
+        path: [[75, 0], [77, 4], [78.5, 4], [80, 2], [81.5, 2], [83, 5], [84.5, 5], [86, 2.5], [87.5, 2.5], [89, 4], [91, 1.5]],
         spikes: true,
       });
       b.jump(93).jump(94.5, 2).jump(96).ringJump(98, 98.5, 5);
       b.ringCoin(102, 102.6, 0, 'pad');
       b.fillUnder(101.6, 104.5, { clearance: 34, spikes: true });
       b.jump(106).jump(107.5, 2).climb(109, 1, 112.5).jump(111);
-      b.jump(114, 2).jump(115.5).jump(117, 3).jump(119).jump(120.5, 2);
+      b.jump(114, 2).jump(115.5).jump(117, 2).jump(119).jump(120.5, 2);
     },
   },
   {
     n: 3,
     name: 'Tiefsee-Groove',
+    scenery: 'ocean',
     difficulty: 'Normal',
     track: 'beat-3',
     bpm: 126,
@@ -158,39 +165,40 @@ export const LEVELS: LevelSpec[] = [
       accent: '#62ffd0',
     },
     script: (b) => {
-      b.jump(8).jump(9).jump(10, 2).jump(12).jump(13).jump(14, 3);
+      b.jump(8).jump(9).jump(10, 2).jump(12).jump(13).jump(14, 2);
       b.climb(16, 0.5, 18.5).jump(17.5).climb(19, 1, 21.5).jump(20.5, 2);
       b.climb(22, 1, 25, { floating: true, under: 'spikes' }).jump(24);
       b.jump(26.5, 2).ringJump(28, 28.45, 4);
       b.jet(31, 47, {
         roof: 9,
-        clearance: 50,
-        path: [[31, 0], [32.5, 4], [33.5, 4], [34.5, 6.5], [35.5, 6.5], [36.5, 2], [38, 2], [39, 5], [40, 5], [41, 2.5], [42.5, 2.5], [43.5, 5.5], [44.5, 5.5], [47, 1.5]],
-        coinPath: [[42.5, 2.5], [43.2, 7.2], [44, 7.2], [44.5, 5.5]],
+        clearance: 66,
+        path: [[31, 0], [33, 3.5], [34.5, 3.5], [36, 5.5], [37.5, 5.5], [39, 2], [40.5, 2], [42, 4.5], [43.5, 4.5], [45, 3.5], [47, 1.5]],
+        coinPath: [[42, 4.5], [42.9, 6.7], [44, 6.7], [45.2, 3.5]],
         spikes: true,
       });
-      b.jump(49).jump(50).jump(51, 2).jump(52.5, 3);
+      b.jump(49).jump(50).jump(51, 2).jump(52.5, 2);
       b.pad(54.5).fillUnder(54, 56.5, { clearance: 30, spikes: true });
       b.climb(57, 1, 59.6).climb(59, 1, 61.6).climb(61, 1, 64).jump(63);
       b.ringCoin(65.5, 66, 2);
-      b.jump(67.5).jump(68.5).jump(69.5, 3).ringJump(71, 71.45, 5);
+      b.jump(67.5).jump(68.5).jump(69.5, 2).ringJump(71, 71.45, 5);
       b.jet(74, 90, {
         roof: 8,
-        clearance: 48,
-        path: [[74, 0], [75.5, 3.5], [76.5, 3.5], [77.5, 5.5], [78.5, 5.5], [79.5, 2], [80.5, 2], [81.5, 5], [82, 5], [83, 2], [83.5, 2], [84.5, 5], [85, 5], [86, 2.5], [87.5, 2.5], [90, 1.5]],
+        clearance: 62,
+        path: [[74, 0], [76, 3.5], [77.5, 3.5], [79, 5], [80.5, 5], [82, 2], [83.5, 2], [85, 4.5], [86.5, 4.5], [88, 2.5], [90, 1.5]],
         spikes: true,
       });
       b.jump(92).jump(93, 2).climb(94.5, 1, 98, { floating: true, under: 'spikes' }).jump(96.5, 2);
       b.ringCoin(100, 100.55, 0, 'pad');
       b.fillUnder(99.6, 102.6, { clearance: 30, spikes: true });
-      b.jump(104).jump(105).jump(106, 3).jump(108).jump(109, 2);
+      b.jump(104).jump(105).jump(106, 2).jump(108).jump(109, 2);
       b.climb(110.5, 1, 113).climb(112.5, 1, 115.5).jump(114.5, 2);
-      b.jump(117).jump(118).jump(119, 3).jump(121, 2);
+      b.jump(117).jump(118).jump(119, 2).jump(121, 2);
     },
   },
   {
     n: 4,
     name: 'Dschungel-Turbo',
+    scenery: 'jungle',
     difficulty: 'Schwer',
     track: 'beat-4',
     bpm: 170,
@@ -207,15 +215,15 @@ export const LEVELS: LevelSpec[] = [
       accent: '#ff5ad1',
     },
     script: (b) => {
-      b.jump(8).jump(9.5, 2).jump(11).jump(12.5, 3).jump(14, 1, { saw: true });
+      b.jump(8).jump(9.5, 2).jump(11).jump(12.5, 2).jump(14, 1, { saw: true });
       b.climb(16, 1, 18.6).jump(17.5, 2).climb(19.5, 1, 22.5).jump(21, 2);
-      b.jump(24, 3).jump(25.5).jump(27, 1, { saw: true });
+      b.jump(24, 2).jump(25.5).jump(27, 1, { saw: true });
       b.ringJump(29, 29.6, 5);
       b.jet(32, 52, {
         roof: 9,
-        clearance: 44,
-        path: [[32, 0], [34, 4], [35, 4], [36.5, 6.5], [37.5, 6.5], [39, 2], [40.5, 2], [42, 5.5], [43, 5.5], [44.5, 2.5], [45.5, 2.5], [47, 6], [48, 6], [49.5, 3], [52, 1.5]],
-        coinPath: [[39, 2], [39.8, 0.3], [41, 0.3], [42, 5.5]],
+        clearance: 58,
+        path: [[32, 0], [34, 3.5], [35.5, 3.5], [37.5, 6], [39, 6], [41, 2], [42.5, 2], [44.5, 5], [46, 5], [48, 2.5], [49.5, 2.5], [52, 1.5]],
+        coinPath: [[41, 2], [41.8, 0.3], [42.8, 0.3], [44.8, 5]],
         spikes: true,
         saws: true,
       });
@@ -226,8 +234,8 @@ export const LEVELS: LevelSpec[] = [
       b.jump(73.5, 1, { saw: true }).jump(75, 3).ringJump(76.5, 77.1, 6);
       b.jet(79, 99, {
         roof: 8,
-        clearance: 42,
-        path: [[79, 0], [81, 4], [82, 4], [83, 6], [84, 6], [85, 2], [86, 2], [87, 5], [88, 5], [89, 1.5], [90, 1.5], [91, 4.5], [92, 4.5], [93, 2], [94, 2], [95, 5], [96, 5], [99, 1.5]],
+        clearance: 56,
+        path: [[79, 0], [81, 3.5], [82.5, 3.5], [84.5, 5.5], [86, 5.5], [88, 2], [89.5, 2], [91.5, 4.5], [93, 4.5], [95, 2], [96.5, 2], [99, 1.5]],
         spikes: true,
         saws: true,
       });
@@ -238,8 +246,8 @@ export const LEVELS: LevelSpec[] = [
       b.jump(118).jump(119.5, 3).jump(121, 1, { saw: true }).ringJump(122.5, 123.1, 6);
       b.jet(126, 146, {
         roof: 9,
-        clearance: 40,
-        path: [[126, 0], [128, 5], [129, 5], [130, 2], [131, 2], [132, 6], [133, 6], [134, 3], [135, 3], [136, 6.5], [137, 6.5], [138, 2.5], [139, 2.5], [140, 5], [141, 5], [142, 2], [143, 2], [146, 1.5]],
+        clearance: 54,
+        path: [[126, 0], [128, 4], [129.5, 4], [131.5, 2], [133, 2], [135, 5.5], [136.5, 5.5], [138.5, 2.5], [140, 2.5], [142, 5], [143.5, 5], [146, 1.5]],
         spikes: true,
         saws: true,
       });
@@ -249,6 +257,7 @@ export const LEVELS: LevelSpec[] = [
   {
     n: 5,
     name: 'Retro-Horizont',
+    scenery: 'synth',
     difficulty: 'Sehr schwer',
     track: 'beat-5',
     bpm: 120,
@@ -265,7 +274,7 @@ export const LEVELS: LevelSpec[] = [
       accent: '#ffb347',
     },
     script: (b) => {
-      b.jump(8).jump(9, 2).jump(10, 3).jump(11.5).jump(12.5, 3);
+      b.jump(8).jump(9, 2).jump(10, 2).jump(11.5).jump(12.5, 3);
       b.climb(14, 1, 16.2).climb(16, 2, 18.5).jump(17.5, 2);
       b.gravity(19.5, -1, 7);
       b.jump(21).jump(22, 2).jump(23, 3).jump(24.5, 1, { saw: true }).jump(25.5, 3);
@@ -273,9 +282,9 @@ export const LEVELS: LevelSpec[] = [
       b.jump(28.5, 2).ringJump(29.5, 30, 6);
       b.jet(32, 48, {
         roof: 8,
-        clearance: 40,
-        path: [[32, 0], [33.5, 4], [34.5, 4], [35.5, 6], [36, 6], [37, 2], [38, 2], [39, 5], [39.5, 5], [40.5, 1.5], [41.5, 1.5], [42.5, 5], [43, 5], [44, 2.5], [45, 2.5], [48, 1.5]],
-        coinPath: [[43, 5], [43.6, 6.6], [44.2, 6.6], [45, 2.5]],
+        clearance: 52,
+        path: [[32, 0], [33.5, 3.5], [35, 3.5], [36.5, 5.5], [37.5, 5.5], [39, 2], [40, 2], [41.5, 5], [42.5, 5], [44, 2.5], [45, 2.5], [48, 1.5]],
+        coinPath: [[42.5, 5], [43.3, 6.4], [44.2, 6.4], [45.4, 2.5]],
         spikes: true,
         saws: true,
       });
@@ -288,8 +297,8 @@ export const LEVELS: LevelSpec[] = [
       b.jump(71.5, 3).ringJump(72.5, 72.95, 6);
       b.jet(75, 91, {
         roof: 8,
-        clearance: 38,
-        path: [[75, 0], [76.5, 4], [77, 4], [78, 6], [78.5, 6], [79.5, 2], [80, 2], [81, 5.5], [81.5, 5.5], [82.5, 1.5], [83, 1.5], [84, 5], [84.5, 5], [85.5, 2], [86, 2], [87, 5], [87.5, 5], [91, 1.5]],
+        clearance: 50,
+        path: [[75, 0], [76.5, 3.5], [78, 3.5], [79.5, 5.5], [80.5, 5.5], [82, 2], [83, 2], [84.5, 5], [85.5, 5], [87, 2], [88, 2], [89.5, 4], [91, 1.5]],
         spikes: true,
         saws: true,
       });
@@ -306,6 +315,7 @@ export const LEVELS: LevelSpec[] = [
   {
     n: 6,
     name: 'Vulkan-Fieber',
+    scenery: 'volcano',
     difficulty: 'Extrem',
     track: 'beat-6',
     bpm: 136,
@@ -322,17 +332,17 @@ export const LEVELS: LevelSpec[] = [
       accent: '#ffd23f',
     },
     script: (b) => {
-      b.jump(8, 3).jump(9.5, 3).jump(11, 1, { saw: true }).jump(12.5, 3);
+      b.jump(8, 2).jump(9.5, 2).jump(11, 1, { saw: true }).jump(12.5, 3);
       b.climb(14, 2, 16.5, { floating: true, under: 'spikes' }).jump(15.5, 2);
       b.gravity(17.5, -1, 7);
-      b.jump(19, 3).jump(20.5, 3).jump(22, 1, { saw: true });
+      b.jump(19, 2).jump(20.5, 3).jump(22, 1, { saw: true });
       b.gravity(23.5, 1);
       b.ringJump(25, 25.45, 6).jump(27, 3);
       b.jet(29, 47, {
         roof: 8,
-        clearance: 36,
-        path: [[29, 0], [30.5, 4], [31, 4], [32, 6], [32.5, 6], [33.5, 1.5], [34, 1.5], [35, 5], [35.5, 5], [36.5, 2], [37, 2], [38, 6], [38.5, 6], [39.5, 2.5], [40, 2.5], [41, 5.5], [41.5, 5.5], [42.5, 2], [43, 2], [44, 4.5], [47, 1.5]],
-        coinPath: [[42.5, 2], [43, 0.3], [43.8, 0.3], [44, 4.5]],
+        clearance: 48,
+        path: [[29, 0], [30.5, 3.5], [31.5, 3.5], [33, 5.5], [34, 5.5], [35.5, 2], [36.5, 2], [38, 5], [39, 5], [40.5, 2], [41.5, 2], [43, 4.5], [44, 4.5], [47, 1.5]],
+        coinPath: [[41.5, 2], [42.2, 0.3], [43.2, 0.3], [44.8, 4.5]],
         spikes: true,
         saws: true,
       });
@@ -345,8 +355,8 @@ export const LEVELS: LevelSpec[] = [
       b.ringJump(71.5, 71.95, 7);
       b.jet(74, 92, {
         roof: 8,
-        clearance: 34,
-        path: [[74, 0], [75.5, 4.5], [76, 4.5], [77, 1.5], [77.5, 1.5], [78.5, 6], [79, 6], [80, 2], [80.5, 2], [81.5, 5], [82, 5], [83, 1.5], [83.5, 1.5], [84.5, 5.5], [85, 5.5], [86, 2.5], [86.5, 2.5], [87.5, 6], [88, 6], [92, 1.5]],
+        clearance: 46,
+        path: [[74, 0], [75.5, 4], [76.5, 4], [78, 1.5], [79, 1.5], [80.5, 5], [81.5, 5], [83, 2], [84, 2], [85.5, 5], [86.5, 5], [88, 2.5], [89, 2.5], [92, 1.5]],
         spikes: true,
         saws: true,
       });
@@ -359,8 +369,8 @@ export const LEVELS: LevelSpec[] = [
       b.climb(110, 2, 112.5, { floating: true, under: 'spikes' }).jump(111.5, 2);
       b.jet(114, 132, {
         roof: 8,
-        clearance: 34,
-        path: [[114, 0], [115.5, 5], [116, 5], [117, 2], [117.5, 2], [118.5, 6], [119, 6], [120, 1.5], [120.5, 1.5], [121.5, 5.5], [122, 5.5], [123, 2], [123.5, 2], [124.5, 6], [125, 6], [126, 2.5], [126.5, 2.5], [127.5, 5], [128, 5], [132, 1.5]],
+        clearance: 46,
+        path: [[114, 0], [115.5, 4.5], [116.5, 4.5], [118, 2], [119, 2], [120.5, 5.5], [121.5, 5.5], [123, 2], [124, 2], [125.5, 5], [126.5, 5], [128, 2.5], [129, 2.5], [132, 1.5]],
         spikes: true,
         saws: true,
       });

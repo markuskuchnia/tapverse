@@ -29,7 +29,23 @@ export type SfxName =
   | 'hop'
   | 'splash'
   | 'honk'
-  | 'train';
+  | 'train'
+  // Rico Shot
+  | 'shoot'
+  | 'ricochet'
+  | 'boom'
+  | 'hit'
+  | 'star'
+  // Street Dash
+  | 'whoosh'
+  | 'slide'
+  | 'land'
+  | 'powerup'
+  // Daumen-Duell
+  | 'thumb'
+  | 'pin'
+  | 'beep'
+  | 'go';
 
 export interface AudioApi {
   /** Must be called from a user gesture (browsers block sound before that). */

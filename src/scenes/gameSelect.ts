@@ -21,17 +21,22 @@ import type { Box, GameCard } from '../games/types';
 import { audioButtons } from './common';
 import { DeviceSelectScene } from './deviceSelect';
 
-const HERO: Box = { x: 22, y: 136, w: 406, h: 200 };
 const TILE_W = 197;
-const TILE_H = 178;
-const TILES: Box[] = [
-  { x: 22, y: 352, w: TILE_W, h: TILE_H },
-  { x: 231, y: 352, w: TILE_W, h: TILE_H },
-  { x: 22, y: 544, w: TILE_W, h: TILE_H },
-  { x: 231, y: 544, w: TILE_W, h: TILE_H },
-];
+const TILE_H = 140;
+const TOP = 126;
+const GAP = 12;
 
-/** Home screen: the last played game big on top, the other four as tiles. */
+/** Position of the n-th game tile (2 columns). */
+export function tileBox(index: number): Box {
+  return {
+    x: 22 + (index % 2) * (TILE_W + 12),
+    y: TOP + Math.floor(index / 2) * (TILE_H + GAP),
+    w: TILE_W,
+    h: TILE_H,
+  };
+}
+
+/** Home screen: every game as a tile with a live preview; the last played one glows. */
 export class GameSelectScene implements Scene {
   private readonly app: AppContext;
   private t = 0;
@@ -47,21 +52,21 @@ export class GameSelectScene implements Scene {
     this.app.setScene(game.open(this.app));
   }
 
-  private get hero(): GameCard {
+  private get last(): GameCard {
     return GAMES.find((g) => g.id === this.app.save.lastGame) ?? GAMES[0];
   }
 
   private buttons(): Button[] {
-    const hero = this.hero;
-    const others = GAMES.filter((g) => g !== hero);
     return [
-      { ...HERO, label: hero.title, onClick: () => this.open(hero), draw: (ctx) => this.drawHero(ctx, hero) },
-      ...others.map((g, i) => ({
-        ...TILES[i],
-        label: g.title,
-        onClick: () => this.open(g),
-        draw: (ctx: CanvasRenderingContext2D) => this.drawTile(ctx, g, TILES[i]),
-      })),
+      ...GAMES.map((g, i) => {
+        const box = tileBox(i);
+        return {
+          ...box,
+          label: g.title,
+          onClick: () => this.open(g),
+          draw: (ctx: CanvasRenderingContext2D) => this.drawTile(ctx, g, box),
+        };
+      }),
       {
         x: 22,
         y: 738,
@@ -97,56 +102,31 @@ export class GameSelectScene implements Scene {
   }
 
   private badge(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, color: string): void {
-    ctx.font = font(12, 900);
-    const w = ctx.measureText(text).width + 18;
-    fillRoundRect(ctx, x, y, w, 22, 11, color);
-    drawText(ctx, text, x + w / 2, y + 11.5, { size: 12, weight: 900, color: THEME.ink });
+    ctx.font = font(11, 900);
+    const w = ctx.measureText(text).width + 14;
+    fillRoundRect(ctx, x, y, w, 19, 9.5, color);
+    drawText(ctx, text, x + w / 2, y + 10, { size: 11, weight: 900, color: THEME.ink });
   }
 
   /** Coin icon and amount, right-aligned at x. */
   private coins(ctx: CanvasRenderingContext2D, game: GameCard, right: number, y: number): void {
     const text = String(game.coins(this.app.save));
-    ctx.font = font(17);
-    const start = right - ctx.measureText(text).width - 22;
-    drawCoin(ctx, start + 8, y, 8, 0, game.coinKind);
-    drawText(ctx, text, start + 21, y + 1, { size: 17, align: 'left', color: coinTextColor(game.coinKind) });
-  }
-
-  private drawHero(ctx: CanvasRenderingContext2D, game: GameCard): void {
-    const b = HERO;
-    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 28, game.accent, true);
-    this.drawPreview(ctx, game, { x: b.x + 10, y: b.y + 12, w: 186, h: 176 }, 20);
-    const tx = b.x + 212;
-    const right = b.x + b.w - 16;
-    const isNew = game.isNew(this.app.save);
-    this.badge(ctx, isNew ? 'NEU' : 'ZULETZT GESPIELT', tx, b.y + 18, isNew ? THEME.lime : 'rgba(255,255,255,0.88)');
-    drawText(ctx, game.title, tx, b.y + 66, { size: game.title.length > 9 ? 24 : 27, weight: 900, align: 'left' });
-    drawText(ctx, game.tagline, tx, b.y + 93, { size: 13, weight: 700, align: 'left', color: THEME.textSoft });
-    drawText(ctx, game.stat(this.app.save), tx, b.y + 122, { size: 16, align: 'left', color: '#ffe9a8' });
-    this.coins(ctx, game, right, b.y + 123);
-
-    const pw = right - tx;
-    const py = b.y + b.h - 32;
-    const pulse = 1 + Math.sin(this.t * 4) * 0.025;
-    ctx.save();
-    ctx.translate(tx + pw / 2, py);
-    ctx.scale(pulse, pulse);
-    const g = ctx.createLinearGradient(-pw / 2, 0, pw / 2, 0);
-    g.addColorStop(0, shade(game.accent, 0.2));
-    g.addColorStop(1, shade(game.accent, -0.12));
-    fillRoundRect(ctx, -pw / 2, -20, pw, 40, 20, g);
-    fillRoundRect(ctx, -pw / 2 + 6, -17, pw - 12, 14, 7, 'rgba(255,255,255,0.22)');
-    drawText(ctx, 'Spielen  ▶', 0, 1, { size: 19, weight: 900, outline: 'rgba(0,0,0,0.22)', outlineWidth: 4 });
-    ctx.restore();
+    ctx.font = font(15);
+    const start = right - ctx.measureText(text).width - 20;
+    drawCoin(ctx, start + 7, y, 7, 0, game.coinKind);
+    drawText(ctx, text, start + 18, y + 1, { size: 15, align: 'left', color: coinTextColor(game.coinKind) });
   }
 
   private drawTile(ctx: CanvasRenderingContext2D, game: GameCard, b: Box): void {
-    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 24, game.accent, false);
-    this.drawPreview(ctx, game, { x: b.x + 10, y: b.y + 10, w: b.w - 20, h: 92 }, 16);
-    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 18, b.y + 18, THEME.lime);
-    drawText(ctx, game.title, b.x + 14, b.y + 124, { size: 20, weight: 900, align: 'left' });
-    drawText(ctx, game.stat(this.app.save), b.x + 14, b.y + 155, { size: 15, align: 'left', color: '#ffe9a8' });
-    this.coins(ctx, game, b.x + b.w - 14, b.y + 156);
+    const isLast = game === this.last;
+    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 22, game.accent, isLast);
+    this.drawPreview(ctx, game, { x: b.x + 8, y: b.y + 8, w: b.w - 16, h: 70 }, 15);
+    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 14, b.y + 14, THEME.lime);
+    else if (isLast) this.badge(ctx, 'ZULETZT', b.x + 14, b.y + 14, 'rgba(255,255,255,0.9)');
+    const size = game.title.length > 10 ? 16 : 18;
+    drawText(ctx, game.title, b.x + 12, b.y + 97, { size, weight: 900, align: 'left' });
+    drawText(ctx, game.stat(this.app.save), b.x + 12, b.y + 122, { size: 14, align: 'left', color: '#ffe9a8' });
+    this.coins(ctx, game, b.x + b.w - 12, b.y + 123);
   }
 
   update(dt: number): void {
@@ -155,8 +135,8 @@ export class GameSelectScene implements Scene {
 
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
-    drawLogo(ctx, 66, this.t, 50);
-    drawText(ctx, 'Fünf Spiele. Ein Universum.', W / 2, 108, { size: 16, weight: 700, color: THEME.textSoft });
+    drawLogo(ctx, 58, this.t, 46);
+    drawText(ctx, 'Acht Spiele. Ein Universum.', W / 2, 98, { size: 15, weight: 700, color: THEME.textSoft });
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 
@@ -164,9 +144,9 @@ export class GameSelectScene implements Scene {
     clickButtons(this.buttons(), x, y, this.app.audio);
   }
 
-  /** Space starts the big game. */
+  /** Space opens the game played last. */
   onAction(): void {
-    this.open(this.hero);
+    this.open(this.last);
   }
 
   onBack(): void {

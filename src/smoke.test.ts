@@ -17,7 +17,7 @@ import { StackScene } from './games/stack/scene';
 import { stackShop } from './games/stack/shop';
 import { DeviceSelectScene } from './scenes/deviceSelect';
 import { GAMES } from './games/registry';
-import { GameSelectScene } from './scenes/gameSelect';
+import { GameSelectScene, tileBox } from './scenes/gameSelect';
 import type { ShopScene } from './scenes/shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -86,24 +86,27 @@ describe('smoke test of all screens', () => {
     expect(app.scene).toBeInstanceOf(GameSelectScene);
   });
 
-  it('game select opens every game and remembers it as the big card', () => {
-    for (const game of GAMES) {
+  it('game select opens every game from its tile and remembers it', () => {
+    GAMES.forEach((game, i) => {
       const app = fakeApp();
-      app.save.lastGame = game.id;
       const scene = new GameSelectScene(app);
       run(scene, 60, 0);
-      scene.onPointerDown(225, 230); // big card
+      const box = tileBox(i);
+      scene.onPointerDown(box.x + box.w / 2, box.y + box.h / 2);
       expect(app.scene, game.id).toBeInstanceOf(game.open(app).constructor);
+      expect(app.save.lastGame).toBe(game.id);
       run(app.scene!, 120, 0);
-    }
+      // space opens the last played game
+      new GameSelectScene(app).onAction?.();
+      expect(app.scene, game.id).toBeInstanceOf(game.open(app).constructor);
+    });
     const app = fakeApp();
-    app.save.lastGame = 'beat';
     const scene = new GameSelectScene(app);
-    scene.onPointerDown(120, 440); // first tile: Sky Stack
+    const stack = tileBox(GAMES.findIndex((g) => g.id === 'stack'));
+    scene.onPointerDown(stack.x + 20, stack.y + 20);
     expect(app.scene).toBeInstanceOf(StackHubScene);
-    expect(app.save.lastGame).toBe('stack');
-    app.save.lastGame = 'beat';
-    new GameSelectScene(app).onPointerDown(330, 440); // second tile: Pixel Pilot
+    const pilot = tileBox(GAMES.findIndex((g) => g.id === 'pilot'));
+    scene.onPointerDown(pilot.x + 20, pilot.y + 20);
     expect(app.scene).toBeInstanceOf(PilotHubScene);
   });
 

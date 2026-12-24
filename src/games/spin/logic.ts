@@ -134,7 +134,11 @@ export interface LevelParams {
   dangerSizeMax: number;
   dangerShare: number;
   moverChance: number;
+  /** How fast moving danger swings (base, a random part is added). */
+  moverSpeed: number;
   spinChance: number;
+  /** Chance for a ring with two small gaps. */
+  twinChance: number;
 }
 
 /** How hard level n is. */
@@ -149,7 +153,10 @@ export function levelParams(level: number): LevelParams {
     dangerSizeMax: Math.min(c.dangerSizeMax, c.dangerSizeStart + c.dangerSizeGrow * k),
     dangerShare: Math.min(c.dangerShareMax, c.dangerShareStart + c.dangerShareGrow * k),
     moverChance: level >= c.moverFromLevel ? Math.min(c.moverChanceMax, c.moverChanceGrow * (level - c.moverFromLevel + 1)) : 0,
+    moverSpeed: Math.min(c.moverSpeedMax - c.moverSpeedRange, c.moverSpeedMin + c.moverSpeedGrow * Math.max(0, level - c.moverFromLevel)),
     spinChance: level >= c.spinFromLevel ? Math.min(c.spinChanceMax, c.spinChanceGrow * (level - c.spinFromLevel + 1)) : 0,
+    twinChance:
+      level >= c.twinFromLevel ? Math.min(c.twinChanceMax, c.twinChanceStart + c.twinChanceGrow * (level - c.twinFromLevel)) : 0,
   };
 }
 
@@ -163,7 +170,16 @@ export function trackFor(level: number): string {
 
 function makeGaps(rng: () => number, p: LevelParams, first: boolean): Arc[] {
   const size = (): number => Math.max(SPIN.gapMin, p.gap * (0.9 + rng() * 0.2));
-  const a: Arc = { start: rng() * TAU, size: size() };
+  const start = rng() * TAU;
+  if (!first && rng() < p.twinChance) {
+    // two small gaps on opposite sides: you have to aim more exactly
+    const small = (): number => Math.max(SPIN.twinGapMin, p.gap * SPIN.twinGapFactor * (0.95 + rng() * 0.1));
+    return [
+      { start, size: small() },
+      { start: start + Math.PI * (0.85 + rng() * 0.3), size: small() },
+    ];
+  }
+  const a: Arc = { start, size: size() };
   if (first || rng() >= p.twoGapChance) return [a];
   return [a, { start: a.start + Math.PI * (0.7 + rng() * 0.6), size: size() }];
 }
@@ -194,8 +210,24 @@ export function generateLevel(level: number): Level {
         ...gaps.map((g) => expandArc(g, SPIN.gapDangerMargin)),
         ...prev.gaps.map((g) => expandArc(g, SPIN.safeMargin)),
       ];
+      // the moving danger is placed first, so it still finds room on crowded rings
+      if (rng() < p.moverChance) {
+        const amp = 0.25 + rng() * 0.35;
+        const size = 0.3 + rng() * 0.25;
+        const speed = p.moverSpeed + rng() * SPIN.moverSpeedRange;
+        const phase = rng() * TAU;
+        for (let tries = 0; tries < 24; tries++) {
+          const m: Mover = { base: rng() * TAU, size, amp, speed, phase };
+          const sweep = moverSweep(m);
+          if (fits(sweep, blocked)) {
+            movers.push(m);
+            blocked.push(expandArc(sweep, SPIN.dangerSpacing));
+            break;
+          }
+        }
+      }
       const whole = Math.floor(p.dangerCount);
-      const count = whole + (rng() < p.dangerCount - whole ? 1 : 0);
+      const count = whole + (rng() < p.dangerCount - whole ? 1 : 0) - movers.length;
       let budget = p.dangerShare * TAU;
       for (let k = 0; k < count; k++) {
         for (let tries = 0; tries < 24; tries++) {
@@ -205,19 +237,6 @@ export function generateLevel(level: number): Level {
             dangers.push(arc);
             blocked.push(expandArc(arc, SPIN.dangerSpacing));
             budget -= size;
-            break;
-          }
-        }
-      }
-      if (rng() < p.moverChance) {
-        const amp = 0.25 + rng() * 0.35;
-        const size = 0.3 + rng() * 0.25;
-        const speed = 1.2 + rng() * 1.0;
-        const phase = rng() * TAU;
-        for (let tries = 0; tries < 24; tries++) {
-          const m: Mover = { base: rng() * TAU, size, amp, speed, phase };
-          if (fits(moverSweep(m), blocked)) {
-            movers.push(m);
             break;
           }
         }

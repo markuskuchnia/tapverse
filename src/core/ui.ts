@@ -302,9 +302,9 @@ export function drawPanel(
 
 /**
  * Every game has its own coins: gold = Pixel Pilot, blue = Sky Stack, pink = Beat Rush,
- * orange = Spin Drop, green = Hop Town.
+ * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Daumen-Duell.
  */
-export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green';
+export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze';
 
 const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; text: string }> = {
   gold: { rim: '#d98e00', face: '#ffd23f', mark: '#f0a800', text: '#ffe27a' },
@@ -312,6 +312,9 @@ const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; t
   pink: { rim: '#c2187a', face: '#ff6bcf', mark: '#e0349f', text: '#ffb8ea' },
   orange: { rim: '#c94f0c', face: '#ffa13d', mark: '#e8701c', text: '#ffcf9e' },
   green: { rim: '#17904a', face: '#6cf08f', mark: '#27b85a', text: '#b8ffca' },
+  red: { rim: '#b3122e', face: '#ff4d5e', mark: '#d9243d', text: '#ffb1b9' },
+  silver: { rim: '#7d8ea3', face: '#e4edf7', mark: '#a9b9cc', text: '#e8f1fb' },
+  bronze: { rim: '#8a4b1c', face: '#e0955a', mark: '#b86a32', text: '#f5c9a0' },
 };
 
 /** Text color that matches a coin kind (for prices and counters). */
@@ -373,6 +376,36 @@ export function drawCoin(
         drawCircle(ctx, Math.cos(a) * r * 0.22, Math.sin(a) * r * 0.22, r * 0.22, mark);
       }
       break;
+    case 'red':
+      // a crosshair
+      ctx.strokeStyle = mark;
+      ctx.lineWidth = r * 0.14;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.38, 0, Math.PI * 2);
+      ctx.moveTo(-r * 0.6, 0);
+      ctx.lineTo(r * 0.6, 0);
+      ctx.moveTo(0, -r * 0.6);
+      ctx.lineTo(0, r * 0.6);
+      ctx.stroke();
+      break;
+    case 'silver':
+      // a speed arrow
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, -r * 0.4);
+      ctx.lineTo(r * 0.05, -r * 0.4);
+      ctx.lineTo(r * 0.5, 0);
+      ctx.lineTo(r * 0.05, r * 0.4);
+      ctx.lineTo(-r * 0.45, r * 0.4);
+      ctx.lineTo(-r * 0.05, 0);
+      ctx.closePath();
+      ctx.fill();
+      break;
+    case 'bronze':
+      // a thumbs-up
+      fillRoundRect(ctx, -r * 0.42, -r * 0.05, r * 0.6, r * 0.5, r * 0.12, mark);
+      fillRoundRect(ctx, -r * 0.2, -r * 0.55, r * 0.24, r * 0.6, r * 0.12, mark);
+      fillRoundRect(ctx, r * 0.2, -r * 0.02, r * 0.18, r * 0.46, r * 0.08, mark);
+      break;
   }
   drawCircle(ctx, -r * 0.35, -r * 0.35, r * 0.18, 'rgba(255,255,255,0.75)');
   ctx.restore();
@@ -398,6 +431,56 @@ export function drawCoinCounter(
   drawText(ctx, text, x + 40, y + 1, { size: 22, align: 'left', color: coinTextColor(kind) });
 }
 
+// Pre-rendered sprites make the animated menu background cheap on tablets.
+// Without a DOM (tests) everything is drawn directly instead.
+const spriteCache = new Map<string, HTMLCanvasElement | null>();
+
+function sprite(key: string, w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): HTMLCanvasElement | null {
+  if (spriteCache.has(key)) return spriteCache.get(key) ?? null;
+  let canvas: HTMLCanvasElement | null = null;
+  if (typeof document !== 'undefined') {
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const c = canvas.getContext('2d');
+    if (c) paint(c);
+    else canvas = null;
+  }
+  spriteCache.set(key, canvas);
+  return canvas;
+}
+
+function ribbonSprite([r, g, b]: number[]): HTMLCanvasElement | null {
+  return sprite(`ribbon:${r},${g},${b}`, 2, 128, (c) => {
+    const band = c.createLinearGradient(0, 0, 0, 128);
+    band.addColorStop(0, `rgba(${r},${g},${b},0)`);
+    band.addColorStop(0.75, `rgba(${r},${g},${b},0.16)`);
+    band.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    c.fillStyle = band;
+    c.fillRect(0, 0, 2, 128);
+  });
+}
+
+/** Like drawGlow, but with a cached sprite. rgb as 'r,g,b'. */
+function menuGlow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rgb: string, alpha: number): void {
+  const img = sprite(`glow:${rgb}`, 128, 128, (c) => {
+    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, `rgba(${rgb},1)`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, 128, 128);
+  });
+  if (!img) {
+    drawGlow(ctx, x, y, r, `rgba(${rgb},${alpha})`);
+    return;
+  }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.drawImage(img, x - r, y - r, r * 2, r * 2);
+  ctx.restore();
+}
+
 /** Menu background "Midnight Aurora": night sky with slowly waving northern lights. */
 export function drawMenuBackground(ctx: CanvasRenderingContext2D, t: number): void {
   const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -408,9 +491,9 @@ export function drawMenuBackground(ctx: CanvasRenderingContext2D, t: number): vo
   ctx.fillRect(0, 0, W, H);
 
   // soft color pools
-  drawGlow(ctx, W * 0.15 + Math.sin(t * 0.21) * 60, 140 + Math.cos(t * 0.17) * 40, 300, 'rgba(46,230,197,0.16)');
-  drawGlow(ctx, W * 0.9 + Math.sin(t * 0.18 + 2) * 50, 420 + Math.cos(t * 0.2) * 80, 320, 'rgba(63,176,255,0.14)');
-  drawGlow(ctx, W * 0.4 + Math.sin(t * 0.15 + 4) * 90, H - 60, 280, 'rgba(255,122,107,0.10)');
+  menuGlow(ctx, W * 0.15 + Math.sin(t * 0.21) * 60, 140 + Math.cos(t * 0.17) * 40, 300, '46,230,197', 0.16);
+  menuGlow(ctx, W * 0.9 + Math.sin(t * 0.18 + 2) * 50, 420 + Math.cos(t * 0.2) * 80, 320, '63,176,255', 0.14);
+  menuGlow(ctx, W * 0.4 + Math.sin(t * 0.15 + 4) * 90, H - 60, 280, '255,122,107', 0.1);
 
   // stars
   for (let i = 0; i < 70; i++) {
@@ -430,12 +513,18 @@ export function drawMenuBackground(ctx: CanvasRenderingContext2D, t: number): vo
   ctx.globalCompositeOperation = 'lighter';
   for (const [k, r] of ribbons.entries()) {
     const [cr, cg, cb] = r.color;
-    const step = 5;
+    const sprite = ribbonSprite(r.color);
+    const step = sprite ? 6 : 5;
     for (let x = -10; x <= W + 10; x += step) {
       const wave =
         Math.sin(x * 0.012 + t * r.speed + k * 1.7) * r.amp + Math.sin(x * 0.027 - t * r.speed * 0.7 + k) * r.amp * 0.4;
       const top = r.y + wave - r.width;
       const strength = 0.55 + 0.45 * Math.sin(x * 0.02 + t * 0.8 + k * 2);
+      if (sprite) {
+        ctx.globalAlpha = strength;
+        ctx.drawImage(sprite, x, top, step, r.width);
+        continue;
+      }
       const band = ctx.createLinearGradient(0, top, 0, top + r.width);
       band.addColorStop(0, `rgba(${cr},${cg},${cb},0)`);
       band.addColorStop(0.75, `rgba(${cr},${cg},${cb},${0.16 * strength})`);
@@ -452,7 +541,7 @@ export function drawMenuBackground(ctx: CanvasRenderingContext2D, t: number): vo
     const x = hash(i + 29) * W + Math.sin(t * 0.5 + i) * 12;
     const y = H + 20 - ((t * speed + hash(i + 47) * (H + 40)) % (H + 40));
     const c = i % 3 === 0 ? '196,255,77' : i % 3 === 1 ? '46,230,197' : '63,176,255';
-    drawGlow(ctx, x, y, 8 + hash(i + 5) * 6, `rgba(${c},0.5)`);
+    menuGlow(ctx, x, y, 8 + hash(i + 5) * 6, c, 0.5);
     drawCircle(ctx, x, y, 1.4, `rgba(${c},0.95)`);
   }
 

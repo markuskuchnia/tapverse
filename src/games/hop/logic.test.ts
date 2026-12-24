@@ -11,7 +11,9 @@ import {
   musicFor,
   planMove,
   scrollSpeed,
+  sinkPhase,
   snapCol,
+  sunkAt,
   trainHit,
   trainState,
   vehicleHit,
@@ -158,5 +160,28 @@ describe('difficulty, storm and music', () => {
     expect(musicFor(49)).toBe('hop-1');
     expect(musicFor(50)).toBe('hop-2');
     expect(musicFor(120)).toBe('hop-3');
+  });
+});
+
+describe('diving hippos', () => {
+  it('can be stood on until they dive, then they are water', () => {
+    const l: Lane = {
+      dir: 1,
+      speed: 0,
+      loop: 1000,
+      pad: 275,
+      items: [{ u: 275 + 100, len: 94, kind: 'hippo', color: 0, sink: 0 }],
+    };
+    const upT = 0.5;
+    const warnT = HOP.sinkPeriod - HOP.sinkDown - HOP.sinkWarn / 2;
+    const downT = HOP.sinkPeriod - HOP.sinkDown / 2;
+    expect(sinkPhase(l.items[0], upT)).toBe('up');
+    expect(sinkPhase(l.items[0], warnT)).toBe('warn');
+    expect(sinkPhase(l.items[0], downT)).toBe('down');
+    expect(floaterAt(l, upT, 140)).toBe(0);
+    expect(floaterAt(l, warnT, 140)).toBe(0);
+    expect(floaterAt(l, downT, 140)).toBe(-1);
+    expect(sunkAt(l, downT, 140)).toBe(true);
+    expect(sunkAt(l, upT, 140)).toBe(false);
   });
 });

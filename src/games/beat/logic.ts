@@ -94,6 +94,8 @@ export interface RunState {
   onGround: boolean;
   /** Time left of the last press (see BEAT.pressBuffer). */
   buffer: number;
+  /** Time left to still jump after running off an edge (see BEAT.coyoteTime). */
+  coyote: number;
   /** Indices (into level.objects) of used pads and rings. */
   used: number[];
   /** Secret coins collected in this attempt. */
@@ -139,6 +141,7 @@ export function newRun(): RunState {
     roof: null,
     onGround: true,
     buffer: 0,
+    coyote: 0,
     used: [],
     coins: [],
     dead: false,
@@ -160,10 +163,11 @@ export function playerRect(s: Pick<RunState, 'x' | 'y'>, inset = 0, cfg: BeatCon
   return { x: s.x - size / 2, y: s.y + inset, w: size, h: size };
 }
 
-/** The deadly part of a spike: a narrow box around the middle of the triangle. */
-export function spikeRect(o: SpikeObj, cfg: BeatConfig = BEAT): Rect {
-  const h = cfg.block * o.size * 0.6;
-  return { x: o.x + cfg.block * 0.3, y: o.dir === 1 ? o.y : o.y - h, w: cfg.block * 0.4, h };
+/** The deadly part of a spike: a narrow box around the middle of the triangle (smaller than the drawing). */
+export function spikeRect(o: SpikeObj, cfg: BeatConfig = BEAT, hitW = cfg.spikeHitW, hitH = cfg.spikeHitH): Rect {
+  const h = cfg.block * o.size * hitH;
+  const w = cfg.block * hitW;
+  return { x: o.x + (cfg.block - w) / 2, y: o.dir === 1 ? o.y : o.y - h, w, h };
 }
 
 export function padRect(o: PadObj, cfg: BeatConfig = BEAT): Rect {
@@ -178,8 +182,8 @@ export function distToRect(px: number, py: number, r: Rect): number {
   return Math.hypot(dx, dy);
 }
 
-export function sawHits(o: SawObj, me: Rect): boolean {
-  return distToRect(o.x, o.y, me) < o.r * 0.8;
+export function sawHits(o: SawObj, me: Rect, cfg: BeatConfig = BEAT): boolean {
+  return distToRect(o.x, o.y, me) < o.r * cfg.sawHit;
 }
 
 /** Left and right end of an object, for quick range checks and drawing. */
@@ -286,6 +290,7 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
       s.grav = o.grav;
       s.vy *= 0.5;
       s.onGround = false;
+      s.coyote = 0;
     }
     if (o.roof !== undefined) s.roof = o.roof;
     events.push({ type: 'portal', portal: o });
@@ -305,6 +310,7 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
         s.vy = cfg.ringVelocity * g;
         s.onGround = false;
         s.buffer = 0;
+        s.coyote = 0;
         ringUsed = true;
         events.push({ type: 'ring', x: o.x, y: o.y });
       }
@@ -312,16 +318,20 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
   }
 
   if (s.mode === 'cube') {
-    if (!ringUsed && s.onGround && (input.hold || s.buffer > 0)) {
+    if (!ringUsed && (s.onGround || s.coyote > 0) && (input.hold || s.buffer > 0)) {
       s.vy = cfg.jumpVelocity * g;
       s.onGround = false;
       s.buffer = 0;
+      s.coyote = 0;
       events.push({ type: 'jump' });
     }
     s.vy -= cfg.gravity * g * dt;
     s.vy = g === 1 ? Math.max(s.vy, -cfg.maxFallSpeed) : Math.min(s.vy, cfg.maxFallSpeed);
   } else {
-    s.vy += (input.hold ? cfg.jetAccel : -cfg.jetAccel) * g * dt;
+    // turning around uses the stronger brake: the jet floats for a moment instead of overshooting
+    const dir = (input.hold ? 1 : -1) * g;
+    const accel = s.vy * dir < 0 ? cfg.jetBrake : cfg.jetAccel;
+    s.vy += dir * accel * dt;
     s.vy = Math.max(-cfg.jetMaxSpeed, Math.min(cfg.jetMaxSpeed, s.vy));
   }
   s.y += s.vy * dt;
@@ -329,6 +339,8 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
   s.onGround = false;
 
   // blocks, pass 1: land on top (or for the jet: slide along the underside)
+  const jet = s.mode === 'jet';
+  const snap = jet ? cfg.jetSnap : cfg.landingSnap;
   const blocks: BlockObj[] = [];
   for (const i of near) {
     const o = objects[i];
@@ -337,13 +349,14 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
     if (!overlaps(playerRect(s, 0, cfg), o)) continue;
     const top = o.y + o.h;
     const bottom = o.y;
-    const fromAbove = s.vy <= 0 && prevY >= top - cfg.landingSnap;
-    const fromBelow = s.vy >= 0 && prevY + S <= bottom + cfg.landingSnap;
-    if (fromAbove && (g === 1 || s.mode === 'jet')) {
+    // the jet also slides onto a block edge it only grazes (from the side, less than snap deep)
+    const fromAbove = (s.vy <= 0 || jet) && prevY >= top - snap && (!jet || s.y >= top - snap);
+    const fromBelow = (s.vy >= 0 || jet) && prevY + S <= bottom + snap && (!jet || s.y + S <= bottom + snap);
+    if (fromAbove && (g === 1 || jet)) {
       s.y = top;
       s.vy = 0;
       if (g === 1) s.onGround = true;
-    } else if (fromBelow && (g === -1 || s.mode === 'jet')) {
+    } else if (fromBelow && (g === -1 || jet)) {
       s.y = bottom - S;
       s.vy = 0;
       if (g === -1) s.onGround = true;
@@ -371,9 +384,10 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
   }
 
   if (s.onGround && !wasOnGround) events.push({ type: 'land', speed: Math.abs(prevY - s.y) / dt });
+  s.coyote = s.onGround && !jet ? cfg.coyoteTime : Math.max(0, s.coyote - dt);
 
   // blocks, pass 2: anything still overlapping is a crash
-  const body = playerRect(s, 0.5, cfg);
+  const body = playerRect(s, jet ? cfg.jetBlockInset : 0.5, cfg);
   let dead = blocks.some((o) => overlaps(body, o));
 
   // hazards and pick-ups
@@ -389,7 +403,7 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
         break;
       case 'saw':
         if (Math.abs(o.x - s.x) > o.r + S) return;
-        if (sawHits(o, inner)) dead = true;
+        if (sawHits(o, inner, cfg)) dead = true;
         break;
       case 'pad':
         if (s.mode !== 'cube' || s.used.includes(i) || o.dir !== g) return;
@@ -397,6 +411,7 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
           s.used.push(i);
           s.vy = cfg.padVelocity * g;
           s.onGround = false;
+          s.coyote = 0;
           events.push({ type: 'pad', x: o.x + S / 2, y: o.y });
         }
         break;

@@ -1,8 +1,9 @@
 # Tapverse – Hinweise für Claude
 
-- Browser-Spieleseite mit fünf Spielen (Sky Stack, Pixel Pilot, Beat Rush, Spin Drop, Hop Town). Anforderungen in `docs/anforderungen.md`, Architektur in `docs/architektur.md`. Neue Entscheidungen dort festhalten.
+- Browser-Spieleseite mit acht Spielen (Sky Stack, Pixel Pilot, Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell). Anforderungen in `docs/anforderungen.md`, Architektur in `docs/architektur.md`. Neue Entscheidungen dort festhalten.
 - Der Spieler ist 14 Jahre alt und hat das Spiel konzipiert. Kommunikation und UI-Texte auf Deutsch, verständlich und ohne Fachjargon. Code und Bezeichner auf Englisch.
-- Bewusst schlank: Vite + TypeScript + Canvas, keine Spiele-Engine, kein Framework, kein Server. Neue Abhängigkeiten nur nach Rückfrage.
+- Bewusst schlank: Vite + TypeScript + Canvas, keine Spiele-Engine, kein Framework, kein eigener Server. Einzige Laufzeit-Abhängigkeit: `peerjs` (vom Spieler am 2026-12-24 freigegeben) für das Online-Daumen-Duell, nur per dynamischem Import. Neue Abhängigkeiten nur nach Rückfrage.
+- Der Spieler wünscht sich oft Nachbauten bekannter Spiele. Spielweise ja, aber Namen, Figuren, Level, Grafik und Musik immer selbst erfinden.
 - Spielregeln gehören in `logic.ts` (reine Funktionen, getestet), Spielwerte in `config.ts`.
 - Eigene Namen und eigenes Aussehen verwenden; die Spiele sind von Genres inspiriert, aber keine Kopien bestehender Spiele.
 - Vor Abschluss prüfen: `npm test`, `npm run typecheck`, `npm run build`. Node 22.

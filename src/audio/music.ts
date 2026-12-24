@@ -267,6 +267,20 @@ export const TRACKS: Record<string, Track> = {
   'hop-1': t('world', 112, 64, major, [0, 3, 4, 0], 71),
   'hop-2': t('chiptune', 136, 62, major, [0, 5, 3, 4], 72),
   'hop-3': t('house', 120, 60, dorian, [0, 3, 6, 4], 73),
+
+  // Rico Shot: cool agent vibe, changes with the level group
+  'rico-1': t('trap', 140, 57, minor, [0, 5, 6, 4], 81),
+  'rico-2': t('synthwave', 104, 55, dorian, [0, 3, 6, 4], 82),
+  'rico-3': t('lofi', 86, 59, minor, [0, 5, 3, 6], 83),
+
+  // Street Dash: energetic, gets faster the further you run
+  'dash-1': t('trap', 150, 60, minor, [0, 5, 3, 4], 91),
+  'dash-2': t('house', 126, 62, dorian, [0, 3, 6, 4], 92),
+  'dash-3': t('electro', 132, 57, minor, [0, 5, 6, 4], 93),
+
+  // Daumen-Duell: battle music
+  'thumb-menu': t('chiptune', 128, 62, major, [0, 4, 5, 3], 101),
+  'thumb-battle': t('electro', 140, 55, phrygianDominant, [0, 1, 6, 1], 102),
 };
 
 export type MusicEvent =

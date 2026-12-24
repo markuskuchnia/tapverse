@@ -5,8 +5,23 @@ import type { Palette } from './palette';
 // ------------------------------------------------------------ world data
 
 export type RowKind = 'grass' | 'road' | 'rail' | 'river';
-export type PropKind = 'tree' | 'tallTree' | 'rock' | 'bush';
-export type ItemKind = 'car' | 'truck' | 'bus' | 'log' | 'raft' | 'pad';
+/** Obstacles on a meadow. They all block the same way; the kind is only the look. */
+export type PropKind =
+  | 'tree'
+  | 'tallTree'
+  | 'pine'
+  | 'rock'
+  | 'bush'
+  | 'stump'
+  | 'fence'
+  | 'lamp'
+  | 'mailbox'
+  | 'bench'
+  | 'pumpkin'
+  | 'snowman';
+export type VehicleKind = 'car' | 'taxi' | 'police' | 'sport' | 'van' | 'truck' | 'bus';
+export type FloaterKind = 'log' | 'raft' | 'pad' | 'hippo';
+export type ItemKind = VehicleKind | FloaterKind;
 
 /** A vehicle or a floating thing. Its position comes from the time alone (see itemX). */
 export interface LaneItem {
@@ -14,8 +29,10 @@ export interface LaneItem {
   u: number;
   len: number;
   kind: ItemKind;
-  /** Color index (cars) or a variation seed. */
+  /** Variation seed: color and model details come from it. */
   color: number;
+  /** Diving hippos only: offset of the diving cycle in seconds. */
+  sink?: number;
 }
 
 /**
@@ -81,7 +98,7 @@ export interface RiverRow extends RowBase {
 export type Row = GrassRow | RoadRow | RailRow | RiverRow;
 
 export type MoveDir = 'up' | 'left' | 'right';
-export type Death = 'car' | 'train' | 'water' | 'edge' | 'storm';
+export type Death = 'car' | 'train' | 'water' | 'edge' | 'storm' | 'sink';
 
 // ------------------------------------------------------------ grid
 
@@ -137,14 +154,46 @@ export function vehicleHit(lane: Lane, t: number, px: number, cfg: HopConfig = H
   return false;
 }
 
-/** Index of the floating thing under the player, or -1 (water). */
+export type SinkPhase = 'up' | 'warn' | 'down';
+
+/**
+ * Diving cycle of a hippo: up (safe), warn (still safe, bubbles and sinking),
+ * down (under water, not safe). Items without `sink` are always up.
+ */
+export function sinkPhase(item: LaneItem, t: number, cfg: HopConfig = HOP): SinkPhase {
+  if (item.sink === undefined) return 'up';
+  const c = mod(t + item.sink, cfg.sinkPeriod);
+  if (c < cfg.sinkPeriod - cfg.sinkWarn - cfg.sinkDown) return 'up';
+  return c < cfg.sinkPeriod - cfg.sinkDown ? 'warn' : 'down';
+}
+
+/** 0 = fully up, 1 = fully under water (smooth, for drawing). */
+export function sinkDepth(item: LaneItem, t: number, cfg: HopConfig = HOP): number {
+  if (item.sink === undefined) return 0;
+  const c = mod(t + item.sink, cfg.sinkPeriod);
+  const warnStart = cfg.sinkPeriod - cfg.sinkWarn - cfg.sinkDown;
+  if (c < warnStart) return c < 0.25 ? 1 - c / 0.25 : 0;
+  if (c < warnStart + cfg.sinkWarn) return ((c - warnStart) / cfg.sinkWarn) * 0.55;
+  return 1;
+}
+
+function onItem(lane: Lane, item: LaneItem, t: number, px: number, cfg: HopConfig): boolean {
+  const x = itemX(lane, item, t);
+  return px >= x - cfg.floaterTolerance && px <= x + item.len + cfg.floaterTolerance;
+}
+
+/** Index of the floating thing under the player, or -1 (water). Diving hippos under water do not count. */
 export function floaterAt(lane: Lane, t: number, px: number, cfg: HopConfig = HOP): number {
-  const tol = cfg.floaterTolerance;
   for (let i = 0; i < lane.items.length; i++) {
-    const x = itemX(lane, lane.items[i], t);
-    if (px >= x - tol && px <= x + lane.items[i].len + tol) return i;
+    if (sinkPhase(lane.items[i], t, cfg) === 'down') continue;
+    if (onItem(lane, lane.items[i], t, px, cfg)) return i;
   }
   return -1;
+}
+
+/** True if a diving hippo is under water right here (for the death message). */
+export function sunkAt(lane: Lane, t: number, px: number, cfg: HopConfig = HOP): boolean {
+  return lane.items.some((it) => sinkPhase(it, t, cfg) === 'down' && onItem(lane, it, t, px, cfg));
 }
 
 /** Shortest free stretch between two items on the loop (cyclic). */

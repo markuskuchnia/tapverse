@@ -1,9 +1,14 @@
-/** Drawing of the Beat Rush world: sky, ground, blocks, spikes, saws, pads, rings, portals. */
-import { rgba, shade } from '../../core/color';
+/**
+ * Drawing of the Beat Rush world: ground, ceilings, blocks, spikes, saws, pads, rings, portals.
+ * Detailed pieces (ground tiles, block faces, spikes, saw blades) are painted once per level
+ * into offscreen canvases and copied every frame. Pure decoration: never changes the rules.
+ */
+import { mix, rgba, shade } from '../../core/color';
 import { hash, mod } from '../../core/math';
-import { H, W, drawCircle, drawCoin, drawGlow, fillRoundRect, roundRect } from '../../core/ui';
+import { H, W, drawCircle, drawCoin, fillRoundRect, roundRect } from '../../core/ui';
+import { drawSprite, glow, hgrad, makeLayer, vgrad, type Layer } from './fx';
 import { BEAT } from './config';
-import type { Palette } from './levels';
+import { LEVELS, type Palette, type Scenery } from './levels';
 import type { Grav, PortalObj } from './logic';
 
 const S = BEAT.block;
@@ -23,276 +28,600 @@ export function sy(v: View, y: number): number {
   return v.groundY - y + v.camY;
 }
 
-/** Sky with parallax layers that pulse on the beat. beat = beats since the music started. */
-export function drawSky(ctx: CanvasRenderingContext2D, pal: Palette, v: View, t: number, beat: number): void {
-  const pulse = Math.exp(-mod(beat, 1) * 5);
-  const g = ctx.createLinearGradient(0, 0, 0, v.groundY + v.camY);
-  g.addColorStop(0, pal.skyTop);
-  g.addColorStop(1, pal.skyBottom);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
+type Ctx = CanvasRenderingContext2D;
 
-  // far glows
-  drawGlow(ctx, W * 0.78, 170 + v.camY * 0.05, 230 + pulse * 30, rgba(pal.far, 0.32));
-  drawGlow(ctx, W * 0.15, 360 + v.camY * 0.05, 200, rgba(pal.accent, 0.12));
+// ------------------------------------------------------------------ cached pieces per palette
 
-  // stars
-  for (let i = 0; i < 46; i++) {
-    const x = mod(hash(i * 3 + 1) * 900 - v.camX * 0.05, 900) - 225;
-    if (x < -4 || x > W + 4) continue;
-    const y = hash(i * 3 + 2) * (v.groundY - 120) + v.camY * 0.05;
-    const a = 0.25 + 0.55 * Math.abs(Math.sin(t * (0.5 + hash(i) * 1.5) + i));
-    drawCircle(ctx, x, y, 0.7 + hash(i * 3 + 3) * 1.3, `rgba(255,255,255,${a})`);
-  }
-
-  // big sun disc with stripes (behind everything)
-  const sunX = W * 0.62 - mod(v.camX * 0.02, 60);
-  const sunY = v.groundY - 300 + v.camY * 0.1;
-  const sunR = 70 * (1 + pulse * 0.04);
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
-  ctx.clip();
-  const sun = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
-  sun.addColorStop(0, rgba(pal.accent, 0.45));
-  sun.addColorStop(1, rgba(pal.far, 0.08));
-  ctx.fillStyle = sun;
-  ctx.fillRect(sunX - sunR, sunY - sunR, sunR * 2, sunR * 2);
-  ctx.fillStyle = rgba(pal.skyBottom, 0.85);
-  for (let i = 0; i < 6; i++) {
-    const yy = sunY + i * 12 + 4;
-    ctx.fillRect(sunX - sunR, yy, sunR * 2, 2 + i * 1.3);
-  }
-  ctx.restore();
-
-  // equalizer skyline (parallax 0.25), jumps on every beat
-  const bar = 22;
-  const base = v.groundY + v.camY * 0.4;
-  const beatIndex = Math.floor(beat);
-  const off = mod(v.camX * 0.25, bar);
-  const first = Math.floor((v.camX * 0.25) / bar);
-  for (let i = -1; i < W / bar + 2; i++) {
-    const id = first + i;
-    const x = i * bar - off;
-    const level = 0.35 + 0.65 * hash(id * 7 + beatIndex * 13);
-    const hgt = 40 + hash(id * 3) * 120 + level * 70 * pulse;
-    const grad = ctx.createLinearGradient(0, base - hgt, 0, base);
-    grad.addColorStop(0, rgba(pal.far, 0.42));
-    grad.addColorStop(1, rgba(pal.far, 0.05));
-    fillRoundRect(ctx, x + 3, base - hgt, bar - 6, hgt, 6, grad);
-  }
-
-  // floating rounded squares (parallax 0.5), turning slowly, pulsing on the beat
-  ctx.save();
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 9; i++) {
-    const span = 700;
-    const x = mod(hash(i * 11 + 4) * span - v.camX * 0.5, span) - 120;
-    if (x < -80 || x > W + 80) continue;
-    const y = 120 + hash(i * 11 + 5) * (v.groundY - 260) + v.camY * 0.3;
-    const size = (18 + hash(i * 11 + 6) * 34) * (1 + pulse * 0.12);
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(t * (0.2 + hash(i) * 0.4) * (i % 2 ? 1 : -1));
-    ctx.strokeStyle = rgba(i % 3 === 0 ? pal.accent : pal.line, 0.16 + pulse * 0.12);
-    roundRect(ctx, -size / 2, -size / 2, size, size, size * 0.25);
-    ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
+interface Kit {
+  ground: Layer;
+  cell: Layer;
+  pattern: CanvasPattern | null | undefined;
+  spikes: Map<string, Layer>;
+  saws: Map<number, Layer>;
 }
 
-/** Ground with scrolling tiles and a glowing edge. */
-export function drawGround(ctx: CanvasRenderingContext2D, pal: Palette, v: View, beat: number): void {
+const kits = new WeakMap<Palette, Kit>();
+
+function kitFor(pal: Palette): Kit {
+  let kit = kits.get(pal);
+  if (!kit) {
+    const scenery: Scenery = LEVELS.find((l) => l.palette === pal)?.scenery ?? 'city';
+    kit = { ground: groundTile(pal, scenery), cell: blockCell(pal, scenery), pattern: undefined, spikes: new Map(), saws: new Map() };
+    kits.set(pal, kit);
+  }
+  return kit;
+}
+
+const GROUND_W = 128;
+/** Visible thickness of a ceiling. */
+const ROOF_SLAB = 120;
+const GROUND_H = 220;
+
+function groundTile(pal: Palette, scenery: Scenery): Layer {
+  return makeLayer(GROUND_W, GROUND_H, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, GROUND_H);
+    g.addColorStop(0, shade(pal.ground, 0.2));
+    g.addColorStop(0.3, pal.ground);
+    g.addColorStop(1, shade(pal.ground, -0.4));
+    c.fillStyle = g;
+    c.fillRect(0, 0, GROUND_W, GROUND_H);
+    const top = 10;
+    // tiles with bevels
+    for (let row = 0; row * S + top < GROUND_H; row++) {
+      const y = top + row * S;
+      const shift = scenery === 'jungle' && row % 2 ? S / 2 : 0;
+      for (let x = -S + shift; x < GROUND_W; x += S) {
+        const fade = Math.max(0, 1 - row * 0.16);
+        if (scenery === 'party') {
+          const on = (Math.floor(x / S) + row) % 2 === 0;
+          c.fillStyle = on ? rgba(pal.block, 0.6 * fade) : rgba(shade(pal.block, -0.4), 0.5 * fade);
+          c.fillRect(x + 1, y + 1, S - 2, S - 2);
+          fillRoundRect(c, x + 6, y + 6, S - 12, S - 12, 4, rgba(pal.line, 0.08 * fade));
+        }
+        c.fillStyle = `rgba(255,255,255,${0.07 * fade})`;
+        c.fillRect(x, y, S, 1);
+        c.fillRect(x, y, 1, S);
+        c.fillStyle = `rgba(0,0,0,${0.35 * fade})`;
+        c.fillRect(x, y + S - 1.5, S, 1.5);
+        c.fillRect(x + S - 1.5, y, 1.5, S);
+        detail(c, scenery, pal, x, y, fade, hash(x * 3.1 + row * 17));
+      }
+    }
+    // top trim
+    const trim = c.createLinearGradient(0, 0, 0, top + 8);
+    trim.addColorStop(0, rgba(pal.line, 0.45));
+    trim.addColorStop(1, rgba(pal.line, 0));
+    c.fillStyle = trim;
+    c.fillRect(0, 0, GROUND_W, top + 8);
+    c.fillStyle = rgba(pal.line, 0.5);
+    for (let x = 4; x < GROUND_W; x += 16) c.fillRect(x, 4, 8, 2);
+    if (scenery === 'city') {
+      // hazard stripes
+      c.save();
+      c.beginPath();
+      c.rect(0, top - 2, GROUND_W, 6);
+      c.clip();
+      for (let x = -10; x < GROUND_W + 10; x += 12) {
+        c.fillStyle = rgba(pal.accent, 0.35);
+        c.beginPath();
+        c.moveTo(x, top + 4);
+        c.lineTo(x + 6, top - 2);
+        c.lineTo(x + 12, top - 2);
+        c.lineTo(x + 6, top + 4);
+        c.fill();
+      }
+      c.restore();
+    }
+    // fine pixel grain
+    for (let i = 0; i < 260; i++) {
+      const x = hash(i * 1.7 + 3) * GROUND_W;
+      const y = top + Math.pow(hash(i * 2.9 + 1), 1.6) * (GROUND_H - top);
+      c.fillStyle = hash(i * 5.3) < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.18)';
+      c.fillRect(Math.floor(x), Math.floor(y), 1, 1);
+    }
+  });
+}
+
+/** Small decoration inside one ground tile, different for every scenery. */
+function detail(c: Ctx, scenery: Scenery, pal: Palette, x: number, y: number, fade: number, k: number): void {
+  const a = fade;
+  switch (scenery) {
+    case 'city':
+      for (const [dx, dy] of [
+        [5, 5],
+        [S - 5, 5],
+        [5, S - 5],
+        [S - 5, S - 5],
+      ])
+        drawCircle(c, x + dx, y + dy, 1.3, `rgba(255,255,255,${0.12 * a})`);
+      if (k < 0.3) {
+        c.fillStyle = rgba(pal.line, 0.12 * a);
+        c.fillRect(x + 9, y + 14, S - 18, 3);
+      }
+      break;
+    case 'party':
+      break;
+    case 'ocean':
+      c.strokeStyle = rgba(pal.accent, 0.08 * a);
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x + 3, y + 10 + k * 8);
+      c.quadraticCurveTo(x + S / 2, y + 6 + k * 8, x + S - 3, y + 10 + k * 8);
+      c.stroke();
+      if (k < 0.25) drawCircle(c, x + 10 + k * 40, y + 22, 2.5, `rgba(255,220,200,${0.15 * a})`);
+      break;
+    case 'jungle':
+      if (k < 0.45 && y < 20) {
+        c.fillStyle = rgba('#6fcf3a', 0.35);
+        c.beginPath();
+        c.ellipse(x + 8 + k * 20, y + 2, 9, 4, 0, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.strokeStyle = `rgba(0,0,0,${0.2 * a})`;
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(x + S / 2, y + S / 2, 6, 0.4, Math.PI * 1.7);
+      c.stroke();
+      break;
+    case 'synth':
+      c.strokeStyle = rgba(pal.line, 0.2 * a);
+      c.lineWidth = 1;
+      c.strokeRect(x + 3.5, y + 3.5, S - 7, S - 7);
+      break;
+    case 'volcano':
+      c.strokeStyle = rgba('#ff7a1a', (k < 0.4 ? 0.45 : 0.12) * a);
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(x + 4 + k * 10, y + 2);
+      c.lineTo(x + 12 + k * 6, y + 14);
+      c.lineTo(x + 8 + k * 12, y + S - 3);
+      c.stroke();
+      break;
+  }
+}
+
+/** One 32 x 32 face of a block; repeated as a pattern. */
+function blockCell(pal: Palette, scenery: Scenery): Layer {
+  return makeLayer(S, S, (c) => {
+    const g = c.createLinearGradient(0, 0, S, S);
+    g.addColorStop(0, shade(pal.block, 0.12));
+    g.addColorStop(1, shade(pal.block, -0.12));
+    c.fillStyle = g;
+    c.fillRect(0, 0, S, S);
+    c.fillStyle = 'rgba(255,255,255,0.08)';
+    c.fillRect(0, 0, S, 1);
+    c.fillRect(0, 0, 1, S);
+    c.fillStyle = 'rgba(0,0,0,0.3)';
+    c.fillRect(0, S - 1, S, 1);
+    c.fillRect(S - 1, 0, 1, S);
+    c.strokeStyle = rgba(pal.line, 0.16);
+    c.lineWidth = 1;
+    c.strokeStyle = rgba(pal.line, 0.2);
+    switch (scenery) {
+      case 'city':
+        // circuit traces
+        c.beginPath();
+        c.moveTo(4, 10);
+        c.lineTo(12, 10);
+        c.lineTo(16, 14);
+        c.lineTo(16, 26);
+        c.moveTo(28, 20);
+        c.lineTo(22, 20);
+        c.stroke();
+        drawCircle(c, 16, 26, 1.8, rgba(pal.line, 0.35));
+        drawCircle(c, 22, 20, 1.5, rgba(pal.line, 0.35));
+        break;
+      case 'party':
+        c.fillStyle = rgba(pal.line, 0.18);
+        for (const [dx, dy] of [
+          [14, 8],
+          [10, 12],
+          [18, 12],
+          [14, 16],
+          [10, 16],
+          [18, 16],
+          [14, 20],
+        ])
+          c.fillRect(dx, dy, 4, 4);
+        break;
+      case 'ocean':
+        for (let k = 0; k < 3; k++) {
+          c.beginPath();
+          c.arc(8 + k * 8, 20, 6, Math.PI, 0);
+          c.stroke();
+        }
+        drawCircle(c, 24, 9, 2.5, 'rgba(255,255,255,0.12)');
+        break;
+      case 'jungle':
+        c.beginPath();
+        c.moveTo(16, 6);
+        c.lineTo(26, 16);
+        c.lineTo(16, 26);
+        c.lineTo(6, 16);
+        c.closePath();
+        c.stroke();
+        c.beginPath();
+        c.arc(16, 16, 4, 0, Math.PI * 1.5);
+        c.stroke();
+        break;
+      case 'synth':
+        c.strokeRect(5.5, 5.5, S - 11, S - 11);
+        c.beginPath();
+        c.moveTo(16, 9);
+        c.lineTo(16, 23);
+        c.moveTo(9, 16);
+        c.lineTo(23, 16);
+        c.stroke();
+        break;
+      case 'volcano':
+        c.strokeStyle = 'rgba(255,140,40,0.35)';
+        c.beginPath();
+        c.moveTo(3, 8);
+        c.lineTo(12, 14);
+        c.lineTo(10, 24);
+        c.moveTo(12, 14);
+        c.lineTo(24, 11);
+        c.lineTo(29, 22);
+        c.stroke();
+        break;
+    }
+    for (let i = 0; i < 26; i++) {
+      c.fillStyle = hash(i * 3.3 + pal.block.length) < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
+      c.fillRect(Math.floor(hash(i * 1.9) * S), Math.floor(hash(i * 4.7) * S), 1, 1);
+    }
+  });
+}
+
+const WHITE_MID = [
+  [0, 'rgba(255,255,255,0)'],
+  [0.5, 'rgba(255,255,255,1)'],
+  [1, 'rgba(255,255,255,0)'],
+] as const;
+
+/** A band of the level's line color: transparent, bright, transparent. */
+function lineBand(ctx: Ctx, pal: Palette, x: number, y: number, w: number, h: number, alpha: number, vertical = true): void {
+  const stops = [
+    [0, rgba(pal.line, 0)],
+    [0.5, rgba(pal.line, 1)],
+    [1, rgba(pal.line, 0)],
+  ] as const;
+  if (vertical) vgrad(ctx, x, y, w, h, stops, alpha);
+  else hgrad(ctx, x, y, w, h, stops, alpha);
+}
+
+/** Ground with detailed scrolling tiles and a glowing edge. */
+export function drawGround(ctx: Ctx, pal: Palette, v: View, beat: number, scenery: Scenery = 'city'): void {
   const pulse = Math.exp(-mod(beat, 1) * 5);
   const top = sy(v, 0);
   if (top > H) return;
-  const g = ctx.createLinearGradient(0, top, 0, H);
-  g.addColorStop(0, shade(pal.ground, 0.12));
-  g.addColorStop(1, pal.ground);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, top, W, H - top);
-  // tiles
-  ctx.strokeStyle = rgba(pal.line, 0.13);
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  const tile = S * 2;
-  for (let x = -mod(v.camX, tile); x < W; x += tile) {
-    ctx.moveTo(x, top);
-    ctx.lineTo(x - 40, H);
+  const kit = kitFor(pal);
+  for (let x = -mod(v.camX, GROUND_W); x < W; x += GROUND_W) drawSprite(ctx, kit.ground, x, top);
+  if (top + GROUND_H < H) {
+    ctx.fillStyle = shade(pal.ground, -0.4);
+    ctx.fillRect(0, top + GROUND_H, W, H - top - GROUND_H);
   }
-  for (let y = top + tile; y < H; y += tile) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(W, y);
+  if (scenery === 'party') {
+    // dance floor: a few tiles light up on every beat
+    const b = Math.floor(beat);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 7; i++) {
+      const col = Math.floor(hash(b * 13 + i * 7) * 16);
+      const row = Math.floor(hash(b * 5 + i * 3) * 3);
+      const x = col * S - mod(v.camX, S);
+      ctx.fillStyle = rgba([pal.line, '#7df9ff', '#ff8fd8'][i % 3], 0.22 * pulse * (1 - row * 0.25));
+      ctx.fillRect(x + 2, top + 10 + row * S + 2, S - 4, S - 4);
+    }
+    ctx.restore();
   }
-  ctx.stroke();
   // glowing edge
-  const glow = ctx.createLinearGradient(0, top - 26, 0, top + 30);
-  glow.addColorStop(0, rgba(pal.line, 0));
-  glow.addColorStop(0.5, rgba(pal.line, 0.28 + pulse * 0.25));
-  glow.addColorStop(1, rgba(pal.line, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, top - 26, W, 56);
+  lineBand(ctx, pal, 0, top - 30, W, 60, 0.3 + pulse * 0.25);
   ctx.fillStyle = pal.line;
   ctx.fillRect(0, top - 1.5, W, 3);
-  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.fillStyle = 'rgba(255,255,255,0.8)';
   ctx.fillRect(0, top - 0.5, W, 1);
+  // light running along the edge on every beat
+  const run = mod(beat, 1) * (W + 200) - 100;
+  hgrad(ctx, run - 90, top - 1.5, 180, 3, WHITE_MID, 0.5 * pulse + 0.15);
 }
 
 /** Ceiling band (gravity and jet parts) from screen x0 to x1 at world height roof. */
-export function drawRoof(ctx: CanvasRenderingContext2D, pal: Palette, v: View, x0: number, x1: number, roof: number, beat: number): void {
+export function drawRoof(ctx: Ctx, pal: Palette, v: View, x0: number, x1: number, roof: number, beat: number): void {
   const pulse = Math.exp(-mod(beat, 1) * 5);
   const bottom = sy(v, roof);
   const a = Math.max(-10, x0);
   const b = Math.min(W + 10, x1);
   if (b <= a || bottom < 0) return;
-  const g = ctx.createLinearGradient(0, bottom - 140, 0, bottom);
-  g.addColorStop(0, pal.ground);
-  g.addColorStop(1, shade(pal.ground, 0.15));
-  ctx.fillStyle = g;
-  ctx.fillRect(a, 0, b - a, bottom);
-  ctx.strokeStyle = rgba(pal.line, 0.12);
-  ctx.lineWidth = 1.5;
+  const kit = kitFor(pal);
+  // a thick slab, so the scenery stays visible above it
+  const slabTop = bottom - ROOF_SLAB;
+  vgrad(ctx, a, slabTop - 40, b - a, 40, [
+    [0, 'rgba(0,0,0,0)'],
+    [1, 'rgba(0,0,0,0.45)'],
+  ]);
+  ctx.save();
   ctx.beginPath();
-  for (let x = a - mod(v.camX + a, S * 2) + S * 2; x < b; x += S * 2) {
-    ctx.moveTo(x, bottom);
-    ctx.lineTo(x + 30, 0);
-  }
-  ctx.stroke();
-  const glow = ctx.createLinearGradient(0, bottom - 24, 0, bottom + 24);
-  glow.addColorStop(0, rgba(pal.line, 0));
-  glow.addColorStop(0.5, rgba(pal.line, 0.25 + pulse * 0.25));
-  glow.addColorStop(1, rgba(pal.line, 0));
-  ctx.fillStyle = glow;
-  ctx.fillRect(a, bottom - 24, b - a, 48);
+  ctx.rect(a, slabTop, b - a, ROOF_SLAB);
+  ctx.clip();
+  ctx.translate(0, bottom);
+  ctx.scale(1, -1);
+  for (let x = -mod(v.camX, GROUND_W); x < W; x += GROUND_W) drawSprite(ctx, kit.ground, x, 0);
+  ctx.restore();
+  const dark = shade(pal.ground, -0.5);
+  vgrad(ctx, a, slabTop, b - a, 40, [
+    [0, dark],
+    [1, dark.replace('rgb(', 'rgba(').replace(')', ', 0)')],
+  ]);
+  ctx.fillStyle = rgba(pal.line, 0.55);
+  ctx.fillRect(a, slabTop, b - a, 2);
+  lineBand(ctx, pal, a, bottom - 26, b - a, 52, 0.28 + pulse * 0.25);
   ctx.fillStyle = pal.line;
   ctx.fillRect(a, bottom - 1.5, b - a, 3);
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.fillRect(a, bottom - 0.5, b - a, 1);
   // glowing front edge where the ceiling begins
   if (x0 > -10 && x0 < W + 10) {
-    const edge = ctx.createLinearGradient(x0 - 16, 0, x0 + 16, 0);
-    edge.addColorStop(0, rgba(pal.line, 0));
-    edge.addColorStop(0.5, rgba(pal.line, 0.35));
-    edge.addColorStop(1, rgba(pal.line, 0));
-    ctx.fillStyle = edge;
-    ctx.fillRect(x0 - 16, 0, 32, bottom);
+    lineBand(ctx, pal, x0 - 18, slabTop, 36, ROOF_SLAB, 0.4, false);
     ctx.fillStyle = pal.line;
-    ctx.fillRect(x0 - 1.5, 0, 3, bottom);
+    ctx.fillRect(x0 - 1.5, slabTop, 3, ROOF_SLAB);
   }
 }
 
-/** A solid block (screen coordinates of its top-left corner). */
-export function drawBlock(ctx: CanvasRenderingContext2D, pal: Palette, x: number, y: number, w: number, h: number, pulse: number): void {
-  const r = Math.min(7, w / 2, h / 2);
-  const g = ctx.createLinearGradient(0, y, 0, y + h);
-  g.addColorStop(0, shade(pal.block, 0.22));
-  g.addColorStop(Math.min(1, 60 / h), pal.block);
-  g.addColorStop(1, shade(pal.block, -0.35));
-  fillRoundRect(ctx, x, y, w, h, r, g);
-  // inner tiles
+// ------------------------------------------------------------------ obstacles
+
+/** A solid block (screen coordinates of its top-left corner): patterned face, bevel, glossy edge. */
+export function drawBlock(ctx: Ctx, pal: Palette, x: number, y: number, w: number, h: number, pulse: number): void {
+  const kit = kitFor(pal);
+  const r = Math.min(6, w / 2, h / 2);
+  if (kit.pattern === undefined) {
+    kit.pattern = null;
+    if (kit.cell.img && typeof ctx.createPattern === 'function') {
+      const p = ctx.createPattern(kit.cell.img, 'repeat');
+      if (p && typeof DOMMatrix !== 'undefined') p.setTransform(new DOMMatrix([0.5, 0, 0, 0.5, 0, 0]));
+      kit.pattern = p ?? null;
+    }
+  }
+  // outer glow
+  ctx.fillStyle = rgba(pal.line, 0.1 + pulse * 0.08);
+  roundRect(ctx, x - 3, y - 3, w + 6, h + 6, r + 3);
+  ctx.fill();
   ctx.save();
-  roundRect(ctx, x, y, w, h, r);
-  ctx.clip();
-  ctx.strokeStyle = rgba(pal.line, 0.14);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let xx = x + S; xx < x + w - 1; xx += S) {
-    ctx.moveTo(xx, y);
-    ctx.lineTo(xx, y + h);
-  }
-  for (let yy = y + S; yy < y + h - 1; yy += S) {
-    ctx.moveTo(x, yy);
-    ctx.lineTo(x + w, yy);
-  }
-  ctx.stroke();
+  ctx.translate(x, y);
+  ctx.fillStyle = kit.pattern ?? pal.block;
+  roundRect(ctx, 0, 0, w, h, r);
+  ctx.fill();
   ctx.restore();
-  // edge
-  ctx.strokeStyle = rgba(pal.line, 0.65 + pulse * 0.35);
+  // light from above, shadow below
+  vgrad(ctx, x + 1, y + 1, w - 2, Math.min(40, h - 2), [
+    [0, 'rgba(255,255,255,0.14)'],
+    [1, 'rgba(255,255,255,0)'],
+  ]);
+  vgrad(ctx, x + 1, y + 1, w - 2, h - 2, [
+    [0, 'rgba(0,0,0,0)'],
+    [1, 'rgba(0,0,0,0.35)'],
+  ]);
+  // bevel
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(0,0,0,0.45)';
+  roundRect(ctx, x + 3, y + 3, w - 6, h - 6, Math.max(0, r - 2));
+  ctx.stroke();
+  // bright edge
+  ctx.strokeStyle = rgba(pal.line, 0.7 + pulse * 0.3);
   ctx.lineWidth = 2;
   roundRect(ctx, x + 1, y + 1, w - 2, h - 2, r);
   ctx.stroke();
-  fillRoundRect(ctx, x + 3, y + 3, w - 6, 3, 1.5, 'rgba(255,255,255,0.35)');
+  // gloss
+  fillRoundRect(ctx, x + 4, y + 3, w - 8, 2.5, 1.2, 'rgba(255,255,255,0.55)');
+  fillRoundRect(ctx, x + 3, y + 5, 2, Math.min(h - 10, 18), 1, 'rgba(255,255,255,0.25)');
+}
+
+function spikeSprite(pal: Palette, size: number, dir: Grav): Layer {
+  const kit = kitFor(pal);
+  const key = `${size}:${dir}`;
+  let L = kit.spikes.get(key);
+  if (!L) {
+    const M = 6;
+    L = makeLayer(S + M * 2, S + M * 2, (c) => {
+      c.translate(M, M);
+      if (dir === -1) {
+        c.translate(0, S);
+        c.scale(1, -1);
+      }
+      paintSpike(c, pal, size);
+    });
+    kit.spikes.set(key, L);
+  }
+  return L;
+}
+
+/** Spike pointing up, base on y = S. */
+function paintSpike(c: Ctx, pal: Palette, size: number): void {
+  const h = S * size;
+  const base = S;
+  const tip = base - h;
+  const mx = S / 2;
+  // soft shadow glow
+  c.fillStyle = rgba(pal.line, 0.15);
+  c.beginPath();
+  c.moveTo(-2, base);
+  c.lineTo(mx, tip - 4);
+  c.lineTo(S + 2, base);
+  c.fill();
+  // left facet (lit)
+  const left = c.createLinearGradient(0, tip, 0, base);
+  left.addColorStop(0, '#ffffff');
+  left.addColorStop(0.35, pal.spike);
+  left.addColorStop(1, mix(pal.spike, pal.block, 0.7));
+  c.fillStyle = left;
+  c.beginPath();
+  c.moveTo(1.5, base);
+  c.lineTo(mx, tip);
+  c.lineTo(mx, base);
+  c.closePath();
+  c.fill();
+  // right facet (shadow)
+  const right = c.createLinearGradient(0, tip, 0, base);
+  right.addColorStop(0, mix(pal.spike, '#ffffff', 0.3));
+  right.addColorStop(0.4, mix(pal.spike, pal.block, 0.45));
+  right.addColorStop(1, shade(pal.block, -0.2));
+  c.fillStyle = right;
+  c.beginPath();
+  c.moveTo(mx, tip);
+  c.lineTo(S - 1.5, base);
+  c.lineTo(mx, base);
+  c.closePath();
+  c.fill();
+  // outline
+  c.strokeStyle = pal.line;
+  c.lineWidth = 2;
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(1.5, base);
+  c.lineTo(mx, tip);
+  c.lineTo(S - 1.5, base);
+  c.stroke();
+  // rim light on the left edge and a hot tip
+  c.strokeStyle = 'rgba(255,255,255,0.8)';
+  c.lineWidth = 1.2;
+  c.beginPath();
+  c.moveTo(mx - 1, tip + 3);
+  c.lineTo(5, base - 3);
+  c.stroke();
+  drawCircle(c, mx, tip + 1.5, 1.6, '#ffffff');
+  // base strip
+  c.fillStyle = rgba(pal.line, 0.6);
+  c.fillRect(1, base - 2, S - 2, 2);
 }
 
 /** Spike: (x, y) = screen position of the left end of its base. dir 1 points up. */
-export function drawSpike(ctx: CanvasRenderingContext2D, pal: Palette, x: number, y: number, dir: Grav, size: number, pulse: number): void {
-  const h = S * size * (1 + pulse * 0.05);
-  const tipY = y - h * dir;
-  const g = ctx.createLinearGradient(0, tipY, 0, y);
-  g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.25, pal.spike);
-  g.addColorStop(1, shade(pal.block, 0.15));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(x + 1.5, y);
-  ctx.lineTo(x + S / 2 - 2.5, tipY + 3 * dir);
-  ctx.quadraticCurveTo(x + S / 2, tipY - 1 * dir, x + S / 2 + 2.5, tipY + 3 * dir);
-  ctx.lineTo(x + S - 1.5, y);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = rgba(pal.line, 0.75 + pulse * 0.25);
-  ctx.lineWidth = 2;
-  ctx.lineJoin = 'round';
-  ctx.stroke();
-  // light edge on one side
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.moveTo(x + S / 2 - 1, tipY + 5 * dir);
-  ctx.lineTo(x + S * 0.28, y - h * 0.25 * dir);
-  ctx.stroke();
+export function drawSpike(ctx: Ctx, pal: Palette, x: number, y: number, dir: Grav, size: number, pulse: number): void {
+  const L = spikeSprite(pal, size, dir);
+  const M = 6;
+  drawSprite(ctx, L, x - M, (dir === 1 ? y - S : y) - M);
+  if (pulse > 0.25) glow(ctx, x + S / 2, y - S * size * dir + 2 * dir, 10, pal.line, (pulse - 0.25) * 0.9);
 }
 
-export function drawSaw(ctx: CanvasRenderingContext2D, pal: Palette, x: number, y: number, r: number, t: number): void {
+function sawSprite(pal: Palette, r: number): Layer {
+  const kit = kitFor(pal);
+  const key = Math.round(r * 10);
+  let L = kit.saws.get(key);
+  if (!L) {
+    const size = Math.ceil(r * 2 + 8);
+    L = makeLayer(size, size, (c) => {
+      c.translate(size / 2, size / 2);
+      const teeth = 14;
+      const metal = c.createLinearGradient(-r, -r, r, r);
+      metal.addColorStop(0, '#ffffff');
+      metal.addColorStop(0.4, mix(pal.spike, '#9aa4b4', 0.4));
+      metal.addColorStop(1, shade(mix(pal.spike, '#6c7486', 0.6), -0.3));
+      c.fillStyle = metal;
+      c.beginPath();
+      for (let i = 0; i < teeth; i++) {
+        const a0 = (i / teeth) * Math.PI * 2;
+        const a1 = ((i + 0.55) / teeth) * Math.PI * 2;
+        const a2 = ((i + 1) / teeth) * Math.PI * 2;
+        c.lineTo(Math.cos(a0) * r * 0.8, Math.sin(a0) * r * 0.8);
+        c.lineTo(Math.cos(a1) * r, Math.sin(a1) * r);
+        c.lineTo(Math.cos(a2) * r * 0.8, Math.sin(a2) * r * 0.8);
+      }
+      c.closePath();
+      c.fill();
+      c.strokeStyle = pal.line;
+      c.lineWidth = 1.5;
+      c.stroke();
+      // inner disc with holes
+      const disc = c.createRadialGradient(-r * 0.2, -r * 0.2, 2, 0, 0, r * 0.7);
+      disc.addColorStop(0, shade(pal.block, 0.2));
+      disc.addColorStop(1, shade(pal.block, -0.35));
+      drawCircle(c, 0, 0, r * 0.66, disc);
+      c.strokeStyle = 'rgba(255,255,255,0.3)';
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(0, 0, r * 0.62, Math.PI * 1.1, Math.PI * 1.7);
+      c.stroke();
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * Math.PI * 2;
+        drawCircle(c, Math.cos(a) * r * 0.4, Math.sin(a) * r * 0.4, r * 0.1, 'rgba(0,0,0,0.6)');
+        drawCircle(c, Math.cos(a) * r * 0.4 - 0.6, Math.sin(a) * r * 0.4 - 0.6, r * 0.05, rgba(pal.line, 0.5));
+      }
+      c.strokeStyle = rgba(pal.line, 0.9);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+      c.stroke();
+      drawCircle(c, 0, 0, r * 0.12, '#ffffff');
+    });
+    kit.saws.set(key, L);
+  }
+  return L;
+}
+
+export function drawSaw(ctx: Ctx, pal: Palette, x: number, y: number, r: number, t: number): void {
+  const L = sawSprite(pal, r);
+  glow(ctx, x, y, r * 1.7, pal.accent, 0.3);
+  const rot = t * 9;
   ctx.save();
   ctx.translate(x, y);
-  drawGlow(ctx, 0, 0, r * 1.6, rgba(pal.accent, 0.35));
-  ctx.rotate(t * 7);
-  ctx.fillStyle = shade(pal.spike, -0.15);
-  ctx.beginPath();
-  const teeth = 12;
-  for (let i = 0; i < teeth * 2; i++) {
-    const a = (i * Math.PI) / teeth;
-    const rr = i % 2 === 0 ? r : r * 0.78;
-    if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  // motion blur: two faint copies trailing the spin
+  for (const [da, a] of [
+    [-0.22, 0.2],
+    [-0.11, 0.35],
+    [0, 1],
+  ] as const) {
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.rotate(rot + da);
+    drawSprite(ctx, L, -L.w / 2, -L.h / 2);
+    ctx.restore();
   }
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = pal.line;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  drawCircle(ctx, 0, 0, r * 0.56, shade(pal.block, -0.2));
-  ctx.strokeStyle = rgba(pal.line, 0.8);
+  // spinning sparkle on the rim
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(0, 0, r * 0.4, 0, Math.PI * 1.3);
+  ctx.arc(0, 0, r * 0.9, rot * 0.5, rot * 0.5 + 0.9);
   ctx.stroke();
-  drawCircle(ctx, 0, 0, r * 0.14, pal.line);
   ctx.restore();
 }
 
 const PAD_COLOR = '#ffe14d';
 const RING_COLOR = '#ffe14d';
 
-export function drawPad(ctx: CanvasRenderingContext2D, x: number, y: number, dir: Grav, t: number, used: boolean): void {
+export function drawPad(ctx: Ctx, x: number, y: number, dir: Grav, t: number, used: boolean): void {
   ctx.save();
   ctx.translate(x + S / 2, y);
   if (dir === -1) ctx.scale(1, -1);
-  drawGlow(ctx, 0, -6, 30, 'rgba(255,225,77,0.5)', used ? 0.4 : 1);
-  ctx.fillStyle = PAD_COLOR;
+  glow(ctx, 0, -8, 34, PAD_COLOR, used ? 0.2 : 0.55);
+  // base plate with bolts
+  fillRoundRect(ctx, -S / 2, -4, S, 5, 2, '#5a4a20');
+  fillRoundRect(ctx, -S / 2 + 1, -4, S - 2, 2, 1, '#a88a3a');
+  drawCircle(ctx, -S / 2 + 4, -1.5, 1.2, '#ffe9a0');
+  drawCircle(ctx, S / 2 - 4, -1.5, 1.2, '#ffe9a0');
+  // dome
+  const g = ctx.createLinearGradient(0, -S * 0.5, 0, -3);
+  g.addColorStop(0, '#fffbd0');
+  g.addColorStop(0.4, PAD_COLOR);
+  g.addColorStop(1, '#e88a14');
+  ctx.fillStyle = g;
   ctx.beginPath();
-  ctx.moveTo(-S / 2 + 2, 0);
-  ctx.quadraticCurveTo(0, -S * 0.55, S / 2 - 2, 0);
+  ctx.moveTo(-S / 2 + 3, -3);
+  ctx.quadraticCurveTo(0, -S * 0.62, S / 2 - 3, -3);
   ctx.closePath();
   ctx.fill();
-  fillRoundRect(ctx, -S / 2 + 1, -3, S - 2, 4, 2, shade(PAD_COLOR, -0.3));
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(-8, -8);
+  ctx.quadraticCurveTo(-3, -13, 3, -13);
+  ctx.stroke();
   // rising chevrons
-  ctx.strokeStyle = 'rgba(255,240,170,0.8)';
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 2; i++) {
-    const k = mod(t * 1.6 + i * 0.5, 1);
-    const yy = -12 - k * 26;
-    ctx.globalAlpha = 1 - k;
+  ctx.strokeStyle = 'rgba(255,240,170,0.9)';
+  ctx.lineWidth = 2.5;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 3; i++) {
+    const k = mod(t * 1.8 + i / 3, 1);
+    const yy = -14 - k * 34;
+    ctx.globalAlpha = (1 - k) * (used ? 0.4 : 1);
     ctx.beginPath();
     ctx.moveTo(-7, yy + 5);
     ctx.lineTo(0, yy);
@@ -302,30 +631,47 @@ export function drawPad(ctx: CanvasRenderingContext2D, x: number, y: number, dir
   ctx.restore();
 }
 
-export function drawRing(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, used: boolean, pulse: number): void {
+export function drawRing(ctx: Ctx, x: number, y: number, t: number, used: boolean, pulse: number): void {
   const r = BEAT.ringRadius - 4;
-  drawGlow(ctx, x, y, r * 2.4, 'rgba(255,225,77,0.55)', used ? 0.25 : 0.8 + pulse * 0.2);
+  glow(ctx, x, y, r * 2.6, RING_COLOR, used ? 0.14 : 0.45 + pulse * 0.12);
   ctx.save();
-  ctx.strokeStyle = RING_COLOR;
-  ctx.lineWidth = 4;
   ctx.globalAlpha = used ? 0.4 : 1;
+  ctx.strokeStyle = '#a8701a';
+  ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+  const g = ctx.createLinearGradient(x, y - r, x, y + r);
+  g.addColorStop(0, '#fff8c8');
+  g.addColorStop(0.5, RING_COLOR);
+  g.addColorStop(1, '#ff9d2a');
+  ctx.strokeStyle = g;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(x, y, r - 4, -2.2, -1.0);
+  ctx.arc(x, y, r - 1, -2.4, -1.1);
   ctx.stroke();
+  // orbiting dashes
+  ctx.strokeStyle = 'rgba(255,240,170,0.8)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    const a = t * 3 + (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.arc(x, y, r + 6, a, a + 0.5);
+    ctx.stroke();
+  }
   // outer pulse ring
   const k = mod(t * 1.5, 1);
   ctx.globalAlpha = (1 - k) * (used ? 0.2 : 0.7);
   ctx.strokeStyle = RING_COLOR;
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(x, y, r + k * 14, 0, Math.PI * 2);
+  ctx.arc(x, y, r + k * 16, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+  if (!used) drawCircle(ctx, x, y, 2 + pulse * 2, 'rgba(255,255,255,0.9)');
 }
 
 /** Color of a portal by what it changes. */
@@ -336,36 +682,75 @@ export function portalColor(p: PortalObj): string {
   return '#4dc3ff';
 }
 
-/** Portal: (x, y) screen center, h = height. */
-export function drawPortal(ctx: CanvasRenderingContext2D, p: PortalObj, x: number, y: number, h: number, t: number): void {
+/** Portal: (x, y) screen center, h = height. A metal frame around a swirling vortex. */
+export function drawPortal(ctx: Ctx, p: PortalObj, x: number, y: number, h: number, t: number): void {
   const color = portalColor(p);
   const w = 26;
+  const ry = h / 2;
+  glow(ctx, x, y, h * 0.75, color, 0.5);
   ctx.save();
-  drawGlow(ctx, x, y, h * 0.6, rgba(color, 0.45));
-  // dark inside so the color stays clean on every background
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  // vortex inside
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(w / ry, 1);
+  const inside = ctx.createRadialGradient(0, 0, 2, 0, 0, ry);
+  inside.addColorStop(0, '#ffffff');
+  inside.addColorStop(0.25, rgba(color, 0.85));
+  inside.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = inside;
   ctx.beginPath();
-  ctx.ellipse(x, y, w - 2, h / 2 - 2, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, ry - 2, 0, Math.PI * 2);
   ctx.fill();
-  for (let i = 0; i < 3; i++) {
-    ctx.strokeStyle = i === 0 ? color : rgba(color, 0.75 - i * 0.2);
-    ctx.lineWidth = 6 - i * 1.6;
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 5; i++) {
+    const rr = ry * (0.25 + i * 0.15);
+    const a = t * (3 - i * 0.4) * (i % 2 ? -1 : 1) + i;
+    ctx.strokeStyle = rgba(i % 2 ? '#ffffff' : color, 0.55 - i * 0.07);
+    ctx.lineWidth = 3 + (i % 2) * 2;
     ctx.beginPath();
-    ctx.ellipse(x, y, w - i * 6 + Math.sin(t * 4 + i) * 2, h / 2 - i * 7, 0, 0, Math.PI * 2);
+    ctx.arc(0, 0, rr, a, a + 1.6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(0, 0, rr, a + Math.PI, a + Math.PI + 1.1);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+  // particles spiraling inwards
+  for (let i = 0; i < 10; i++) {
+    const k = mod(t * 0.7 + i / 10, 1);
+    const a = i * 2.4 + k * 5;
+    const rr = ry * (1 - k);
+    drawCircle(ctx, Math.cos(a) * rr, Math.sin(a) * rr, 2.2 * (1 - k) + 0.8, `rgba(255,255,255,${0.9 * (1 - k * 0.5)})`);
+  }
+  ctx.restore();
+  // frame
+  const frame = ctx.createLinearGradient(x - w, y - ry, x + w, y + ry);
+  frame.addColorStop(0, '#ffffff');
+  frame.addColorStop(0.35, color);
+  frame.addColorStop(1, shade(color, -0.5));
+  ctx.strokeStyle = shade(color, -0.6);
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.ellipse(x, y, w, ry, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = frame;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.ellipse(x, y, w - 1, h / 2 - 1, 0, Math.PI * 1.1, Math.PI * 1.6);
+  ctx.ellipse(x, y, w - 1, ry - 1, 0, Math.PI * 1.1, Math.PI * 1.55);
   ctx.stroke();
-  ctx.globalCompositeOperation = 'lighter';
+  // caps on top and bottom
+  for (const d of [-1, 1]) {
+    fillRoundRect(ctx, x - 10, y + d * ry - 5, 20, 10, 4, shade(color, -0.45));
+    fillRoundRect(ctx, x - 8, y + d * ry - 3, 16, 3, 1.5, rgba('#ffffff', 0.6));
+  }
   // orbiting sparks
-  for (let i = 0; i < 8; i++) {
-    const a = t * 2.5 + (i * Math.PI) / 4;
-    const px = x + Math.cos(a) * (w + 4);
-    const py = y + Math.sin(a) * (h / 2 + 2);
-    drawCircle(ctx, px, py, 2.2, '#ffffff');
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 6; i++) {
+    const a = t * 2.5 + (i * Math.PI) / 3;
+    drawCircle(ctx, x + Math.cos(a) * (w + 6), y + Math.sin(a) * (ry + 4), 2, '#ffffff');
   }
   ctx.restore();
   // symbol
@@ -398,28 +783,72 @@ export function drawPortal(ctx: CanvasRenderingContext2D, p: PortalObj, x: numbe
 }
 
 /** Secret coin. ghost = already collected earlier (or practice mode). */
-export function drawSecretCoin(ctx: CanvasRenderingContext2D, x: number, y: number, t: number, ghost: boolean): void {
+export function drawSecretCoin(ctx: Ctx, x: number, y: number, t: number, ghost: boolean): void {
   ctx.save();
   if (ghost) ctx.globalAlpha = 0.35;
-  drawGlow(ctx, x, y, 36, 'rgba(255,107,207,0.6)');
-  drawCoin(ctx, x, y + Math.sin(t * 3) * 3, BEAT.coinRadius, t, 'pink');
+  const yy = y + Math.sin(t * 3) * 3;
+  glow(ctx, x, yy, 40, '#ff6bcf', 0.6);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.translate(x, yy);
+  ctx.rotate(t * 0.8);
+  ctx.fillStyle = 'rgba(255,170,230,0.25)';
+  for (let i = 0; i < 6; i++) {
+    ctx.rotate(Math.PI / 3);
+    ctx.beginPath();
+    ctx.moveTo(-3, 0);
+    ctx.lineTo(0, -30);
+    ctx.lineTo(3, 0);
+    ctx.fill();
+  }
+  ctx.restore();
+  drawCoin(ctx, x, yy, BEAT.coinRadius, t, 'pink');
   ctx.restore();
 }
 
-/** Finish line: a glowing gate. */
-export function drawFinish(ctx: CanvasRenderingContext2D, pal: Palette, x: number, groundY: number, t: number): void {
-  if (x < -60 || x > W + 60) return;
-  const top = groundY - 360;
-  const g = ctx.createLinearGradient(x - 40, 0, x + 40, 0);
-  g.addColorStop(0, rgba(pal.accent, 0));
-  g.addColorStop(0.5, rgba(pal.accent, 0.35));
-  g.addColorStop(1, rgba(pal.accent, 0));
-  ctx.fillStyle = g;
-  ctx.fillRect(x - 40, top, 80, groundY - top);
-  for (let i = 0; i < 12; i++) {
-    const yy = groundY - ((t * 120 + i * 30) % 360);
-    drawCircle(ctx, x + Math.sin(i * 2.1 + t * 3) * 14, yy, 2.5, '#ffffff');
+/** Finish line: a tall chequered gate of light. */
+export function drawFinish(ctx: Ctx, pal: Palette, x: number, groundY: number, t: number): void {
+  if (x < -80 || x > W + 80) return;
+  const top = groundY - 420;
+  hgrad(ctx, x - 60, top, 120, groundY - top, [
+    [0, rgba(pal.accent, 0)],
+    [0.5, rgba(pal.accent, 1)],
+    [1, rgba(pal.accent, 0)],
+  ], 0.4);
+  // chequered strip
+  const cell = 8;
+  for (let y = groundY - cell, i = 0; y > top; y -= cell, i++) {
+    const a = 1 - (groundY - y) / (groundY - top);
+    ctx.fillStyle = `rgba(255,255,255,${0.9 * a})`;
+    ctx.fillRect(x - cell + (i % 2) * cell, y, cell, cell);
+    ctx.fillStyle = `rgba(20,20,30,${0.7 * a})`;
+    ctx.fillRect(x - (i % 2) * cell, y, cell, cell);
   }
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 16; i++) {
+    const yy = groundY - ((t * 140 + i * 26) % 420);
+    drawCircle(ctx, x + Math.sin(i * 2.1 + t * 3) * 22, yy, 2.2, rgba(i % 2 ? pal.accent : '#ffffff', 0.9));
+  }
+  ctx.restore();
+}
+
+/** A soft four-pointed flash (impacts, portals, landings). k = 0..1 age. */
+export function drawFlash(ctx: Ctx, x: number, y: number, size: number, color: string, k: number): void {
+  const a = 1 - k;
+  if (a <= 0) return;
+  const s = size * (0.4 + k * 0.8);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = a;
+  glow(ctx, x, y, s * 0.8, color, 0.7);
   ctx.fillStyle = '#ffffff';
-  ctx.fillRect(x - 2, top, 4, groundY - top);
+  ctx.beginPath();
+  ctx.moveTo(x - s, y);
+  ctx.quadraticCurveTo(x, y, x, y - s);
+  ctx.quadraticCurveTo(x, y, x + s, y);
+  ctx.quadraticCurveTo(x, y, x, y + s);
+  ctx.quadraticCurveTo(x, y, x - s, y);
+  ctx.fill();
+  ctx.restore();
 }

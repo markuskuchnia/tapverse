@@ -78,6 +78,54 @@ describe('Beat Rush physics', () => {
     expect(events.filter((e) => e.type === 'jump').length).toBe(1);
   });
 
+  it('a press just after running off an edge still jumps (coyote time)', () => {
+    // a block ends at x = 0.5 s; the cube runs off it and presses a moment later
+    const block: LevelObj = { kind: 'block', x: -200, y: 0, w: 200 + xAt(0.5), h: S };
+    const lv = level([block]);
+    const s = newRun();
+    s.y = S;
+    runFor(lv, s, 0.5 + 16 / SPEED + 0.05);
+    expect(s.onGround).toBe(false);
+    const events = runFor(lv, s, STEP, false, true);
+    expect(events.map((e) => e.type)).toContain('jump');
+    // much later it is too late: the press is only buffered for the landing
+    const late = newRun();
+    late.y = S;
+    runFor(lv, late, 0.5 + 16 / SPEED + 0.12);
+    expect(runFor(lv, late, STEP, false, true).map((e) => e.type)).not.toContain('jump');
+  });
+
+  it('the jet turns around softly: holding while sinking brakes faster than it speeds up', () => {
+    const portal: LevelObj = { kind: 'portal', x: 10, y: 50, mode: 'jet', roof: S * 12 };
+    const lv = level([portal]);
+    const s = newRun();
+    runFor(lv, s, 0.05);
+    runFor(lv, s, 0.6, true);
+    s.y = S * 6;
+    runFor(lv, s, 0.4, false);
+    expect(s.vy).toBeCloseTo(-BEAT.jetMaxSpeed);
+    const vy0 = s.vy;
+    runFor(lv, s, 0.05, true);
+    expect(s.vy - vy0).toBeCloseTo(BEAT.jetBrake * 0.05, -1);
+    expect(BEAT.jetMaxSpeed).toBeLessThanOrEqual(320);
+  });
+
+  it('hitboxes are smaller than the drawings (near misses are fine)', () => {
+    // the cube touches the spike triangle's edge, but not its deadly core
+    const spike: LevelObj = { kind: 'spike', x: 0, y: 0, dir: 1, size: 1 };
+    const lv = level([spike], 100000);
+    const s = newRun();
+    s.shift = 9 - S / 2 - STEP * SPEED; // after one step the cube's right edge is 9 px inside the spike
+    stepRun(lv, s, { hold: false, press: false });
+    expect(s.x + S / 2).toBeCloseTo(9);
+    expect(s.dead).toBe(false);
+    // 20 px inside is too far
+    const t = newRun();
+    t.shift = 20 - S / 2 - STEP * SPEED;
+    stepRun(lv, t, { hold: false, press: false });
+    expect(t.dead).toBe(true);
+  });
+
   it('running into a spike crashes, jumping over it does not', () => {
     const spike: LevelObj = { kind: 'spike', x: xAt(1), y: 0, dir: 1, size: 1 };
     const a = newRun();

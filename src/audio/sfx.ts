@@ -150,5 +150,53 @@ export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, n
         voice(ctx, out, t + i * 0.22, 988, 0.1, { wave: 'triangle', cutoff: 5000, gain: 0.1, release: 0.05 });
       }
       break;
+    case 'shoot':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 1600, q: 0.8, dur: 0.12, gain: 0.5 });
+      sweep(ctx, out, t, 900, 120, 0.12, 'square', 0.12);
+      break;
+    case 'ricochet':
+      sweep(ctx, out, t, 2600 + Math.min(pitch, 5) * 200, 1200, 0.18, 'sine', 0.12);
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 5000, dur: 0.03, gain: 0.15 });
+      break;
+    case 'boom':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 900, dur: 0.8, gain: 0.7 });
+      sweep(ctx, out, t, 120, 30, 0.7, 'sine', 0.5);
+      break;
+    case 'hit':
+      sweep(ctx, out, t, 300, 90, 0.12, 'triangle', 0.35);
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 800, q: 1, dur: 0.08, gain: 0.3 });
+      break;
+    case 'star': {
+      const p = Math.min(pitch, 2);
+      arpeggio(ctx, out, t, 784 * 2 ** ((p * 4) / 12), [0, 7, 12], 0.06, 'triangle', 0.14);
+      break;
+    }
+    case 'whoosh':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 1400, q: 0.7, dur: 0.18, gain: 0.25 });
+      break;
+    case 'slide':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1800, dur: 0.3, gain: 0.22 });
+      sweep(ctx, out, t, 500, 250, 0.25, 'sine', 0.06);
+      break;
+    case 'land':
+      sweep(ctx, out, t, 160, 70, 0.08, 'sine', 0.4);
+      break;
+    case 'powerup':
+      arpeggio(ctx, out, t, 440, [0, 4, 7, 12, 16, 19, 24], 0.045, 'square', 0.08);
+      break;
+    case 'thumb':
+      sweep(ctx, out, t, 240, 110, 0.07, 'sine', 0.45);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1200, dur: 0.05, gain: 0.25 });
+      break;
+    case 'pin':
+      sweep(ctx, out, t, 200, 80, 0.15, 'square', 0.15);
+      arpeggio(ctx, out, t + 0.08, 523, [0, 4, 7, 12], 0.06, 'square', 0.1);
+      break;
+    case 'beep':
+      voice(ctx, out, t, 880, 0.1, { wave: 'square', cutoff: 4000, gain: 0.1, release: 0.05 });
+      break;
+    case 'go':
+      voice(ctx, out, t, 1320, 0.25, { wave: 'square', cutoff: 5000, gain: 0.12, release: 0.1 });
+      break;
   }
 }

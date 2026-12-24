@@ -9,6 +9,8 @@ import { CHARACTERS } from './characters';
 import { HOP } from './config';
 import { HopHubScene } from './hub';
 import { HopScene } from './scene';
+import { drawFloaters, drawGround, drawLights, drawObjects, rowY } from './draw';
+import { World } from './world';
 import { hopShop } from './shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -236,5 +238,19 @@ describe('Hop Town smoke test', () => {
     }
     expect(hopCard.stat(save)).toBe('🏆 0');
     expect(hopCard.isNew(save)).toBe(true);
+  });
+
+  it('draws every kind of row in every zone without crashing', () => {
+    const ctx = fakeCtx();
+    const w = new World(4242);
+    for (let r = -10; r < 260; r++) {
+      const y = rowY(r, r);
+      for (const t of [0.3, 2.7, 4.9]) {
+        drawGround(ctx, w.get(r), y, t, w.get(r + 1), w.get(r - 1));
+        drawFloaters(ctx, w.get(r), y, t);
+        drawObjects(ctx, w.get(r), y, t, r > 120);
+        drawLights(ctx, w.get(r), y, t, 0.8);
+      }
+    }
   });
 });

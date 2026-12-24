@@ -1,5 +1,5 @@
-import { rgba } from '../../core/color';
-import { mod } from '../../core/math';
+import { rgba, shade } from '../../core/color';
+import { hash, mod } from '../../core/math';
 import type { AppContext, Direction, Scene } from '../../core/scene';
 import {
   THEME,
@@ -12,15 +12,17 @@ import {
   drawCoinCounter,
   drawGlassCard,
   drawGlow,
-  drawMenuBackground,
   drawText,
+  H,
   fillRoundRect,
   roundRect,
   type Button,
 } from '../../core/ui';
 import { audioButtons } from '../../scenes/common';
 import { GameSelectScene } from '../../scenes/gameSelect';
-import { drawSpike } from './draw';
+import { getBackdrop } from './backdrop';
+import { vgrad } from './fx';
+import { drawBlock, drawGround, drawSaw, drawSpike } from './draw';
 import { LEVELS, levelSeconds, type LevelSpec } from './levels';
 import { completedCount, isUnlocked, levelKey, secretCoinsFound } from './logic';
 import { BeatScene } from './scene';
@@ -126,10 +128,10 @@ export class BeatHubScene implements Scene {
   }
 
   render(ctx: CanvasRenderingContext2D): void {
-    drawMenuBackground(ctx, this.t);
     const save = this.app.save.beat;
     const beat = (this.t * this.spec.bpm) / 60;
     const pulse = Math.exp(-mod(beat, 1) * 5);
+    this.drawBackground(ctx, beat);
 
     drawText(ctx, 'BEAT RUSH', W / 2, 100, {
       size: 50 * (1 + pulse * 0.03),
@@ -167,6 +169,20 @@ export class BeatHubScene implements Scene {
     }
   }
 
+  /** The selected level's scenery scrolls by behind the menu, a little darker so the text stays readable. */
+  private drawBackground(ctx: CanvasRenderingContext2D, beat: number): void {
+    const spec = this.spec;
+    const view = { camX: this.t * 45, camY: 0, groundY: 690 };
+    getBackdrop(spec.scenery, spec.palette).back(ctx, view, this.t, beat);
+    drawGround(ctx, spec.palette, view, beat, spec.scenery);
+    vgrad(ctx, 0, 0, W, H, [
+      [0, 'rgba(4,8,18,0.62)'],
+      [0.35, 'rgba(4,8,18,0.3)'],
+      [0.7, 'rgba(4,8,18,0.42)'],
+      [1, 'rgba(4,8,18,0.7)'],
+    ]);
+  }
+
   /** The selected design hopping on the beat, and its jet flying next to it. */
   private drawPreview(ctx: CanvasRenderingContext2D, beat: number, pulse: number): void {
     const id = this.app.save.beat.selected;
@@ -175,8 +191,14 @@ export class BeatHubScene implements Scene {
     const baseY = 246;
     const pal = this.spec.palette;
     drawGlow(ctx, W / 2 - 40, baseY - 30, 80, rgba(pal.line, 0.25 + pulse * 0.2));
-    fillRoundRect(ctx, W / 2 - 110, baseY, 140, 5, 2.5, pal.line);
-    drawGlow(ctx, W / 2 - 40, baseY + 2, 60, rgba(pal.line, 0.4));
+    // floating platform
+    drawBlock(ctx, pal, W / 2 - 104, baseY, 128, 16, pulse);
+    drawGlow(ctx, W / 2 - 40, baseY + 2, 70, rgba(pal.line, 0.4));
+    for (let i = 0; i < 5; i++) {
+      const k = mod(this.t * 0.8 + i / 5, 1);
+      ctx.fillStyle = rgba(pal.line, 0.7 * (1 - k));
+      ctx.fillRect(W / 2 - 96 + hash(i * 3.3) * 110, baseY + 18 + k * 26, 2, 2);
+    }
     const squash = k < 0.12 ? -0.6 * (1 - k / 0.12) : 0;
     drawSkin(ctx, id, W / 2 - 40, baseY - 26 - hop * 36, 52, (Math.floor(beat) + k) * (Math.PI / 2), this.t, squash, pulse);
     drawJet(ctx, id, W / 2 + 90, 206 + Math.sin(this.t * 2.2) * 12, 54, Math.cos(this.t * 2.2) * -0.25, this.t, 0.8, pulse);
@@ -198,31 +220,7 @@ export class BeatHubScene implements Scene {
     ctx.save();
     roundRect(ctx, px, py, pw, ph, 16);
     ctx.clip();
-    const sky = ctx.createLinearGradient(0, py, 0, py + ph);
-    sky.addColorStop(0, pal.skyTop);
-    sky.addColorStop(1, pal.skyBottom);
-    ctx.fillStyle = sky;
-    ctx.fillRect(px, py, pw, ph);
-    drawGlow(ctx, px + pw * 0.75, py + 34, 60, rgba(pal.far, 0.5));
-    const ground = py + ph - 20;
-    const scroll = mod(this.t * 90, 64);
-    for (let i = 0; i < 12; i++) {
-      const bx = px + i * 22 - mod(this.t * 30, 22);
-      const bh = 10 + ((i * 37) % 23) + pulse * 10;
-      fillRoundRect(ctx, bx, ground - bh, 16, bh, 4, rgba(pal.far, 0.35));
-    }
-    ctx.fillStyle = pal.ground;
-    ctx.fillRect(px, ground, pw, 20);
-    ctx.fillStyle = pal.line;
-    ctx.fillRect(px, ground - 1, pw, 2.5);
-    ctx.save();
-    ctx.translate(px, ground);
-    ctx.scale(0.7, 0.7);
-    for (let i = 0; i < 6; i++) {
-      const sxp = i * 92 - scroll / 0.7 + 40;
-      drawSpike(ctx, pal, sxp, 0, 1, i % 3 === 2 ? 0.5 : 1, pulse);
-    }
-    ctx.restore();
+    this.drawMiniTrack(ctx, px, py, pw, ph, pulse);
     if (!open) {
       ctx.fillStyle = 'rgba(4,8,16,0.6)';
       ctx.fillRect(px, py, pw, ph);
@@ -266,6 +264,44 @@ export class BeatHubScene implements Scene {
       const prev = LEVELS[spec.n - 2];
       drawText(ctx, `Schaffe zuerst „${prev.name}“`, x + w / 2, y + 222, { size: 16, color: '#ffb4a8' });
     }
+  }
+
+  /** A little piece of track in the level's style: blocks and spikes scroll by, the cube hops over them. */
+  private drawMiniTrack(ctx: CanvasRenderingContext2D, px: number, py: number, pw: number, ph: number, pulse: number): void {
+    const spec = this.spec;
+    const pal = spec.palette;
+    const sky = ctx.createLinearGradient(0, py, 0, py + ph);
+    sky.addColorStop(0, shade(pal.skyTop, -0.2));
+    sky.addColorStop(1, pal.skyBottom);
+    ctx.fillStyle = sky;
+    ctx.fillRect(px, py, pw, ph);
+    drawGlow(ctx, px + pw * 0.75, py + 30, 70, rgba(pal.far, 0.45));
+    const k = 0.62;
+    const beat = (this.t * spec.bpm) / 60;
+    const pxPerBeat = 64 / k;
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.scale(k, k);
+    const groundY = (ph - 18) / k;
+    const camX = beat * pxPerBeat;
+    drawGround(ctx, pal, { camX, camY: 0, groundY }, beat, spec.scenery);
+    // a floating platform high up, and spikes or a saw on every beat below the jumping cube
+    const w = pw / k;
+    drawBlock(ctx, pal, mod(-camX * 0.5, w + 200) - 100, groundY - 100, 96, 16, pulse);
+    for (let b = Math.floor(beat) - 2; b < beat + w / pxPerBeat + 2; b++) {
+      const x = b * pxPerBeat - camX + 100;
+      const kind = mod(b, 4);
+      if (kind === 3) drawSaw(ctx, pal, x, groundY, 22, this.t);
+      else if (kind === 1) {
+        drawSpike(ctx, pal, x - 32, groundY, 1, 1, pulse);
+        drawSpike(ctx, pal, x, groundY, 1, 1, pulse);
+      } else drawSpike(ctx, pal, x - 16, groundY, 1, kind === 2 ? 0.5 : 1, pulse);
+    }
+    // the cube jumps on every beat
+    const local = mod(beat + 0.5, 1);
+    const hop = Math.sin(local * Math.PI) * 52;
+    drawSkin(ctx, this.app.save.beat.selected, 100, groundY - 16 - hop, 32, (beat + 0.5) * (Math.PI / 2), this.t, 0, pulse);
+    ctx.restore();
   }
 
   onAction(): void {

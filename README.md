@@ -1,6 +1,6 @@
 # Tapverse
 
-Fünf Spiele. Ein Universum. Eine kleine Spieleseite für den Browser.
+Acht Spiele. Ein Universum. Eine kleine Spieleseite für den Browser.
 
 Live: https://markuskuchnia.github.io/tapverse/
 
@@ -9,6 +9,9 @@ Live: https://markuskuchnia.github.io/tapverse/
 - **Beat Rush**: Spring und flieg im Takt der Musik durch 6 Level.
 - **Spin Drop**: Dreh den Turm, damit der Ball durch die Lücken fällt und nicht auf roten Feldern landet.
 - **Hop Town**: Hüpf über Straßen, Gleise und Flüsse, bevor dich der Pixelsturm einholt.
+- **Rico Shot**: Ziel mit dem Laser, lass Kugeln abprallen und erledige alle Ninjas mit möglichst wenig Schüssen.
+- **Street Dash**: Renn über drei Spuren, spring, rutsch und entkomm der Wach-Drohne.
+- **Daumen-Duell**: Daumenhakeln gegen den Bot, zu zweit oder online mit Code gegen einen Freund.
 
 Jedes Spiel hat eigene Musik. Sie wird live im Browser erzeugt.
 
@@ -27,8 +30,8 @@ Dann im Browser `http://localhost:5173` öffnen.
 
 ## Steuerung
 
-- Computer: **Leertaste** (oder Klick), in Spin Drop und Hop Town auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
-- Tablet/Handy: **Tippen**, in Spin Drop **Ziehen**, in Hop Town **Wischen**
+- Computer: **Leertaste** (oder Klick), in mehreren Spielen auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
+- Tablet/Handy: **Tippen**, in Spin Drop und Rico Shot **Ziehen**, in Hop Town und Street Dash **Wischen**
 
 ## Online stellen (GitHub Pages)
 

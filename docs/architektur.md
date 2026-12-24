@@ -2,7 +2,7 @@
 
 ## Grundsätze
 
-- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne Server. Zur Laufzeit gibt es keine Abhängigkeiten; das fertige Spiel ist mit allen fünf Spielen und der Musik etwa 77 KB groß (gzip).
+- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne eigenen Server. Einzige Laufzeit-Abhängigkeit ist PeerJS für das Online-Daumen-Duell; sie wird erst geladen, wenn man online spielt; das fertige Spiel ist mit allen acht Spielen und der Musik etwa 195 KB groß (gzip), PeerJS kommt bei Bedarf mit 23 KB dazu.
 - **Design „Midnight Aurora":** Menüs haben einen dunklen Nachthimmel mit Polarlicht-Bändern, Glas-Karten und ein leuchtendes Logo. Farben stehen in `THEME` in `core/ui.ts`.
 - **Alles wird gezeichnet:** Auch die Menüs sind Canvas. Damit gibt es nur ein System für Bild und Eingabe.
 - **Logik und Zeichnen sind getrennt:** Die Spielregeln liegen in `logic.ts` als reine Funktionen und haben Tests.
@@ -31,7 +31,7 @@ src/
     sfx.ts                Soundeffekte
   scenes/
     deviceSelect.ts       Gerätewahl
-    gameSelect.ts         Startseite: großes Spiel oben, vier Kacheln
+    gameSelect.ts         Startseite: acht Kacheln in zwei Spalten
     shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von beiden Spielen
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack
@@ -54,18 +54,38 @@ src/
   games/beat/             Beat Rush
     config.ts, logic.ts   Spielwerte, Physik und Kollision
     builder.ts, levels.ts Level als Bewegungen auf Schlägen; der Builder baut daraus die Hindernisse
-    draw.ts, skins.ts     Hintergründe, Hindernisse, Figuren und Jets
+    backdrop.ts, fx.ts    detaillierte Hintergründe je Level, zwischengespeicherte Lichteffekte
+    draw.ts, skins.ts     Hindernisse, Figuren und Jets
     hub.ts, shop.ts, scene.ts, card.ts
   games/spin/             Spin Drop
     config.ts, logic.ts   Spielwerte, Winkel, Ball-Regeln, Level-Erzeugung
     tower.ts, palettes.ts Turm in Pseudo-3D, Farbwelten
+    backdrop.ts, fx.ts, tint.ts  animierte Welten, Effekte, Farbhilfen
     balls.ts              Kugeln
     hub.ts, shop.ts, scene.ts, card.ts
   games/hop/              Hop Town
     config.ts, logic.ts   Spielwerte, Bewegung, Kollision, Mitfahren auf dem Fluss
     world.ts              Erzeugung der Reihen (mit festem Zufallsstartwert)
     draw.ts, palette.ts   Zeichnen der Reihen und Zonen
+    voxel.ts, props.ts, vehicles.ts, ambient.ts, cache.ts  Klötzchen-Grafik, Deko, Fahrzeuge, Wetter, Bild-Zwischenspeicher
     characters.ts, preview.ts
+    hub.ts, shop.ts, scene.ts, card.ts
+  games/rico/             Rico Shot
+    config.ts, logic.ts   Spielwerte, Strahl- und Abprall-Mathe, Sterne
+    world.ts              eigene 2D-Physik: Kugel, Kisten, Seile, TNT, Glas, Ninjas
+    levels.ts             30 Level mit gespeicherter Lösung
+    draw.ts, rico.ts      Hintergründe, Materialien, Ninjas, Outfits
+    levelSelect.ts, hub.ts, shop.ts, scene.ts, card.ts
+  games/dash/             Street Dash
+    config.ts, logic.ts, sim.ts  Spielwerte, Regeln, Ablauf eines Laufs
+    track.ts, zones.ts    Streckenerzeugung, Welten
+    draw.ts, scenery.ts, runners.ts, preview.ts  Perspektive, Häuser und Deko, Läufer
+    hub.ts, shop.ts, scene.ts, card.ts
+  games/thumb/            Daumen-Duell
+    config.ts, logic.ts   Regeln: Schlag, Pin, Gleichzeitig, Druck-Leiste
+    bot.ts                Bot mit drei Stärken
+    net.ts, peer.ts, online.ts  Online: Protokoll (Gastgeber entscheidet), PeerJS-Verbindung, Code-Eingabe
+    hands.ts, arena.ts, hud.ts, skins.ts  Hände, Stadion, Anzeigen, Designs
     hub.ts, shop.ts, scene.ts, card.ts
   games/types.ts          GameCard: wie ein Spiel auf der Startseite erscheint
   games/registry.ts       Liste aller Spiele
@@ -85,6 +105,7 @@ src/
 - `stepEvents(track, step)` ist eine reine Funktion: Sie sagt, welche Noten bei einem Schritt erklingen. Darum ist die Musik testbar und bei jedem Durchlauf gleich.
 - Ein Stück besteht aus Stil (Schlagzeug, Bass, Flächen, Arpeggio, Melodie), Tonleiter, Grundton, Tempo und Akkordfolge.
 - Ist der Tab im Hintergrund, pausiert die Musik.
+- Grafik-Tempo: Aufwendige, unveränderliche Bildteile werden einmal in versteckte Canvas gemalt und wiederverwendet. Ohne Browser (Tests) wird direkt gezeichnet. Kein `shadowBlur` in Schleifen.
 - `restartMusic(id)` startet ein Stück sofort vom ersten Schlag an, `stopMusic()` stoppt es sofort, `musicTime()` sagt, wie weit das Stück ist. Beat Rush nutzt das, damit die Level im Takt bleiben.
 
 ## Tests
@@ -97,6 +118,9 @@ src/
 - `beat/levels.test.ts`: spielt jedes Level von Beat Rush mit seiner gespeicherten Lösung durch und fliegt die Jet-Teile mit verzögerter Reaktion
 - `spin/logic.test.ts`: Fairness der Spin-Drop-Level (kein rotes Feld unter einer Lücke) und ein Test-Bot über 60 Level
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
+- `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`
+- `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg
+- `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
 - je Spiel ein `smoke.test.ts` im eigenen Ordner
 - `smoke.test.ts`: lässt alle Bildschirme, Blöcke, Figuren und Landschaften mit einem Fake-Canvas laufen. Prüft auch, dass jeder Shop nur die eigene Münzsorte ausgibt.
 

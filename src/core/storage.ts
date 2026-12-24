@@ -1,10 +1,10 @@
 export type Device = 'computer' | 'touch';
 
-export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop';
-export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop'];
+export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop' | 'rico' | 'dash' | 'thumb';
+export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop', 'rico', 'dash', 'thumb'];
 
 /**
- * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town).
+ * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell).
  * Every game uses the fields it needs and ignores the rest.
  */
 export interface GameSave {
@@ -37,6 +37,9 @@ export interface SaveData {
   beat: GameSave;
   spin: GameSave;
   hop: GameSave;
+  rico: GameSave;
+  dash: GameSave;
+  thumb: GameSave;
   /** Game opened last; shown big on the home screen. */
   lastGame: GameId;
   musicOn: boolean;
@@ -72,6 +75,9 @@ export function defaultSave(): SaveData {
     beat: defaultGameSave(),
     spin: defaultGameSave(),
     hop: defaultGameSave(),
+    rico: defaultGameSave(),
+    dash: defaultGameSave(),
+    thumb: defaultGameSave(),
     lastGame: 'beat',
     musicOn: true,
     sfxOn: true,
@@ -132,6 +138,9 @@ export function parseSave(raw: string | null): SaveData {
       beat: parseGameSave(o.beat),
       spin: parseGameSave(o.spin),
       hop: parseGameSave(o.hop),
+      rico: parseGameSave(o.rico),
+      dash: parseGameSave(o.dash),
+      thumb: parseGameSave(o.thumb),
       lastGame: GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,
       musicOn: o.musicOn !== false,
       sfxOn: o.sfxOn !== false,

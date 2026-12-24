@@ -8,13 +8,14 @@ import {
   trainPassTime,
   type GrassRow,
   type ItemKind,
+  type VehicleKind,
   type Lane,
   type LaneItem,
   type PropKind,
   type Row,
   type Train,
 } from './logic';
-import { CAR_COLORS, TRAIN_COLORS, paletteFor } from './palette';
+import { TRAIN_COLORS, paletteFor, zoneIndex } from './palette';
 
 /** Small deterministic random generator (mulberry32): same seed, same world. */
 export function makeRng(seed: number): () => number {
@@ -32,7 +33,7 @@ type Kind = Row['kind'];
 
 /** Most dangerous rows (road, rail, river) in a row without a meadow in between. */
 export function maxDangerRun(d: number): number {
-  return Math.round(lerp(3, 7, d));
+  return Math.round(lerp(3, 8, d));
 }
 
 interface Segment {
@@ -74,6 +75,24 @@ function closure(entry: boolean[], walkable: boolean[]): boolean[] {
   }
   return reach;
 }
+
+type Weights = readonly (readonly [PropKind, number])[];
+
+/** Obstacles inside the field, per zone (meadow, autumn, night, snow). */
+const FIELD_PROPS: readonly Weights[] = [
+  [['tree', 38], ['tallTree', 18], ['rock', 17], ['bush', 20], ['stump', 7]],
+  [['tree', 34], ['tallTree', 20], ['rock', 14], ['bush', 12], ['pumpkin', 11], ['stump', 9]],
+  [['tree', 28], ['tallTree', 18], ['pine', 18], ['rock', 20], ['bush', 10], ['stump', 6]],
+  [['pine', 46], ['tallTree', 10], ['rock', 20], ['snowman', 12], ['stump', 12]],
+];
+
+/** Things at the outer columns: fences, lamps, mailboxes, benches. */
+const EDGE_PROPS: readonly Weights[] = [
+  [['fence', 4], ['mailbox', 2], ['bench', 2], ['lamp', 2]],
+  [['fence', 4], ['lamp', 3], ['pumpkin', 2], ['bench', 2]],
+  [['lamp', 5], ['fence', 3], ['bench', 2], ['mailbox', 1]],
+  [['lamp', 4], ['fence', 3], ['snowman', 2], ['bench', 1]],
+];
 
 /**
  * Generates the rows of one run, one after another. Keeps track of which columns the
@@ -177,11 +196,11 @@ export class World {
     }
     const maxRun = maxDangerRun(d);
     if (this.prevKind !== 'grass') {
-      if (this.dangerRun >= maxRun || this.rng() < lerp(0.8, 0.4, d)) return grass();
+      if (this.dangerRun >= maxRun || this.rng() < lerp(0.75, 0.32, d)) return grass();
     }
     const weights: [Kind, number][] = [
       ['road', 1],
-      ['rail', index >= cfg.firstRail ? 0.25 + 0.35 * d : 0],
+      ['rail', index >= cfg.firstRail ? 0.3 + 0.45 * d : 0],
       ['river', index >= cfg.firstRiver ? 0.45 + 0.35 * d : 0],
     ];
     const options = weights.filter(([k, w]) => w > 0 && k !== this.prevKind);
@@ -196,17 +215,31 @@ export class World {
     }
     this.prevKind = kind;
     let size = 1;
-    if (kind === 'road') size = Math.min(cfg.maxRoadLanes, 1 + Math.floor(this.rng() * (1.6 + 2.6 * d)));
-    if (kind === 'river') size = Math.min(cfg.maxRiverLanes, 1 + Math.floor(this.rng() * (1.3 + 1.8 * d)));
+    if (kind === 'road') size = Math.min(cfg.maxRoadLanes, 1 + Math.floor(this.rng() * (1.8 + 3.4 * d)));
+    if (kind === 'river') size = Math.min(cfg.maxRiverLanes, 1 + Math.floor(this.rng() * (1.4 + 2.5 * d)));
+    if (kind === 'rail' && d >= cfg.railDoubleFrom && this.rng() < cfg.railDoubleChance) size = 2;
     size = Math.max(1, Math.min(size, maxRun - this.dangerRun));
     return { kind, size, done: 0 };
   }
 
   // ------------------------------------------------------------ grass
 
-  private prop(): PropKind {
-    const r = this.rng();
-    return r < 0.42 ? 'tree' : r < 0.6 ? 'tallTree' : r < 0.8 ? 'rock' : 'bush';
+  /** Look of an obstacle: depends on the zone; the outer columns often get fences, lamps and benches. */
+  private prop(index: number, col: number): PropKind {
+    const zone = zoneIndex(index);
+    const edge = col === 0 || col === this.cfg.cols - 1;
+    if (edge && this.rng() < 0.45) return this.weighted(EDGE_PROPS[zone]);
+    return this.weighted(FIELD_PROPS[zone]);
+  }
+
+  private weighted<T>(list: readonly (readonly [T, number])[]): T {
+    const sum = list.reduce((s, [, w]) => s + w, 0);
+    let r = this.rng() * sum;
+    for (const [v, w] of list) {
+      r -= w;
+      if (r < 0) return v;
+    }
+    return list[list.length - 1][0];
   }
 
   private decorRow(index: number, useRng: boolean): GrassRow {
@@ -214,7 +247,7 @@ export class World {
     for (let c = 0; c < this.cfg.cols; c++) {
       const edge = c <= 1 || c >= this.cfg.cols - 2;
       const r = useRng ? this.rng() : 0.5;
-      props.push((edge && r < 0.7) || r < 0.15 ? (useRng ? this.prop() : 'tree') : null);
+      props.push((edge && r < 0.7) || r < 0.15 ? (useRng ? this.prop(index, c) : 'tree') : null);
     }
     return { kind: 'grass', index, pal: paletteFor(index), props, coins: props.map(() => false) };
   }
@@ -224,7 +257,7 @@ export class World {
     const cols = cfg.cols;
     const chance = index < cfg.safeRows ? 0.1 : lerpRange(cfg.blockChance, d);
     const props: (PropKind | null)[] = [];
-    for (let c = 0; c < cols; c++) props.push(this.rng() < chance ? this.prop() : null);
+    for (let c = 0; c < cols; c++) props.push(this.rng() < chance ? this.prop(index, c) : null);
     if (index === 0) for (let c = 1; c < cols - 1; c++) props[c] = null;
     if (index < cfg.safeRows) props[4] = null;
 
@@ -263,7 +296,9 @@ export class World {
     const cfg = this.cfg;
     const lo = lerp(cfg.carSpeed[0][0], cfg.carSpeed[1][0], d);
     const hi = lerp(cfg.carSpeed[0][1], cfg.carSpeed[1][1], d);
-    const speed = lo + this.rng() * (hi - lo);
+    // some lanes are fast lanes: sports cars and police, fewer but much quicker
+    const fast = this.rng() < lerpRange(cfg.fastLaneChance, d);
+    const speed = (lo + this.rng() * (hi - lo)) * (fast ? cfg.fastLaneBoost : 1);
     const window = lerpRange(cfg.carWindow, d);
     const gapMin = speed * window + 2 * cfg.playerHalf - 2 * cfg.vehicleInset + 1;
     const gapMax = gapMin * lerp(2.4, 1.5, d) + 40;
@@ -279,10 +314,13 @@ export class World {
       gapMax,
       () => {
         const r = this.rng();
-        const color = Math.floor(this.rng() * CAR_COLORS.length);
+        const color = Math.floor(this.rng() * 1000);
+        if (fast) return { len: cfg.carLen, kind: r < 0.72 ? 'sport' : 'police', color };
         if (r < busP) return { len: cfg.busLen, kind: 'bus', color };
         if (r < busP + truckP) return { len: cfg.truckLen, kind: 'truck', color };
-        return { len: cfg.carLen, kind: 'car', color };
+        if (r < busP + truckP + 0.1) return { len: cfg.vanLen, kind: 'van', color };
+        const small: VehicleKind = r < busP + truckP + 0.2 ? 'taxi' : r < busP + truckP + 0.24 ? 'police' : 'car';
+        return { len: cfg.carLen, kind: small, color };
       },
       cfg,
     );
@@ -290,7 +328,7 @@ export class World {
 
   private train(d: number): Train {
     const cfg = this.cfg;
-    const cars = this.int(3, 5);
+    const cars = this.int(3, d > 0.5 ? 6 : 5);
     const train: Train = {
       dir: this.rng() < 0.5 ? 1 : -1,
       speed: lerpRange(cfg.trainSpeed, d) * (0.92 + this.rng() * 0.16),
@@ -300,7 +338,7 @@ export class World {
       phase: 0,
       color: Math.floor(this.rng() * TRAIN_COLORS.length),
     };
-    const idle = cfg.trainIdle + this.rng() * lerp(4, 2, d);
+    const idle = cfg.trainIdle + this.rng() * lerp(3.5, 1.6, d);
     train.period = cfg.trainWarn + trainPassTime(train, cfg) + idle;
     train.phase = this.rng() * train.period;
     return train;
@@ -315,7 +353,7 @@ export class World {
     const prevMoving = prev?.kind === 'river' && !prev.still;
     const still = !prevStill && index >= cfg.firstRiver + 4 && this.rng() < cfg.padChance;
     if (still) {
-      const lane = this.padLane();
+      const lane = this.padLane(d);
       return { kind: 'river', index, pal: paletteFor(index), lane, still: true };
     }
     const dir: 1 | -1 = prevMoving ? (prev.lane.dir === 1 ? -1 : 1) : this.rng() < 0.5 ? 1 : -1;
@@ -323,7 +361,7 @@ export class World {
     const hi = lerp(cfg.riverSpeed[0][1], cfg.riverSpeed[1][1], d);
     const speed = lo + this.rng() * (hi - lo);
     const gapMax = Math.max(cfg.riverMinGap + 8, Math.min(cfg.riverMaxGap, speed * cfg.riverMaxGapTime));
-    const maxTiles = d < 0.6 ? 4 : 3;
+    const maxTiles = d < 0.4 ? 4 : 3;
     const lane = fillLane(
       this.rng,
       dir,
@@ -338,17 +376,26 @@ export class World {
       },
       cfg,
     );
+    // diving hippo: one short floater of the lane dives now and then
+    if (d >= cfg.sinkFrom && lane.items.length >= 3 && this.rng() < lerpRange(cfg.sinkChance, (d - cfg.sinkFrom) / (1 - cfg.sinkFrom))) {
+      const short = lane.items.filter((it) => it.len <= 2 * cfg.tile);
+      if (short.length > 0) {
+        const it = this.pick(short);
+        it.kind = 'hippo';
+        it.sink = this.rng() * cfg.sinkPeriod;
+      }
+    }
     this.reach.fill(true);
     return { kind: 'river', index, pal: paletteFor(index), lane, still: false };
   }
 
   /** Lily pads that do not move; at least one can be reached from the row before. */
-  private padLane(): Lane {
+  private padLane(d: number): Lane {
     const cfg = this.cfg;
     const cols = new Set<number>();
     const options = this.reach.map((r, c) => (r ? c : -1)).filter((c) => c >= 0);
     cols.add(options.length > 0 ? this.pick(options) : 4);
-    const count = this.int(3, 4);
+    const count = d < 0.45 ? this.int(3, 4) : 3;
     while (cols.size < count) cols.add(this.int(0, cfg.cols - 1));
     const pad = 60;
     const items: LaneItem[] = [...cols].map((c) => ({

@@ -8,6 +8,7 @@ import {
   maxGap,
   minGap,
   roadWindow,
+  sinkPhase,
   trainPassTime,
   trainState,
   type Row,
@@ -170,5 +171,36 @@ describe('every world is passable', () => {
       late += list.slice(300, 360).filter((r) => r.kind !== 'grass').length;
     }
     expect(late).toBeGreaterThan(early);
+  });
+
+  it('diving hippos are fair: only later, one per lane, short dives with a warning', () => {
+    expect(HOP.sinkDown).toBeLessThanOrEqual(1.1);
+    expect(HOP.sinkWarn).toBeGreaterThanOrEqual(0.9);
+    let found = 0;
+    for (const seed of SEEDS.slice(0, 60)) {
+      for (const row of rows(seed)) {
+        if (row.kind !== 'river') continue;
+        const hippos = row.lane.items.filter((it) => it.sink !== undefined);
+        if (hippos.length === 0) continue;
+        found++;
+        expect(difficulty(row.index)).toBeGreaterThanOrEqual(HOP.sinkFrom);
+        expect(row.still).toBe(false);
+        expect(hippos.length).toBe(1);
+        expect(hippos[0].kind).toBe('hippo');
+        expect(hippos[0].len).toBeLessThanOrEqual(2 * HOP.tile);
+        expect(row.lane.items.length - hippos.length).toBeGreaterThanOrEqual(2);
+        // the warning always comes right before the dive
+        const it = hippos[0];
+        for (let t = 0; t < HOP.sinkPeriod * 2; t += 0.02) {
+          if (sinkPhase(it, t) === 'down' && sinkPhase(it, t - 0.02) === 'up') throw new Error('dive without warning');
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(20);
+  });
+
+  it('the run passes through all four zones', () => {
+    const list = rows(SEEDS[0], 240);
+    expect(list[220].pal.grassA).not.toBe(list[10].pal.grassA);
   });
 });

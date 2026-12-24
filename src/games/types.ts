@@ -26,7 +26,8 @@ export interface GameCard {
   isNew(save: SaveData): boolean;
   /**
    * Animated mini scene inside box. The caller clips to the box and fills a dark
-   * background first. Sizes used: about 186 x 176 (big card) and 177 x 92 (small card).
+   * background first. The home screen uses about 181 x 70 per game tile; keep it
+   * readable at that size and scale with box.w / box.h.
    */
   preview(ctx: CanvasRenderingContext2D, save: SaveData, box: Box, t: number): void;
   /** The game's start screen (hub). */

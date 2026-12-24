@@ -76,7 +76,7 @@ export class DeviceSelectScene implements Scene {
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
     drawLogo(ctx, 200, this.t, 66);
-    drawText(ctx, 'Fünf Spiele. Ein Universum.', W / 2, 254, { size: 19, weight: 700, color: THEME.textSoft });
+    drawText(ctx, 'Acht Spiele. Ein Universum.', W / 2, 254, { size: 19, weight: 700, color: THEME.textSoft });
     drawText(ctx, 'Wie spielst du?', W / 2, 352, { size: 26, weight: 900 });
     for (const b of this.buttons()) drawButton(ctx, b);
   }
