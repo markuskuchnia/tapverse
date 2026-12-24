@@ -1,4 +1,5 @@
-import { hash, mod, smoothstep } from '../../core/math';
+import { hash, smoothstep } from '../../core/math';
+import { Particles, rand } from '../../core/particles';
 import type { AppContext, Scene } from '../../core/scene';
 import {
   H,
@@ -14,10 +15,12 @@ import {
   tapHint,
   type Button,
 } from '../../core/ui';
-import { GameSelectScene } from '../../scenes/gameSelect';
+import { StackBackdrop } from './backdrop';
 import { STACK } from './config';
+import { StackHubScene } from './hub';
 import { placeBlock, pingPong, speedFor, type Block } from './logic';
-import { ZONES, blockHue, skyAt } from './theme';
+import { drawBlock, findMaterial, type BlockMaterial } from './materials';
+import { ZONES, blockHue, zoneIndexAt } from './theme';
 
 const GROUND_Y = 700;
 const BH = STACK.blockHeight;
@@ -29,6 +32,10 @@ const blockTop = (level: number) => GROUND_Y - (level + 1) * BH;
 
 interface Placed extends Block {
   level: number;
+  /** Seconds since landing (squash animation). */
+  age: number;
+  /** Jelly wobble energy. */
+  wobble: number;
 }
 interface Piece {
   x: number;
@@ -45,6 +52,7 @@ interface Popup {
   y: number;
   age: number;
   color: string;
+  size: number;
 }
 interface Ring {
   x: number;
@@ -52,38 +60,14 @@ interface Ring {
   w: number;
   age: number;
 }
-interface Cloud {
-  level: number;
-  x: number;
-  r: number;
-  speed: number;
-}
-interface Star {
-  x: number;
-  y: number;
-  r: number;
-  twinkle: number;
-}
-interface Planet {
-  level: number;
-  x: number;
-  r: number;
-  color: string;
-  ring: boolean;
-}
-
-const PLANETS: Planet[] = [
-  { level: 72, x: 345, r: 54, color: '#ff9f43', ring: true },
-  { level: 98, x: 95, r: 30, color: '#48dbfb', ring: false },
-  { level: 128, x: 350, r: 76, color: '#a29bfe', ring: true },
-  { level: 160, x: 110, r: 40, color: '#ff6b81', ring: false },
-  { level: 200, x: 310, r: 62, color: '#1dd1a1', ring: true },
-];
 
 type State = 'playing' | 'falling' | 'over';
 
 export class StackScene implements Scene {
   private readonly app: AppContext;
+  private readonly material: BlockMaterial;
+  private readonly backdrop = new StackBackdrop();
+  private readonly particles = new Particles();
   private blocks: Placed[] = [];
   private movingX = 0;
   private movingW = 0;
@@ -97,34 +81,24 @@ export class StackScene implements Scene {
   private state: State = 'playing';
   private timer = 0;
   private t = 0;
+  private shake = 0;
+  private scorePop = 0;
   private newBest = false;
   private pieces: Piece[] = [];
   private popups: Popup[] = [];
   private rings: Ring[] = [];
   private toast: { text: string; age: number } | null = null;
-  private readonly clouds: Cloud[];
-  private readonly stars: Star[];
+  private zoneIndex = 0;
 
   constructor(app: AppContext) {
     this.app = app;
-    this.clouds = Array.from({ length: 16 }, (_, i) => ({
-      level: 16 + i * 1.8 + hash(i) * 2,
-      x: hash(i + 50) * W,
-      r: 22 + hash(i + 90) * 26,
-      speed: 6 + hash(i + 7) * 14,
-    }));
-    this.stars = Array.from({ length: 120 }, (_, i) => ({
-      x: hash(i * 3 + 1) * W,
-      y: hash(i * 3 + 2) * H,
-      r: 0.6 + hash(i * 3 + 3) * 1.6,
-      twinkle: hash(i + 400) * 6,
-    }));
+    this.material = findMaterial(app.save.selectedBlock);
     this.reset();
   }
 
   private reset(): void {
     const w = STACK.startWidth;
-    this.blocks = [{ x: CENTER - w / 2, w, level: 0 }];
+    this.blocks = [{ x: CENTER - w / 2, w, level: 0, age: 1, wobble: 0 }];
     this.score = 0;
     this.streak = 0;
     this.coinsRun = 0;
@@ -132,12 +106,16 @@ export class StackScene implements Scene {
     this.height = 0;
     this.state = 'playing';
     this.timer = 0;
+    this.shake = 0;
     this.newBest = false;
     this.pieces = [];
     this.popups = [];
     this.rings = [];
     this.toast = null;
+    this.zoneIndex = 0;
+    this.particles.clear();
     this.dir = -1;
+    this.app.audio.playMusic(ZONES[0].music);
     this.spawnMoving();
   }
 
@@ -161,12 +139,12 @@ export class StackScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
-    if (!clickButtons(this.buttons(), x, y)) this.onAction();
+    if (!clickButtons(this.buttons(), x, y, this.app.audio)) this.onAction();
   }
 
   onBack(): void {
     this.recordBest();
-    this.app.setScene(new GameSelectScene(this.app));
+    this.app.setScene(new StackHubScene(this.app));
   }
 
   private buttons(): Button[] {
@@ -185,7 +163,7 @@ export class StackScene implements Scene {
         },
         {
           x: 75,
-          y: 588,
+          y: 590,
           w: 300,
           h: 50,
           label: 'Menü',
@@ -200,44 +178,136 @@ export class StackScene implements Scene {
 
   // ------------------------------------------------------------ game logic
 
+  private earn(amount: number): void {
+    this.coinsRun += amount;
+    this.app.save.stackCoins += amount;
+    this.app.persist();
+  }
+
   private place(): void {
     const level = this.blocks.length;
     const moving: Block = { x: this.movingX, w: this.movingW };
     const res = placeBlock(this.top, moving, this.streak);
     const y = blockTop(level);
+    const audio = this.app.audio;
 
     if (res.kind === 'miss') {
       this.pieces.push({ ...moving, y, vx: this.dir * 70, vy: 0, rot: 0, vr: this.dir * 1.6, level });
       this.streak = 0;
       this.state = 'falling';
       this.timer = 1.0;
+      this.shake = 0.5;
+      audio.sfx('crash');
       return;
     }
 
-    this.blocks.push({ ...res.block, level });
+    this.blocks.push({ ...res.block, level, age: 0, wobble: 0 });
     this.score += 1;
+    this.scorePop = 1;
+    audio.sfx(this.material.sound);
+    if (this.material.wobble > 0) {
+      const n = this.blocks.length;
+      for (let i = Math.max(1, n - 7); i < n; i++) {
+        this.blocks[i].wobble = Math.max(this.blocks[i].wobble, this.material.wobble * (1 - (n - 1 - i) / 7));
+      }
+    }
 
     if (res.kind === 'perfect') {
       this.streak = res.streak;
-      this.coinsRun += 1;
-      this.app.save.coins += 1;
-      this.app.persist();
+      this.earn(STACK.coinsPerPerfect);
       this.rings.push({ x: res.block.x, y, w: res.block.w, age: 0 });
-      this.popups.push(
-        res.grew
-          ? { text: 'GRÖSSER! 🎉', y: y - 34, age: 0, color: '#7cffb2' }
-          : { text: `PERFEKT! ×${this.streak}`, y: y - 34, age: 0, color: '#ffe27a' },
-      );
+      this.sparkle(res.block.x, y, res.block.w, res.grew ? 40 : 18);
+      if (res.grew) {
+        audio.sfx('grow');
+        this.popups.push({ text: 'GRÖSSER! 🎉', y: y - 36, age: 0, color: '#7cffb2', size: 32 });
+      } else {
+        audio.sfx('perfect', this.streak - 1);
+        this.popups.push({ text: `PERFEKT ×${this.streak}`, y: y - 36, age: 0, color: '#ffe27a', size: 28 });
+      }
     } else {
       this.streak = 0;
-      const out = res.cut.x < res.block.x ? -1 : 1;
-      this.pieces.push({ ...res.cut, y, vx: out * 90, vy: -80, rot: 0, vr: out * 2.6, level });
+      audio.sfx('cut');
+      this.cutEffect(res.cut, y, level, res.cut.x < res.block.x ? -1 : 1);
     }
 
-    const zone = ZONES.find((z) => z.at > 0 && z.at === this.score);
-    if (zone) this.toast = { text: zone.label, age: 0 };
+    const zi = zoneIndexAt(this.score);
+    if (zi > this.zoneIndex) {
+      this.zoneIndex = zi;
+      const zone = ZONES[zi];
+      this.toast = { text: zone.label, age: 0 };
+      this.earn(STACK.coinsPerZone);
+      this.popups.push({ text: `+${STACK.coinsPerZone} Bonus`, y: y - 70, age: 0, color: '#a8e6ff', size: 22 });
+      audio.sfx('zone');
+      audio.playMusic(zone.music);
+    }
 
     this.spawnMoving();
+  }
+
+  private sparkle(x: number, y: number, w: number, count: number): void {
+    this.particles.burst(x, y, count, (i) => ({
+      x: x + (i % 2 === 0 ? 0 : w) + rand(-4, 4),
+      y: y + rand(0, BH),
+      vx: (i % 2 === 0 ? -1 : 1) * rand(60, 220),
+      vy: rand(-220, 40),
+      gravity: 380,
+      drag: 1.5,
+      life: rand(0.5, 0.9),
+      size: rand(2.5, 4.5),
+      color: Math.random() < 0.5 ? '#fff6c2' : '#ffd23f',
+      shape: 'spark',
+      spin: rand(-6, 6),
+      glow: true,
+    }));
+  }
+
+  private cutEffect(cut: Block, y: number, level: number, out: number): void {
+    const color = this.material.debris(blockHue(level));
+    if (this.material.cut === 'shatter') {
+      this.app.audio.sfx('shatter');
+      const count = Math.min(40, 8 + Math.floor(cut.w / 4));
+      this.particles.burst(cut.x, y, count, () => ({
+        x: cut.x + rand(0, cut.w),
+        y: y + rand(0, BH),
+        vx: out * rand(20, 200),
+        vy: rand(-200, 20),
+        gravity: 1400,
+        life: rand(0.7, 1.3),
+        size: rand(3, 7),
+        color,
+        shape: 'shard',
+        spin: rand(-12, 12),
+        shrink: false,
+      }));
+      return;
+    }
+    if (this.material.cut === 'splat') {
+      const count = Math.min(30, 6 + Math.floor(cut.w / 6));
+      this.particles.burst(cut.x, y, count, () => ({
+        x: cut.x + rand(0, cut.w),
+        y: y + rand(0, BH),
+        vx: out * rand(30, 160),
+        vy: rand(-260, -40),
+        gravity: 1100,
+        life: rand(0.6, 1.1),
+        size: rand(4, 9),
+        color,
+        shape: 'circle',
+      }));
+      return;
+    }
+    this.pieces.push({ ...cut, y, vx: out * 90, vy: -80, rot: 0, vr: out * 2.6, level });
+    this.particles.burst(cut.x, y, 8, () => ({
+      x: cut.x + (out > 0 ? 0 : cut.w),
+      y: y + rand(0, BH),
+      vx: out * rand(40, 140),
+      vy: rand(-120, 0),
+      gravity: 900,
+      life: rand(0.3, 0.6),
+      size: rand(1.5, 3),
+      color,
+      shape: 'square',
+    }));
   }
 
   private recordBest(): void {
@@ -250,6 +320,8 @@ export class StackScene implements Scene {
 
   update(dt: number): void {
     this.t += dt;
+    this.shake = Math.max(0, this.shake - dt);
+    this.scorePop = Math.max(0, this.scorePop - dt * 4);
 
     if (this.state === 'playing') {
       const half = this.movingW / 2;
@@ -269,6 +341,11 @@ export class StackScene implements Scene {
     this.camY += (targetCam - this.camY) * Math.min(1, dt * 5);
     this.height += (this.score - this.height) * Math.min(1, dt * 2);
 
+    const decay = Math.exp(-2.5 * dt);
+    for (const b of this.blocks) {
+      b.age += dt;
+      b.wobble *= decay;
+    }
     for (const p of this.pieces) {
       p.vy += 1800 * dt;
       p.x += p.vx * dt;
@@ -279,11 +356,13 @@ export class StackScene implements Scene {
     for (const p of this.popups) p.age += dt;
     this.popups = this.popups.filter((p) => p.age < 1.1);
     for (const r of this.rings) r.age += dt;
-    this.rings = this.rings.filter((r) => r.age < 0.45);
+    this.rings = this.rings.filter((r) => r.age < 0.5);
     if (this.toast) {
       this.toast.age += dt;
-      if (this.toast.age > 2.4) this.toast = null;
+      if (this.toast.age > 2.6) this.toast = null;
     }
+    this.ambient(dt);
+    this.particles.update(dt);
 
     if (this.state === 'falling') {
       this.timer -= dt;
@@ -297,119 +376,173 @@ export class StackScene implements Scene {
     }
   }
 
+  /** Embers and sparkles rising from the visible tower. */
+  private ambient(dt: number): void {
+    const kind = this.material.ambient;
+    if (kind === 'none' || Math.random() > dt * 14) return;
+    const visible = this.blocks.filter((b) => {
+      const y = blockTop(b.level) - this.camY;
+      return y > -BH && y < H;
+    });
+    const b = visible[Math.floor(Math.random() * visible.length)];
+    if (!b) return;
+    const y = blockTop(b.level);
+    if (kind === 'embers') {
+      this.particles.emit({
+        x: b.x + rand(0, b.w),
+        y,
+        vx: rand(-15, 15),
+        vy: rand(-90, -40),
+        life: rand(0.8, 1.5),
+        size: rand(1.5, 3),
+        color: Math.random() < 0.5 ? '#ff8c42' : '#ffd166',
+        glow: true,
+      });
+    } else {
+      this.particles.emit({
+        x: b.x + rand(0, b.w),
+        y: y + rand(0, BH),
+        life: rand(0.4, 0.8),
+        size: rand(2, 3.5),
+        color: '#ffffff',
+        shape: 'spark',
+        glow: true,
+        spin: 3,
+      });
+    }
+  }
+
   // ------------------------------------------------------------ drawing
 
   render(ctx: CanvasRenderingContext2D): void {
-    this.drawSky(ctx);
+    ctx.save();
+    if (this.shake > 0) {
+      const s = this.shake * 16;
+      ctx.translate(rand(-s, s), rand(-s, s));
+    }
+    this.backdrop.render(ctx, this.height, this.camY, this.t, blockTop);
     this.drawGround(ctx);
 
     for (const b of this.blocks) {
       const y = blockTop(b.level) - this.camY;
-      if (y > H || y < -BH) continue;
-      drawBlock(ctx, b.x, y, b.w, blockHue(b.level));
+      if (y > H || y < -BH * 2) continue;
+      this.drawPlaced(ctx, b, y);
     }
     if (this.state === 'playing') {
       const level = this.blocks.length;
-      drawBlock(ctx, this.movingX, blockTop(level) - this.camY, this.movingW, blockHue(level), true);
+      const y = blockTop(level) - this.camY;
+      fillRoundRect(ctx, this.movingX + 4, y + 10, this.movingW, BH, 6, 'rgba(0,0,0,0.16)');
+      drawBlock(ctx, this.material.id, this.movingX, y, this.movingW, BH, level, this.t, true);
     }
     for (const p of this.pieces) {
       ctx.save();
       ctx.translate(p.x + p.w / 2, p.y - this.camY + BH / 2);
       ctx.rotate(p.rot);
-      drawBlock(ctx, -p.w / 2, -BH / 2, p.w, blockHue(p.level));
+      drawBlock(ctx, this.material.id, -p.w / 2, -BH / 2, p.w, BH, p.level, this.t);
       ctx.restore();
     }
     for (const r of this.rings) {
-      const grow = r.age * 60;
-      ctx.strokeStyle = `rgba(255,255,255,${1 - r.age / 0.45})`;
-      ctx.lineWidth = 4;
-      ctx.strokeRect(r.x - grow, r.y - this.camY - grow, r.w + grow * 2, BH + grow * 2);
+      const k = r.age / 0.5;
+      const grow = k * 40;
+      ctx.strokeStyle = `rgba(255,255,255,${1 - k})`;
+      ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.strokeRect(r.x - grow, r.y - this.camY - grow * 0.6, r.w + grow * 2, BH + grow * 1.2);
     }
+    this.particles.render(ctx, this.camY);
     for (const p of this.popups) {
-      drawText(ctx, p.text, CENTER, p.y - this.camY - p.age * 40, {
-        size: 28,
+      const pop = 1 + 0.4 * Math.max(0, 1 - p.age * 6);
+      drawText(ctx, p.text, CENTER, p.y - this.camY - p.age * 44, {
+        size: p.size * pop,
+        weight: 900,
         color: p.color,
         outline: 'rgba(0,0,0,0.45)',
         alpha: 1 - smoothstep(0.6, 1.1, p.age),
+        glow: p.color,
       });
     }
+    ctx.restore();
 
     this.drawHud(ctx);
     if (this.state === 'over') this.drawGameOver(ctx);
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 
-  private drawSky(ctx: CanvasRenderingContext2D): void {
-    const sky = skyAt(this.height);
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, sky.top);
-    g.addColorStop(1, sky.bottom);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-
-    const starAlpha = smoothstep(38, 60, this.height);
-    if (starAlpha > 0) {
-      for (const s of this.stars) {
-        ctx.globalAlpha = starAlpha * (0.55 + 0.45 * Math.sin(this.t * 2 + s.twinkle));
-        drawCircle(ctx, s.x, mod(s.y - this.camY * 0.08, H), s.r, '#ffffff');
-      }
-      ctx.globalAlpha = 1;
+  private drawPlaced(ctx: CanvasRenderingContext2D, b: Placed, y: number): void {
+    const squash = b.age < 0.2 ? 0.14 * Math.sin((b.age / 0.2) * Math.PI) : 0;
+    const wob = b.wobble * Math.sin(this.t * 20 + b.level * 0.7);
+    const sy = 1 - squash - wob * 0.08;
+    const sx = 1 + squash * 0.5 + wob * 0.06;
+    if (sx === 1 && sy === 1) {
+      drawBlock(ctx, this.material.id, b.x, y, b.w, BH, b.level, this.t);
+      return;
     }
-
-    for (const p of PLANETS) {
-      const y = 250 + (-this.camY - p.level * BH) * 0.45;
-      if (y < -p.r * 2 || y > H + p.r * 2) continue;
-      drawPlanet(ctx, p, y);
-    }
-
-    for (const c of this.clouds) {
-      const y = blockTop(c.level) - this.camY;
-      if (y < -60 || y > H + 60) continue;
-      const x = mod(c.x + this.t * c.speed, W + 160) - 80;
-      ctx.globalAlpha = 0.85;
-      drawCircle(ctx, x, y, c.r, '#ffffff');
-      drawCircle(ctx, x + c.r * 0.9, y + 6, c.r * 0.75, '#ffffff');
-      drawCircle(ctx, x - c.r * 0.9, y + 8, c.r * 0.65, '#ffffff');
-      ctx.globalAlpha = 1;
-    }
+    ctx.save();
+    ctx.translate(b.x + b.w / 2, y + BH);
+    ctx.scale(sx, sy);
+    drawBlock(ctx, this.material.id, -b.w / 2, -BH, b.w, BH, b.level, this.t);
+    ctx.restore();
   }
 
   private drawGround(ctx: CanvasRenderingContext2D): void {
     const gy = GROUND_Y - this.camY;
-    if (gy > H + 120) return;
-    // hills in the background
-    ctx.fillStyle = '#6cc983';
+    if (gy > H + 160) return;
+    ctx.fillStyle = '#7fd394';
     ctx.beginPath();
     ctx.moveTo(0, H + 200);
-    for (let x = 0; x <= W; x += 10) {
-      ctx.lineTo(x, gy - 40 - 30 * Math.sin(x * 0.014 + 1) - 14 * Math.sin(x * 0.035));
-    }
+    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, gy - 70 - 34 * Math.sin(x * 0.012 + 2) - 10 * Math.sin(x * 0.04));
     ctx.lineTo(W, H + 200);
     ctx.fill();
-    ctx.fillStyle = '#4caf50';
+    ctx.fillStyle = '#5fbf6e';
+    ctx.beginPath();
+    ctx.moveTo(0, H + 200);
+    for (let x = 0; x <= W; x += 8) ctx.lineTo(x, gy - 36 - 26 * Math.sin(x * 0.016) - 8 * Math.sin(x * 0.05 + 1));
+    ctx.lineTo(W, H + 200);
+    ctx.fill();
+    // little trees
+    for (let i = 0; i < 6; i++) {
+      const x = 20 + i * 82 + hash(i) * 20;
+      if (Math.abs(x - CENTER) < 130) continue;
+      const ty = gy - 4;
+      ctx.fillStyle = '#6b4a2b';
+      ctx.fillRect(x - 3, ty - 18, 6, 18);
+      drawCircle(ctx, x, ty - 28, 16, '#3f9e4f');
+      drawCircle(ctx, x - 6, ty - 34, 10, '#55b865');
+    }
+    const g = ctx.createLinearGradient(0, gy, 0, gy + 40);
+    g.addColorStop(0, '#5ccf62');
+    g.addColorStop(1, '#3f9e45');
+    ctx.fillStyle = g;
     ctx.fillRect(0, gy, W, H + 200);
-    ctx.fillStyle = '#7ee07e';
-    ctx.fillRect(0, gy, W, 10);
+    ctx.fillStyle = '#8af08a';
+    ctx.fillRect(0, gy, W, 5);
     ctx.fillStyle = '#7a5230';
-    ctx.fillRect(0, gy + 34, W, H + 200);
+    ctx.fillRect(0, gy + 36, W, H + 200);
+    // flowers
+    for (let i = 0; i < 14; i++) {
+      const x = hash(i + 100) * W;
+      drawCircle(ctx, x, gy + 14 + hash(i + 7) * 14, 2.5, ['#ffffff', '#ffd23f', '#ff7ab6'][i % 3]);
+    }
   }
 
   private drawHud(ctx: CanvasRenderingContext2D): void {
+    const pop = 1 + this.scorePop * 0.25;
     drawText(ctx, String(this.score), CENTER, 92, {
-      size: 72,
+      size: 72 * pop,
       weight: 900,
       outline: 'rgba(0,0,0,0.35)',
       outlineWidth: 10,
     });
     for (let i = 0; i < STACK.perfectStreakForGrow; i++) {
       const filled = i < this.streak % STACK.perfectStreakForGrow;
-      drawCircle(ctx, CENTER - 40 + i * 20, 140, 6, filled ? '#ffe27a' : 'rgba(255,255,255,0.3)');
+      const x = CENTER - 40 + i * 20;
+      if (filled) drawCircle(ctx, x, 142, 10, 'rgba(255,226,122,0.25)');
+      drawCircle(ctx, x, 142, 6, filled ? '#ffe27a' : 'rgba(255,255,255,0.3)');
     }
-    drawCoinCounter(ctx, this.app.save.coins, W - 16, 44);
+    drawCoinCounter(ctx, this.app.save.stackCoins, W - 16, 44, 'blue');
 
     if (this.state === 'playing' && this.score === 0) {
       drawText(ctx, tapHint(this.app.isTouch), CENTER, 200, {
-        size: 28,
+        size: 28 * (1 + Math.sin(this.t * 5) * 0.04),
         outline: 'rgba(0,0,0,0.35)',
       });
       drawText(ctx, 'um den Block zu setzen', CENTER, 236, {
@@ -420,13 +553,15 @@ export class StackScene implements Scene {
     }
 
     if (this.toast) {
-      const a = Math.min(1, this.toast.age * 4) * (1 - smoothstep(1.8, 2.4, this.toast.age));
+      const a = Math.min(1, this.toast.age * 4) * (1 - smoothstep(2, 2.6, this.toast.age));
+      const s = 1 + 0.3 * Math.max(0, 1 - this.toast.age * 5);
       drawText(ctx, this.toast.text, CENTER, 196, {
-        size: 34,
+        size: 34 * s,
         weight: 900,
         outline: 'rgba(0,0,0,0.45)',
         outlineWidth: 8,
         alpha: a,
+        glow: 'rgba(255,255,255,0.8)',
       });
     }
   }
@@ -434,61 +569,18 @@ export class StackScene implements Scene {
   private drawGameOver(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = `rgba(0,0,0,${Math.min(0.45, this.timer)})`;
     ctx.fillRect(0, 0, W, H);
+    const slide = (1 - smoothstep(0, 0.35, this.timer)) * 60;
+    ctx.save();
+    ctx.translate(0, slide);
     drawPanel(ctx, 45, 210, 360, 450);
     drawText(ctx, 'Turm eingestürzt!', CENTER, 262, { size: 30 });
-    drawText(ctx, String(this.score), CENTER, 340, { size: 84, weight: 900, color: '#ffe27a' });
-    drawText(ctx, this.score === 1 ? 'Block' : 'Blöcke', CENTER, 392, {
-      size: 20,
-      color: '#cfc8ff',
+    drawText(ctx, String(this.score), CENTER, 340, { size: 84, weight: 900, color: '#ffe27a', glow: 'rgba(255,200,60,0.7)' });
+    drawText(ctx, this.score === 1 ? 'Block' : 'Blöcke', CENTER, 392, { size: 20, color: '#cfc8ff' });
+    drawText(ctx, this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.stackBest}`, CENTER, 430, {
+      size: 22,
+      color: this.newBest ? '#7cffb2' : '#ffffff',
     });
-    drawText(
-      ctx,
-      this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.stackBest}`,
-      CENTER,
-      432,
-      { size: 22, color: this.newBest ? '#7cffb2' : '#ffffff' },
-    );
-    drawText(ctx, `+${this.coinsRun} Münzen`, CENTER, 466, { size: 20, color: '#ffe27a' });
-  }
-}
-
-function drawBlock(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  hue: number,
-  glow = false,
-): void {
-  if (w <= 0) return;
-  ctx.save();
-  if (glow) {
-    ctx.shadowColor = `hsla(${hue}, 90%, 70%, 0.9)`;
-    ctx.shadowBlur = 18;
-  }
-  fillRoundRect(ctx, x, y, w, BH, 5, `hsl(${hue}, 72%, 56%)`);
-  ctx.restore();
-  fillRoundRect(ctx, x, y, w, 9, 4, `hsl(${hue}, 88%, 71%)`);
-  ctx.fillStyle = `hsl(${hue}, 65%, 42%)`;
-  ctx.fillRect(x + 3, y + BH - 7, Math.max(0, w - 6), 4);
-}
-
-function drawPlanet(ctx: CanvasRenderingContext2D, p: Planet, y: number): void {
-  const g = ctx.createRadialGradient(p.x - p.r * 0.4, y - p.r * 0.4, p.r * 0.1, p.x, y, p.r);
-  g.addColorStop(0, '#ffffff');
-  g.addColorStop(0.25, p.color);
-  g.addColorStop(1, '#10081f');
-  if (p.ring) {
-    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.ellipse(p.x, y, p.r * 1.7, p.r * 0.42, -0.3, Math.PI, Math.PI * 2);
-    ctx.stroke();
-  }
-  drawCircle(ctx, p.x, y, p.r, g);
-  if (p.ring) {
-    ctx.beginPath();
-    ctx.ellipse(p.x, y, p.r * 1.7, p.r * 0.42, -0.3, 0, Math.PI);
-    ctx.stroke();
+    drawText(ctx, `+${this.coinsRun} blaue Münzen`, CENTER, 464, { size: 20, color: '#a8e6ff' });
+    ctx.restore();
   }
 }

@@ -1,0 +1,110 @@
+import { noiseHit, sweep, voice } from './instruments';
+import type { SfxName } from './types';
+
+const PENTATONIC = [0, 2, 4, 7, 9];
+
+function arpeggio(ctx: AudioContext, out: AudioNode, t: number, base: number, steps: number[], gap: number, wave: OscillatorType, gain: number): void {
+  steps.forEach((semi, i) => {
+    voice(ctx, out, t + i * gap, base * 2 ** (semi / 12), gap * 1.4, { wave, cutoff: 4000, gain, release: 0.15 });
+  });
+}
+
+export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, name: SfxName, pitch = 0): void {
+  const t = ctx.currentTime + 0.005;
+  switch (name) {
+    case 'click':
+      voice(ctx, out, t, 1500, 0.015, { wave: 'sine', cutoff: 8000, gain: 0.22, release: 0.03 });
+      break;
+    case 'flap':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 1100, q: 1.5, dur: 0.09, gain: 0.18 });
+      sweep(ctx, out, t, 360, 640, 0.08, 'triangle', 0.16);
+      break;
+    case 'place':
+      sweep(ctx, out, t, 210, 85, 0.13, 'sine', 0.55);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 900, dur: 0.05, gain: 0.3 });
+      break;
+    case 'placeGlass':
+      voice(ctx, out, t, 2400, 0.04, { wave: 'triangle', cutoff: 9000, gain: 0.14, release: 0.25 });
+      voice(ctx, out, t + 0.01, 3600, 0.03, { wave: 'sine', cutoff: 9000, gain: 0.1, release: 0.3 });
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 5000, dur: 0.04, gain: 0.15 });
+      break;
+    case 'placeJelly': {
+      const o = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = 260;
+      lfo.frequency.value = 13;
+      depth.gain.value = 70;
+      lfo.connect(depth).connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.35, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
+      o.connect(g).connect(out);
+      o.start(t);
+      lfo.start(t);
+      o.stop(t + 0.4);
+      lfo.stop(t + 0.4);
+      break;
+    }
+    case 'placeMetal':
+      [1200, 1810, 2650].forEach((f, i) =>
+        voice(ctx, out, t, f, 0.02, { wave: 'sine', cutoff: 9000, gain: 0.12 / (i + 1), release: 0.5 }),
+      );
+      sweep(ctx, out, t, 180, 90, 0.1, 'sine', 0.35);
+      break;
+    case 'cut':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 2400, q: 1, dur: 0.12, gain: 0.3 });
+      sweep(ctx, out, t, 380, 140, 0.1, 'sawtooth', 0.1);
+      break;
+    case 'shatter':
+      for (let i = 0; i < 6; i++) {
+        noiseHit(ctx, out, noise, t + i * 0.018, { type: 'highpass', freq: 4000 + i * 500, dur: 0.05, gain: 0.16 });
+        voice(ctx, out, t + i * 0.022, 2500 + Math.random() * 2500, 0.02, {
+          wave: 'triangle',
+          cutoff: 9000,
+          gain: 0.07,
+          release: 0.12,
+        });
+      }
+      break;
+    case 'perfect': {
+      const p = Math.min(pitch, 14);
+      const semi = PENTATONIC[p % 5] + 12 * Math.floor(p / 5);
+      const f = 587 * 2 ** (semi / 12);
+      voice(ctx, out, t, f, 0.08, { wave: 'triangle', cutoff: 6000, gain: 0.22, release: 0.3 });
+      voice(ctx, out, t, f * 2, 0.05, { wave: 'sine', cutoff: 8000, gain: 0.08, release: 0.4 });
+      break;
+    }
+    case 'grow':
+      arpeggio(ctx, out, t, 587, [0, 4, 7, 12, 16], 0.055, 'square', 0.09);
+      break;
+    case 'coin':
+      voice(ctx, out, t, 988, 0.05, { wave: 'square', cutoff: 5000, gain: 0.1, release: 0.02 });
+      voice(ctx, out, t + 0.06, 1319, 0.12, { wave: 'square', cutoff: 5000, gain: 0.1, release: 0.15 });
+      break;
+    case 'point':
+      voice(ctx, out, t, 880, 0.03, { wave: 'sine', cutoff: 6000, gain: 0.1, release: 0.08 });
+      break;
+    case 'crash':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1400, dur: 0.5, gain: 0.55 });
+      sweep(ctx, out, t, 240, 38, 0.45, 'sawtooth', 0.25);
+      break;
+    case 'buy':
+      arpeggio(ctx, out, t, 523, [0, 4, 7, 12], 0.07, 'triangle', 0.18);
+      voice(ctx, out, t + 0.3, 2093, 0.05, { wave: 'sine', cutoff: 9000, gain: 0.08, release: 0.5 });
+      break;
+    case 'denied':
+      voice(ctx, out, t, 220, 0.08, { wave: 'square', cutoff: 1200, gain: 0.1 });
+      voice(ctx, out, t + 0.11, 175, 0.12, { wave: 'square', cutoff: 1200, gain: 0.1 });
+      break;
+    case 'unlock':
+      arpeggio(ctx, out, t, 523, [0, 4, 7, 11, 12, 16, 19], 0.06, 'triangle', 0.16);
+      break;
+    case 'zone':
+      sweep(ctx, out, t, 300, 1400, 0.45, 'sine', 0.12);
+      arpeggio(ctx, out, t + 0.25, 440, [0, 7, 12], 0.09, 'triangle', 0.12);
+      break;
+  }
+}

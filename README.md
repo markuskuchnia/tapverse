@@ -1,9 +1,14 @@
 # Tapverse
 
-Ein Tipp. Zwei Spiele. Eine kleine Spielesammlung für den Browser:
+Ein Tipp. Zwei Spiele. Eine kleine Spielesammlung für den Browser.
 
-- **Sky Stack**: Staple Blöcke mit perfektem Timing bis ins Weltall.
-- **Pixel Pilot**: Flieg als Viereck durch enge Lücken, sammle Münzen, schalte Figuren und Landschaften frei.
+Live: https://markuskuchnia.github.io/tapverse/
+
+
+- **Sky Stack**: Staple Blöcke mit perfektem Timing durch zehn Höhenzonen bis ins Tiefe All. Mit blauen Münzen kaufst du neue Blöcke wie Glas, Wackelpudding oder Lava.
+- **Pixel Pilot**: Flieg als Viereck durch enge Lücken, sammle Goldmünzen, kaufe 16 Figuren und schalte zehn Landschaften frei.
+
+Jede Zone und jede Landschaft hat eigene Musik. Sie wird live im Browser erzeugt.
 
 ## Starten
 

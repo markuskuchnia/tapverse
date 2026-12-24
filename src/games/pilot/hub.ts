@@ -10,9 +10,10 @@ import {
   drawText,
   type Button,
 } from '../../core/ui';
+import { audioButtons } from '../../scenes/common';
 import { GameSelectScene } from '../../scenes/gameSelect';
 import { PilotScene } from './scene';
-import { ShopScene } from './shop';
+import { pilotShop } from './shop';
 import { drawSkin } from './skins';
 import { WORLDS, drawBackdrop, drawGround, isUnlocked } from './worlds';
 
@@ -29,6 +30,7 @@ export class PilotHubScene implements Scene {
       0,
       WORLDS.findIndex((w) => w.id === app.save.selectedWorld),
     );
+    app.audio.playMusic(this.world.music);
   }
 
   private get world() {
@@ -41,6 +43,8 @@ export class PilotHubScene implements Scene {
 
   private step(delta: number): void {
     this.index = (this.index + delta + WORLDS.length) % WORLDS.length;
+    // preview the music of every world, also locked ones
+    this.app.audio.playMusic(this.world.music);
     if (this.unlocked) {
       this.app.save.selectedWorld = this.world.id;
       this.app.persist();
@@ -48,7 +52,10 @@ export class PilotHubScene implements Scene {
   }
 
   private start(): void {
-    if (!this.unlocked) return;
+    if (!this.unlocked) {
+      this.app.audio.sfx('denied');
+      return;
+    }
     this.app.save.selectedWorld = this.world.id;
     this.app.persist();
     this.app.setScene(new PilotScene(this.app, this.world));
@@ -57,6 +64,7 @@ export class PilotHubScene implements Scene {
   private buttons(): Button[] {
     return [
       backButton(() => this.onBack()),
+      ...audioButtons(this.app, 78, 18),
       { x: 24, y: 418, w: 64, h: 64, label: '◀', size: 26, color: '#ffffff', onClick: () => this.step(-1) },
       { x: 362, y: 418, w: 64, h: 64, label: '▶', size: 26, color: '#ffffff', onClick: () => this.step(1) },
       {
@@ -66,7 +74,7 @@ export class PilotHubScene implements Scene {
         h: 66,
         label: '🎨 Figuren',
         color: '#4dd8ff',
-        onClick: () => this.app.setScene(new ShopScene(this.app)),
+        onClick: () => this.app.setScene(pilotShop(this.app)),
       },
       {
         x: 75,
@@ -91,17 +99,17 @@ export class PilotHubScene implements Scene {
   render(ctx: CanvasRenderingContext2D): void {
     drawBackdrop(ctx, this.world, this.scroll, this.t);
     drawGround(ctx, this.world, this.scroll);
-    ctx.fillStyle = 'rgba(10,6,30,0.35)';
+    ctx.fillStyle = 'rgba(10,6,30,0.32)';
     ctx.fillRect(0, 0, W, H);
 
-    drawText(ctx, 'PIXEL PILOT', W / 2, 120, {
+    drawText(ctx, 'PIXEL PILOT', W / 2, 125, {
       size: 50,
       weight: 900,
-      color: '#ffffff',
       outline: '#140b3a',
       outlineWidth: 10,
+      glow: 'rgba(80,190,255,0.8)',
     });
-    drawText(ctx, `🏆 Rekord: ${this.app.save.pilotBest}`, W / 2, 170, {
+    drawText(ctx, `🏆 Rekord: ${this.app.save.pilotBest}`, W / 2, 175, {
       size: 20,
       color: '#ffe27a',
       outline: 'rgba(0,0,0,0.4)',
@@ -117,18 +125,23 @@ export class PilotHubScene implements Scene {
     });
     drawText(
       ctx,
-      this.unlocked ? 'Landschaft' : `🔒 Ab ${this.world.unlockAt} Punkten`,
+      this.unlocked ? `Landschaft ${this.index + 1} von ${WORLDS.length}` : `🔒 Ab ${this.world.unlockAt} Punkten Rekord`,
       W / 2,
       474,
-      { size: 18, color: this.unlocked ? '#d8d2ff' : '#ffb4a8', outline: 'rgba(0,0,0,0.5)' },
+      { size: 17, color: this.unlocked ? '#d8d2ff' : '#ffb4a8', outline: 'rgba(0,0,0,0.5)' },
     );
     WORLDS.forEach((w, i) => {
-      const x = W / 2 + (i - (WORLDS.length - 1) / 2) * 20;
-      const color = i === this.index ? '#ffffff' : isUnlocked(w, this.app.save.pilotBest) ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.18)';
-      drawCircle(ctx, x, 512, i === this.index ? 6 : 5, color);
+      const x = W / 2 + (i - (WORLDS.length - 1) / 2) * 18;
+      const color =
+        i === this.index
+          ? '#ffffff'
+          : isUnlocked(w, this.app.save.pilotBest)
+            ? 'rgba(255,255,255,0.5)'
+            : 'rgba(255,255,255,0.18)';
+      drawCircle(ctx, x, 512, i === this.index ? 6 : 4.5, color);
     });
 
-    drawCoinCounter(ctx, this.app.save.coins, W - 16, 44);
+    drawCoinCounter(ctx, this.app.save.pilotCoins, W - 16, 44, 'gold');
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 
@@ -137,7 +150,7 @@ export class PilotHubScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
-    clickButtons(this.buttons(), x, y);
+    clickButtons(this.buttons(), x, y, this.app.audio);
   }
 
   onBack(): void {

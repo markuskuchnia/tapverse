@@ -6,4 +6,6 @@
 - Spielregeln gehören in `logic.ts` (reine Funktionen, getestet), Spielwerte in `config.ts`.
 - Eigene Namen und eigenes Aussehen verwenden; die Spiele sind von Genres inspiriert, aber keine Kopien bestehender Spiele.
 - Vor Abschluss prüfen: `npm test`, `npm run typecheck`, `npm run build`. Node 22.
+- Musik und Sounds entstehen in Code (`src/audio/`), ohne Audiodateien. Aussehen (Blöcke, Figuren, Landschaften) darf die Spielregeln nie ändern.
+- Accounts sind bewusst verschoben, bis der Spieler sie wieder anspricht.
 - Wer `PILOT` in `games/pilot/config.ts` ändert, muss `playability.test.ts` grün halten (Fairness).

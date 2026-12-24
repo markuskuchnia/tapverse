@@ -19,6 +19,8 @@ export class DeviceSelectScene implements Scene {
 
   constructor(app: AppContext) {
     this.app = app;
+    // starts as soon as the browser allows sound (first tap or key)
+    app.audio.playMusic('menu');
   }
 
   private choose(device: Device): void {
@@ -79,6 +81,6 @@ export class DeviceSelectScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
-    clickButtons(this.buttons(), x, y);
+    clickButtons(this.buttons(), x, y, this.app.audio);
   }
 }

@@ -1,3 +1,4 @@
+import type { AudioApi } from '../audio/types';
 import type { SaveData } from './storage';
 
 /** One screen of the game (menu, shop, a running game ...). */
@@ -16,6 +17,7 @@ export interface Scene {
 export interface AppContext {
   save: SaveData;
   readonly isTouch: boolean;
+  readonly audio: AudioApi;
   persist(): void;
   setScene(scene: Scene): void;
 }

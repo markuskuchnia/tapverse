@@ -3,16 +3,21 @@
  * without needing a browser.
  */
 import { describe, expect, it } from 'vitest';
+import { silentAudio } from './audio/types';
 import type { AppContext, Scene } from './core/scene';
 import { defaultSave } from './core/storage';
 import { PilotHubScene } from './games/pilot/hub';
 import { PilotScene } from './games/pilot/scene';
-import { ShopScene } from './games/pilot/shop';
+import { pilotShop } from './games/pilot/shop';
 import { SKINS } from './games/pilot/skins';
 import { WORLDS } from './games/pilot/worlds';
+import { StackHubScene } from './games/stack/hub';
+import { MATERIALS } from './games/stack/materials';
 import { StackScene } from './games/stack/scene';
+import { stackShop } from './games/stack/shop';
 import { DeviceSelectScene } from './scenes/deviceSelect';
 import { GameSelectScene } from './scenes/gameSelect';
+import type { ShopScene } from './scenes/shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => undefined };
@@ -35,6 +40,7 @@ function fakeApp(): AppContext & { scene: Scene | null } {
   const app = {
     save: defaultSave(),
     isTouch: false,
+    audio: silentAudio,
     scene: null as Scene | null,
     persist: () => undefined,
     setScene: (s: Scene) => {
@@ -53,6 +59,22 @@ function run(scene: Scene, steps: number, actionEvery: number): void {
   }
 }
 
+/** Clicks every card of a shop on every page. */
+function buyEverything(shop: ShopScene): void {
+  const ctx = fakeCtx();
+  for (let page = 0; page < 4; page++) {
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 2; col++) {
+        shop.onPointerDown(30 + col * 210 + 90, 122 + row * 186 + 80);
+        shop.update(0.5);
+        shop.render(ctx);
+      }
+    }
+    shop.onPointerDown(W_NEXT, 720);
+  }
+}
+const W_NEXT = 450 - 70;
+
 describe('smoke test of all screens', () => {
   it('device select leads to the game select', () => {
     const app = fakeApp();
@@ -67,43 +89,74 @@ describe('smoke test of all screens', () => {
     const app = fakeApp();
     const scene = new GameSelectScene(app);
     run(scene, 60, 0);
-    scene.onPointerDown(225, 340);
-    expect(app.scene).toBeInstanceOf(StackScene);
-    scene.onPointerDown(225, 560);
+    scene.onPointerDown(225, 330);
+    expect(app.scene).toBeInstanceOf(StackHubScene);
+    scene.onPointerDown(225, 550);
     expect(app.scene).toBeInstanceOf(PilotHubScene);
   });
 
-  it('Sky Stack runs many rounds without crashing', () => {
-    const app = fakeApp();
-    const scene = new StackScene(app);
-    run(scene, 20_000, 23);
-    expect(app.save.stackBest).toBeGreaterThan(0);
-  });
-
-  it('Pixel Pilot runs in every world without crashing', () => {
-    for (const world of WORLDS) {
+  it('Sky Stack runs many rounds with every block material', () => {
+    for (const m of MATERIALS) {
       const app = fakeApp();
-      run(new PilotScene(app, world), 6_000, 28);
+      app.save.ownedBlocks.push(m.id);
+      app.save.selectedBlock = m.id;
+      run(new StackScene(app), 6_000, 23);
+      expect(app.save.stackBest, m.id).toBeGreaterThan(0);
+      expect(app.save.pilotCoins).toBe(0);
     }
   });
 
-  it('the hub starts the game only in unlocked worlds', () => {
-    const app = fakeApp();
-    const hub = new PilotHubScene(app);
-    run(hub, 30, 0);
-    hub.onAction();
-    expect(app.scene).toBeInstanceOf(PilotScene);
+  it('Pixel Pilot runs in every world with every character', () => {
+    WORLDS.forEach((world, i) => {
+      const app = fakeApp();
+      app.save.selectedSkin = SKINS[i % SKINS.length].id;
+      run(new PilotScene(app, world), 3_000, 28);
+      expect(app.save.stackCoins).toBe(0);
+    });
+    for (const skin of SKINS) {
+      const app = fakeApp();
+      app.save.selectedSkin = skin.id;
+      run(new PilotScene(app, WORLDS[0]), 300, 28);
+    }
   });
 
-  it('the shop buys and selects characters', () => {
+  it('the hubs start their games', () => {
     const app = fakeApp();
-    app.save.coins = 1000;
-    const shop = new ShopScene(app);
-    run(shop, 30, 0);
-    // second card in the first row
-    shop.onPointerDown(330, 190);
-    expect(app.save.ownedSkins).toContain(SKINS[1].id);
-    expect(app.save.selectedSkin).toBe(SKINS[1].id);
-    expect(app.save.coins).toBe(1000 - SKINS[1].price);
+    const pilotHub = new PilotHubScene(app);
+    run(pilotHub, 30, 0);
+    pilotHub.onAction();
+    expect(app.scene).toBeInstanceOf(PilotScene);
+    const stackHub = new StackHubScene(app);
+    run(stackHub, 30, 0);
+    stackHub.onAction();
+    expect(app.scene).toBeInstanceOf(StackScene);
+  });
+
+  it('the Pixel Pilot shop spends only gold coins', () => {
+    const app = fakeApp();
+    app.save.pilotCoins = 10_000;
+    app.save.stackCoins = 50;
+    buyEverything(pilotShop(app));
+    expect(app.save.ownedSkins.length).toBe(SKINS.length);
+    expect(app.save.pilotCoins).toBe(10_000 - SKINS.reduce((sum, s) => sum + s.price, 0));
+    expect(app.save.stackCoins).toBe(50);
+  });
+
+  it('the Sky Stack shop spends only blue coins', () => {
+    const app = fakeApp();
+    app.save.stackCoins = 10_000;
+    app.save.pilotCoins = 50;
+    buyEverything(stackShop(app));
+    expect(app.save.ownedBlocks.length).toBe(MATERIALS.length);
+    expect(app.save.stackCoins).toBe(10_000 - MATERIALS.reduce((sum, m) => sum + m.price, 0));
+    expect(app.save.pilotCoins).toBe(50);
+  });
+
+  it('a shop refuses to sell without enough coins', () => {
+    const app = fakeApp();
+    app.save.stackCoins = 5;
+    buyEverything(stackShop(app));
+    expect(app.save.ownedBlocks).toEqual(['classic']);
+    expect(app.save.stackCoins).toBe(5);
   });
 });

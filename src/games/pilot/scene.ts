@@ -1,4 +1,5 @@
 import { clamp, smoothstep } from '../../core/math';
+import { Particles, rand } from '../../core/particles';
 import type { AppContext, Scene } from '../../core/scene';
 import {
   H,
@@ -8,6 +9,7 @@ import {
   drawButton,
   drawCoin,
   drawCoinCounter,
+  drawGlow,
   drawPanel,
   drawText,
   tapHint,
@@ -24,7 +26,7 @@ import {
   touchesCoin,
   type Pillar,
 } from './logic';
-import { drawSkin } from './skins';
+import { drawSkin, findSkin } from './skins';
 import { WORLDS, drawBackdrop, drawGround, drawPillar, type World } from './worlds';
 
 type State = 'ready' | 'playing' | 'dead' | 'over';
@@ -41,9 +43,11 @@ interface Popup {
 export class PilotScene implements Scene {
   private readonly app: AppContext;
   private readonly world: World;
+  private readonly particles = new Particles();
   private y = START_Y;
   private vy = 0;
   private rot = 0;
+  private stretch = 0;
   private t = 0;
   private scroll = 0;
   private pillars: Pillar[] = [];
@@ -52,6 +56,9 @@ export class PilotScene implements Scene {
   private state: State = 'ready';
   private timer = 0;
   private flash = 0;
+  private shake = 0;
+  private scorePop = 0;
+  private trailTimer = 0;
   private bestBefore = 0;
   private newBest = false;
   private unlocked: World[] = [];
@@ -61,6 +68,7 @@ export class PilotScene implements Scene {
   constructor(app: AppContext, world: World) {
     this.app = app;
     this.world = world;
+    app.audio.playMusic(world.music);
     this.reset();
   }
 
@@ -68,34 +76,53 @@ export class PilotScene implements Scene {
     this.y = START_Y;
     this.vy = 0;
     this.rot = 0;
+    this.stretch = 0;
     this.pillars = [];
     this.score = 0;
     this.coinsRun = 0;
     this.state = 'ready';
     this.timer = 0;
     this.flash = 0;
+    this.shake = 0;
     this.bestBefore = this.app.save.pilotBest;
     this.newBest = false;
     this.unlocked = [];
     this.popups = [];
     this.toast = null;
+    this.particles.clear();
   }
 
   // ------------------------------------------------------------ input
 
+  private flap(): void {
+    this.vy = PILOT.flapVelocity;
+    this.stretch = 1;
+    this.app.audio.sfx('flap');
+    const color = findSkin(this.app.save.selectedSkin).color;
+    this.particles.burst(PILOT.playerX - 10, this.y + 14, 5, () => ({
+      vx: rand(-120, -40),
+      vy: rand(40, 140),
+      life: rand(0.25, 0.45),
+      size: rand(2, 3.5),
+      color,
+      shape: 'square',
+      spin: rand(-6, 6),
+    }));
+  }
+
   onAction(): void {
     if (this.state === 'ready') {
       this.state = 'playing';
-      this.vy = PILOT.flapVelocity;
+      this.flap();
     } else if (this.state === 'playing') {
-      this.vy = PILOT.flapVelocity;
+      this.flap();
     } else if (this.state === 'over' && this.timer > 0.5) {
       this.reset();
     }
   }
 
   onPointerDown(x: number, y: number): void {
-    if (!clickButtons(this.buttons(), x, y)) this.onAction();
+    if (!clickButtons(this.buttons(), x, y, this.app.audio)) this.onAction();
   }
 
   onBack(): void {
@@ -152,8 +179,21 @@ export class PilotScene implements Scene {
   private die(): void {
     this.state = 'dead';
     this.flash = 1;
+    this.shake = 0.45;
     this.vy = Math.min(this.vy, -220);
     this.timer = 0;
+    this.app.audio.sfx('crash');
+    const color = findSkin(this.app.save.selectedSkin).color;
+    this.particles.burst(PILOT.playerX, this.y, 26, (i) => ({
+      vx: rand(-260, 260),
+      vy: rand(-320, 60),
+      gravity: 1200,
+      life: rand(0.6, 1.1),
+      size: rand(2.5, 5),
+      color: i % 3 === 0 ? '#ffffff' : color,
+      shape: 'square',
+      spin: rand(-10, 10),
+    }));
   }
 
   private finish(): void {
@@ -168,12 +208,16 @@ export class PilotScene implements Scene {
   update(dt: number): void {
     this.t += dt;
     this.flash = Math.max(0, this.flash - dt * 3);
+    this.shake = Math.max(0, this.shake - dt);
+    this.scorePop = Math.max(0, this.scorePop - dt * 4);
+    this.stretch += (0 - this.stretch) * Math.min(1, dt * 9);
     for (const p of this.popups) p.age += dt;
     this.popups = this.popups.filter((p) => p.age < 0.8);
     if (this.toast) {
       this.toast.age += dt;
       if (this.toast.age > 2.6) this.toast = null;
     }
+    this.particles.update(dt);
 
     const half = PILOT.playerSize / 2;
 
@@ -194,6 +238,21 @@ export class PilotScene implements Scene {
         const targetRot = this.vy < 0 ? -0.35 : clamp(this.vy / 600, -0.35, 1.2);
         this.rot += (targetRot - this.rot) * Math.min(1, dt * 10);
 
+        this.trailTimer -= dt;
+        if (this.trailTimer <= 0) {
+          this.trailTimer = 0.03;
+          this.particles.emit({
+            x: PILOT.playerX - half,
+            y: this.y + rand(-6, 6),
+            vx: -speed * 0.9,
+            life: 0.35,
+            size: 3.5,
+            color: findSkin(this.app.save.selectedSkin).color,
+            shape: 'square',
+            glow: true,
+          });
+        }
+
         this.scroll += speed * dt;
         for (const p of this.pillars) p.x -= speed * dt;
         this.pillars = this.pillars.filter((p) => p.x + PILOT.pillarWidth > -20);
@@ -203,15 +262,34 @@ export class PilotScene implements Scene {
           if (!p.scored && p.x + PILOT.pillarWidth / 2 < PILOT.playerX) {
             p.scored = true;
             this.score += 1;
+            this.scorePop = 1;
+            this.app.audio.sfx('point');
             const w = WORLDS.find((x) => x.unlockAt === this.score && x.unlockAt > this.bestBefore);
-            if (w) this.toast = { text: `🔓 ${w.name} freigeschaltet!`, age: 0 };
+            if (w) {
+              this.toast = { text: `🔓 ${w.name} freigeschaltet!`, age: 0 };
+              this.app.audio.sfx('unlock');
+            }
           }
           if (touchesCoin(this.y, p)) {
             p.coinTaken = true;
             this.coinsRun += 1;
-            this.app.save.coins += 1;
+            this.app.save.pilotCoins += 1;
             this.app.persist();
-            this.popups.push({ text: '+1', x: p.x + PILOT.pillarWidth / 2, y: p.coinY ?? this.y, age: 0 });
+            this.app.audio.sfx('coin');
+            const cx = p.x + PILOT.pillarWidth / 2;
+            const cy = p.coinY ?? this.y;
+            this.popups.push({ text: '+1', x: cx, y: cy, age: 0 });
+            this.particles.burst(cx, cy, 14, () => ({
+              vx: rand(-160, 160),
+              vy: rand(-160, 160),
+              drag: 3,
+              life: rand(0.3, 0.6),
+              size: rand(2, 3.5),
+              color: Math.random() < 0.5 ? '#ffe27a' : '#ffffff',
+              shape: 'spark',
+              glow: true,
+              spin: rand(-6, 6),
+            }));
           }
           if (hitsPillar(this.y, p)) {
             this.die();
@@ -248,21 +326,30 @@ export class PilotScene implements Scene {
   // ------------------------------------------------------------ drawing
 
   render(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    if (this.shake > 0) {
+      const s = this.shake * 18;
+      ctx.translate(rand(-s, s), rand(-s, s));
+    }
     drawBackdrop(ctx, this.world, this.scroll, this.t);
 
     const gy = groundTop();
     for (const p of this.pillars) {
       const gapTop = p.gapY - p.gapH / 2;
       const gapBottom = p.gapY + p.gapH / 2;
-      drawPillar(ctx, this.world, p.x, -20, gapTop + 20, true);
-      drawPillar(ctx, this.world, p.x, gapBottom, gy - gapBottom + 10, false);
+      drawPillar(ctx, this.world, p.x, -20, gapTop + 20, true, this.t);
+      drawPillar(ctx, this.world, p.x, gapBottom, gy - gapBottom + 10, false, this.t);
       if (p.coinY !== null && !p.coinTaken) {
-        drawCoin(ctx, p.x + PILOT.pillarWidth / 2, p.coinY, PILOT.coinSize / 2, this.t);
+        const cx = p.x + PILOT.pillarWidth / 2;
+        drawGlow(ctx, cx, p.coinY, 26, 'rgba(255,220,80,0.45)');
+        drawCoin(ctx, cx, p.coinY, PILOT.coinSize / 2, this.t, 'gold');
       }
     }
     drawGround(ctx, this.world, this.scroll);
 
-    drawSkin(ctx, this.app.save.selectedSkin, PILOT.playerX, this.y, PILOT.playerSize, this.rot, this.t);
+    this.particles.render(ctx);
+    const alive = this.state === 'ready' || this.state === 'playing';
+    drawSkin(ctx, this.app.save.selectedSkin, PILOT.playerX, this.y, PILOT.playerSize, this.rot, this.t, alive ? this.stretch : 0);
 
     for (const p of this.popups) {
       drawText(ctx, p.text, p.x, p.y - p.age * 50, {
@@ -272,6 +359,7 @@ export class PilotScene implements Scene {
         alpha: 1 - p.age / 0.8,
       });
     }
+    ctx.restore();
 
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(255,255,255,${this.flash * 0.7})`;
@@ -284,7 +372,7 @@ export class PilotScene implements Scene {
   }
 
   private drawHud(ctx: CanvasRenderingContext2D): void {
-    drawCoinCounter(ctx, this.app.save.coins, W - 16, 44);
+    drawCoinCounter(ctx, this.app.save.pilotCoins, W - 16, 44, 'gold');
 
     if (this.state === 'ready') {
       drawText(ctx, this.world.name, W / 2, 190, {
@@ -292,6 +380,7 @@ export class PilotScene implements Scene {
         weight: 900,
         outline: 'rgba(0,0,0,0.4)',
         outlineWidth: 8,
+        glow: 'rgba(255,255,255,0.6)',
       });
       const pulse = 1 + Math.sin(this.t * 5) * 0.05;
       drawText(ctx, tapHint(this.app.isTouch), W / 2, 470, {
@@ -303,7 +392,7 @@ export class PilotScene implements Scene {
     }
 
     drawText(ctx, String(this.score), W / 2, 100, {
-      size: 72,
+      size: 72 * (1 + this.scorePop * 0.22),
       weight: 900,
       outline: 'rgba(0,0,0,0.4)',
       outlineWidth: 10,
@@ -317,6 +406,7 @@ export class PilotScene implements Scene {
         outline: 'rgba(0,0,0,0.5)',
         outlineWidth: 7,
         alpha: a,
+        glow: 'rgba(124,255,178,0.8)',
       });
     }
   }
@@ -324,23 +414,24 @@ export class PilotScene implements Scene {
   private drawGameOver(ctx: CanvasRenderingContext2D): void {
     ctx.fillStyle = `rgba(0,0,0,${Math.min(0.45, this.timer)})`;
     ctx.fillRect(0, 0, W, H);
+    const slide = (1 - smoothstep(0, 0.35, this.timer)) * 60;
+    ctx.save();
+    ctx.translate(0, slide);
     drawPanel(ctx, 45, 200, 360, 480);
     drawText(ctx, 'Abgestürzt!', W / 2, 250, { size: 32 });
-    drawText(ctx, String(this.score), W / 2, 330, { size: 84, weight: 900, color: '#ffe27a' });
+    drawText(ctx, String(this.score), W / 2, 330, { size: 84, weight: 900, color: '#ffe27a', glow: 'rgba(255,200,60,0.7)' });
     drawText(ctx, this.score === 1 ? 'Punkt' : 'Punkte', W / 2, 382, { size: 20, color: '#cfc8ff' });
-    drawText(
-      ctx,
-      this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.pilotBest}`,
-      W / 2,
-      422,
-      { size: 22, color: this.newBest ? '#7cffb2' : '#ffffff' },
-    );
-    drawText(ctx, `+${this.coinsRun} Münzen`, W / 2, 456, { size: 20, color: '#ffe27a' });
+    drawText(ctx, this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.pilotBest}`, W / 2, 422, {
+      size: 22,
+      color: this.newBest ? '#7cffb2' : '#ffffff',
+    });
+    drawText(ctx, `+${this.coinsRun} Goldmünzen`, W / 2, 456, { size: 20, color: '#ffe27a' });
     if (this.unlocked.length > 0) {
       drawText(ctx, `🔓 Neu: ${this.unlocked.map((w) => w.name).join(', ')}`, W / 2, 492, {
-        size: 18,
+        size: 17,
         color: '#7cffb2',
       });
     }
+    ctx.restore();
   }
 }

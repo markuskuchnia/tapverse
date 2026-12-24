@@ -12,6 +12,9 @@ export const STACK = {
   speedStart: 230,
   speedPerBlock: 5,
   speedMax: 430,
+  /** Blue coins: per perfect block, and a bonus for reaching a new height zone. */
+  coinsPerPerfect: 1,
+  coinsPerZone: 3,
 };
 
 export type StackConfig = typeof STACK;
