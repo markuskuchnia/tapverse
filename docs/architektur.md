@@ -20,6 +20,7 @@ src/
     app.ts                Canvas, Skalierung, Spielschleife, Eingabe, Überblendung zwischen Bildschirmen
     scene.ts              Schnittstellen Scene und AppContext
     storage.ts            Speichern im localStorage, robust gegen kaputte Daten, Umzug von v1
+    update.ts             Neue Version erkennen (version.json) und auf einem Menü-Bildschirm neu laden
     ui.ts                 Text, Buttons (mit Drück-Animation), Glas-Panels, Leuchten, Münzen, Logo
     particles.ts          Partikel (Funken, Splitter, Spritzer, Glitzer)
     color.ts, math.ts     Hilfsfunktionen
@@ -130,3 +131,10 @@ src/
 ## Auf Tablet oder Handy spielen
 
 `npm run dev` startet Vite mit `--host`. Vite zeigt dann eine „Network"-Adresse (z. B. `http://192.168.x.x:5173`). Diese öffnet man auf dem Tablet im selben WLAN.
+
+## Neue Versionen (Home-Bildschirm-App)
+
+- Es gibt bewusst **keinen Service Worker**. Jeder Build bekommt eine Id (auf GitHub der Commit, sonst `local-…`) und schreibt sie nach `version.json` (Plugin in `vite.config.ts`). Die Id steht klein unten auf dem ersten Bildschirm.
+- Das Spiel fragt `version.json` am Cache vorbei ab: beim Start, beim Zurückholen in den Vordergrund und alle 10 Minuten. Ist dort eine andere Id, lädt es neu, sobald ein Bildschirm mit `isMenu` offen ist (Geräteauswahl, Startseite), nie mitten im Spiel. Neu geladen wird `./?v=<id>`, damit keine alte Kopie von `index.html` greift. Pro neuer Id wird nur einmal neu geladen (sessionStorage), so gibt es keine Schleife.
+- Grund: iOS friert eine Home-Bildschirm-App im Hintergrund ein und lädt sie beim Öffnen nicht neu; GitHub Pages erlaubt 10 Minuten Cache für `index.html`.
+- Safari und die Home-Bildschirm-App haben auf iOS getrennte Speicher, also getrennte Münzen und Rekorde. Das lässt sich ohne Accounts nicht ändern.

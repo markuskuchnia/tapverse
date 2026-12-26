@@ -38,6 +38,7 @@ export function tileBox(index: number): Box {
 
 /** Home screen: every game as a tile with a live preview; the last played one glows. */
 export class GameSelectScene implements Scene {
+  readonly isMenu = true;
   private readonly app: AppContext;
   private t = 0;
 

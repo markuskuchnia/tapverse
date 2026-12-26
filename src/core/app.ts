@@ -3,6 +3,7 @@ import type { AudioApi } from '../audio/types';
 import type { AppContext, Direction, Scene } from './scene';
 import { loadSave, writeSave, type SaveData } from './storage';
 import { H, W, setUiClock } from './ui';
+import { UpdateWatcher } from './update';
 
 /** Fixed simulation step: same speed and difficulty on 60 Hz and 120 Hz screens. */
 const STEP = 1 / 120;
@@ -31,6 +32,7 @@ export class App implements AppContext {
   private clock = 0;
   /** Fade-in after a scene change, 1 = fully covered. */
   private fade = 0;
+  private readonly updates = new UpdateWatcher(() => this.scene?.isMenu === true);
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -58,10 +60,12 @@ export class App implements AppContext {
   setScene(scene: Scene): void {
     if (this.scene) this.fade = 1;
     this.scene = scene;
+    if (scene.isMenu) this.updates.menuReached();
   }
 
   start(scene: Scene): void {
     this.setScene(scene);
+    this.updates.start();
     requestAnimationFrame((now) => {
       this.last = now;
       this.frame(now);

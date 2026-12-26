@@ -12,6 +12,7 @@ import {
   fillRoundRect,
   type Button,
 } from '../core/ui';
+import { BUILD_ID } from '../core/update';
 import { GameSelectScene } from './gameSelect';
 
 interface Option {
@@ -30,6 +31,7 @@ const OPTIONS: Option[] = [
 
 /** First screen on every start: how are you playing today? */
 export class DeviceSelectScene implements Scene {
+  readonly isMenu = true;
   private readonly app: AppContext;
   private t = 0;
 
@@ -79,6 +81,8 @@ export class DeviceSelectScene implements Scene {
     drawText(ctx, 'Acht Spiele. Ein Universum.', W / 2, 254, { size: 19, weight: 700, color: THEME.textSoft });
     drawText(ctx, 'Wie spielst du?', W / 2, 352, { size: 26, weight: 900 });
     for (const b of this.buttons()) drawButton(ctx, b);
+    // which version is running (helps to check that a home-screen app got the new one)
+    drawText(ctx, `Version ${BUILD_ID}`, W / 2, 780, { size: 12, weight: 700, color: THEME.textSoft });
   }
 
   /** Pressing space proves there is a keyboard. */
