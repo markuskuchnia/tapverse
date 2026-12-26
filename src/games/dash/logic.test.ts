@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { DASH } from './config';
+import { TRACKS } from '../../audio/music';
 import {
+  ENDLESS,
+  bottomOf,
+  WORLD_MUSIC,
   blockedSpan,
+  fogAlpha,
+  nextZoneStart,
+  worldAt,
+  zoneStart,
   frontAt,
   musicAt,
   newRunner,
@@ -45,13 +53,28 @@ describe('speed, zones and music', () => {
     expect(speedAt(1e6)).toBe(DASH.speedMax);
   });
 
-  it('changes the world and the music by distance', () => {
-    expect(zoneCount(0)).toBe(0);
-    expect(zoneCount(DASH.zoneLength + 1)).toBe(1);
+  it('has ten worlds and then the endless world, never the first world again', () => {
+    expect(worldAt(0)).toBe(0);
+    const starts = DASH.worldStarts;
+    expect(starts.length).toBe(11);
+    for (let i = 1; i < starts.length; i++) {
+      expect(worldAt(starts[i] - 0.01)).toBe(i - 1);
+      expect(worldAt(starts[i] + 0.01)).toBe(i);
+      // later worlds are longer: an achievement
+      if (i > 1) expect(starts[i] - starts[i - 1]).toBeGreaterThan(starts[i - 1] - starts[i - 2]);
+    }
+    expect(worldAt(1e7)).toBe(ENDLESS);
+    expect(zoneCount(starts[ENDLESS] + DASH.endlessLength * 3 + 1)).toBe(ENDLESS + 3);
+    expect(zoneStart(ENDLESS + 2)).toBe(starts[ENDLESS] + DASH.endlessLength * 2);
+    expect(nextZoneStart(10)).toBe(starts[1]);
+  });
+
+  it('every world has its own music from the existing tracks', () => {
     expect(musicAt(0)).toBe('dash-1');
-    expect(musicAt(DASH.zoneLength + 1)).toBe('dash-2');
-    expect(musicAt(DASH.zoneLength * 2 + 1)).toBe('dash-3');
-    expect(musicAt(DASH.zoneLength * 3 + 1)).toBe('dash-1');
+    const ids = DASH.worldStarts.map((s) => musicAt(s + 1));
+    expect(new Set(ids).size).toBe(11);
+    for (const id of ids) expect(TRACKS[id], id).toBeDefined();
+    expect(musicAt(1e7)).toBe(WORLD_MUSIC[ENDLESS]);
   });
 });
 
@@ -108,6 +131,45 @@ describe('runner moves', () => {
     expect(jumps).toBe(1);
   });
 
+  it('a roll lasts a fixed short time, then the runner stands up by itself', () => {
+    const r = newRunner();
+    pushAction(r, 'roll');
+    let rolling = 0;
+    for (let i = 0; i < 240; i++) {
+      stepRunner(r, [], { speed: 15, superJump: false }, DT);
+      if (r.roll > 0) rolling += DT;
+    }
+    expect(rolling).toBeGreaterThan(0.6);
+    expect(rolling).toBeLessThan(0.7);
+    expect(r.roll).toBe(0);
+  });
+
+  it('holding or repeating roll cannot roll forever', () => {
+    const r = newRunner();
+    let standing = 0;
+    let rolls = 0;
+    for (let i = 0; i < 120 * 4; i++) {
+      pushAction(r, 'roll'); // a new roll input every single step
+      if (stepRunner(r, [], { speed: 15, superJump: false }, DT).rolled) rolls++;
+      if (r.roll === 0) standing += DT;
+    }
+    // at most one roll per roll time plus pause, and the runner stands up in between
+    expect(rolls).toBeLessThanOrEqual(Math.ceil(4 / (DASH.rollTime + DASH.rollCooldown)));
+    expect(standing).toBeGreaterThan(0.3);
+  });
+
+  it('spamming roll does not get through a row of bars', () => {
+    const bars = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => ob('bar', 0, 12 + i * 2.6));
+    const r = newRunner();
+    runTo(r, [], 10);
+    let crash = false;
+    for (let i = 0; i < 120 * 3 && !crash; i++) {
+      pushAction(r, 'roll');
+      crash = stepRunner(r, bars, { speed: 15, superJump: false }, DT).crashed !== null;
+    }
+    expect(crash).toBe(true);
+  });
+
   it('rolling in the air drops fast and keeps rolling after the landing', () => {
     const r = newRunner();
     pushAction(r, 'jump');
@@ -141,6 +203,20 @@ describe('obstacles', () => {
     expect(crashed(res)).toBe(false);
   });
 
+  it('the raised hurdle can be jumped over or rolled under', () => {
+    expect(bottomOf(ob('hurdle', 0, 10))).toBeGreaterThan(DASH.rollH);
+    const roll = newRunner();
+    runTo(roll, [], 8);
+    pushAction(roll, 'roll');
+    const a = runTo(roll, [ob('hurdle', 0, 10)], 20);
+    expect(tripped(a) || crashed(a)).toBe(false);
+    const jump = newRunner();
+    runTo(jump, [], 6.5);
+    pushAction(jump, 'jump');
+    const b = runTo(jump, [ob('hurdle', 0, 10)], 20);
+    expect(tripped(b) || crashed(b)).toBe(false);
+  });
+
   it('must roll under a bar', () => {
     expect(crashed(runTo(newRunner(), [ob('bar', 0, 10)], 20))).toBe(true);
     const r = newRunner();
@@ -168,6 +244,98 @@ describe('obstacles', () => {
     expect(crashed(after)).toBe(false);
     expect(after.some((x) => x.landed)).toBe(true);
     expect(r.y).toBe(0);
+  });
+
+  it('jumping anywhere on a ramp never kills, at any speed (start, middle, end)', () => {
+    for (const speed of [14, 20, 29]) {
+      for (const at of [-1.5, -0.5, 0, 0.3, 1, 2, 2.5, 3.5, 4.5, 4.9, 5.2]) {
+        for (const superJump of [false, true]) {
+          const r = newRunner();
+          const list = [ob('ramp', 0, 20, DASH.rampLen), ob('vehicle', 0, 20 + DASH.rampLen, 20)];
+          const res = runTo(r, list, 20 + at, speed, superJump);
+          pushAction(r, 'jump');
+          res.push(...runTo(r, list, 70, speed, superJump));
+          expect(crashed(res), `speed ${speed} jump at ${at}`).toBe(false);
+          expect(r.y).toBe(0);
+          expect(r.grounded).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('jumping twice on a ramp and rolling down onto it is safe', () => {
+    for (const speed of [14, 29]) {
+      const r = newRunner();
+      const list = [ob('ramp', 0, 20, DASH.rampLen), ob('vehicle', 0, 20 + DASH.rampLen, 20)];
+      const res = runTo(r, list, 17, speed);
+      pushAction(r, 'jump');
+      res.push(...runTo(r, list, 20.5, speed));
+      pushAction(r, 'roll'); // fast drop onto the slope
+      res.push(...runTo(r, list, 22, speed));
+      pushAction(r, 'jump');
+      res.push(...runTo(r, list, 60, speed));
+      expect(crashed(res), `speed ${speed}`).toBe(false);
+    }
+  });
+
+  it('a jump from a ramp lands on the roof', () => {
+    const r = newRunner();
+    const list = [ob('ramp', 0, 20, DASH.rampLen), ob('vehicle', 0, 20 + DASH.rampLen, 40)];
+    runTo(r, list, 22, 20);
+    pushAction(r, 'jump');
+    const res = runTo(r, list, 50, 20);
+    expect(crashed(res)).toBe(false);
+    const landing = res.find((x) => x.landed);
+    expect(landing?.landY).toBeCloseTo(DASH.vehicleH);
+    expect(r.y).toBeCloseTo(DASH.vehicleH);
+  });
+
+  it('jumps on the roof and lands on the roof again', () => {
+    const r = newRunner();
+    const list = [ob('ramp', 0, 10, DASH.rampLen), ob('vehicle', 0, 15, 50)];
+    runTo(r, list, 25, 25);
+    pushAction(r, 'jump');
+    const res = runTo(r, list, 45, 25);
+    expect(crashed(res)).toBe(false);
+    expect(res.some((x) => x.landed && Math.abs(x.landY - DASH.vehicleH) < 0.01)).toBe(true);
+  });
+
+  it('a jump next to a vehicle lands beside it without harm', () => {
+    for (const lane of [-1, 1]) {
+      const r = newRunner();
+      const list = [ob('vehicle', lane, 5, 60), ob('ramp', -lane, 15, DASH.rampLen), ob('vehicle', -lane, 20, 20)];
+      runTo(r, list, 10, 22);
+      for (let k = 0; k < 4; k++) {
+        pushAction(r, 'jump');
+        const res = runTo(r, list, r.z + 9, 22);
+        expect(crashed(res) || bumped(res) || tripped(res)).toBe(false);
+      }
+      runTo(r, list, r.z + 12, 22);
+      expect(r.y).toBe(0);
+    }
+  });
+
+  it('jumping off a roof sideways lands on the ground beside the vehicle', () => {
+    const r = newRunner();
+    const list = [ob('ramp', 0, 10, DASH.rampLen), ob('vehicle', 0, 15, 40)];
+    runTo(r, list, 25, 20);
+    pushAction(r, 'jump');
+    runTo(r, list, 26, 20);
+    pushAction(r, 'right');
+    const res = runTo(r, list, 50, 20);
+    expect(crashed(res) || bumped(res)).toBe(false);
+    expect(runnerLane(r)).toBe(1);
+    expect(r.y).toBe(0);
+  });
+
+  it('switching onto the low end of a ramp from the side lifts the runner onto it', () => {
+    const r = newRunner();
+    const list = [ob('ramp', 1, 10, DASH.rampLen), ob('vehicle', 1, 10 + DASH.rampLen, 20)];
+    runTo(r, list, 9.5, 15);
+    pushAction(r, 'right');
+    const res = runTo(r, list, 30, 15);
+    expect(crashed(res) || bumped(res)).toBe(false);
+    expect(r.y).toBeCloseTo(DASH.vehicleH);
   });
 
   it('bounces back from the side of a vehicle and stumbles', () => {
@@ -202,6 +370,15 @@ describe('obstacles', () => {
     runTo(r, [], 10);
     pushAction(r, 'left');
     expect(crashed(runTo(r, [m], 80))).toBe(false);
+  });
+});
+
+describe('fog', () => {
+  it('fades in with the distance instead of popping up', () => {
+    expect(fogAlpha(10)).toBe(1);
+    expect(fogAlpha(DASH.far - DASH.fogLength)).toBe(1);
+    expect(fogAlpha(DASH.far - DASH.fogLength / 2)).toBeCloseTo(0.5);
+    expect(fogAlpha(DASH.far)).toBe(0);
   });
 });
 
@@ -261,6 +438,75 @@ describe('a run', () => {
     sim.active.magnet = 10;
     for (let i = 0; i < 200; i++) sim.step(DT);
     expect(sim.coinsRun).toBe(2);
+  });
+
+  it('the jetpack flies high over everything, collects air coins and lands safely', () => {
+    const sim = new DashSim(8);
+    sim.obstacles.length = 0;
+    sim.coins.length = 0;
+    sim.powers.length = 0;
+    sim.powers.push({ kind: 'jetpack', lane: 0, z: 10, y: 1, taken: false });
+    for (let i = 0; i < 120 && !sim.flying; i++) sim.step(DT);
+    expect(sim.flying).toBe(true);
+    const airCoins = sim.coins.filter((c) => c.y > DASH.flyY).length;
+    expect(airCoins).toBeGreaterThan(20);
+    // a wall of blocks and vehicles below: no harm while flying
+    const z = sim.runner.z;
+    for (let k = 0; k < 6; k++) for (const lane of [-1, 0, 1]) sim.obstacles.push(ob('block', lane, z + 20 + k * 12));
+    let top = 0;
+    for (let i = 0; i < 120 * 4; i++) {
+      // steer along the coin trail like a player
+      const next = sim.coins.find((c) => !c.taken && c.z > sim.runner.z + 1);
+      const r = sim.runner;
+      if (next && r.switchT >= 1 && next.lane !== r.lane) sim.input(next.lane < r.lane ? 'left' : 'right');
+      sim.step(DT);
+      top = Math.max(top, sim.runner.y);
+    }
+    expect(top).toBeGreaterThan(DASH.flyY - 0.2);
+    expect(sim.over).toBeNull();
+    expect(sim.coinsRun).toBeGreaterThan(airCoins * 0.4);
+    // landing: a row of bars where it comes down is smashed, not deadly
+    const land = sim.runner.z + sim.speed * (sim.active.jetpack + 0.6);
+    for (const lane of [-1, 0, 1]) sim.obstacles.push(ob('bar', lane, land), ob('hurdle', lane, land + 6));
+    let landed = false;
+    for (let i = 0; i < 120 * 6 && !sim.over; i++) {
+      sim.step(DT);
+      if (sim.events.some((e) => e.type === 'land')) landed = true;
+      sim.events = [];
+    }
+    expect(landed).toBe(true);
+    expect(sim.over).toBeNull();
+    expect(sim.runner.y).toBe(0);
+    expect(sim.stats.jetpacks).toBe(1);
+  });
+
+  it('lands in a lane without an oncoming vehicle', () => {
+    const sim = new DashSim(9);
+    sim.obstacles.length = 0;
+    sim.powers.length = 0;
+    sim.powers.push({ kind: 'jetpack', lane: 0, z: 10, y: 1, taken: false });
+    for (let i = 0; i < 120 * 2; i++) sim.step(DT);
+    expect(sim.flying).toBe(true);
+    const landZ = sim.runner.z + sim.speed * (sim.active.jetpack + DASH.flyDescend);
+    sim.obstacles.push(ob('vehicle', 0, landZ + 40, 14, true), ob('bar', -1, landZ + 2));
+    for (let i = 0; i < 120 * 8 && !sim.over; i++) sim.step(DT);
+    expect(sim.over).toBeNull();
+    expect(sim.runner.lane).toBe(1);
+  });
+
+  it('counts jumps, rolls and roof landings for the quests', () => {
+    const sim = new DashSim(10);
+    sim.obstacles.length = 0;
+    sim.obstacles.push(ob('ramp', 0, 30, DASH.rampLen), ob('vehicle', 0, 35, 30));
+    sim.input('jump');
+    for (let i = 0; i < 120; i++) sim.step(DT);
+    sim.input('roll');
+    for (let i = 0; i < 120 * 2; i++) sim.step(DT);
+    sim.input('jump');
+    for (let i = 0; i < 120; i++) sim.step(DT);
+    expect(sim.stats.jumps).toBe(2);
+    expect(sim.stats.rolls).toBe(1);
+    expect(sim.stats.roofs).toBeGreaterThanOrEqual(1);
   });
 
   it('collects a power-up and its timer runs out', () => {

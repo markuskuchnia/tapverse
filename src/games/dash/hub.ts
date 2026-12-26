@@ -9,13 +9,17 @@ import {
   drawGlassCard,
   drawMenuBackground,
   drawText,
+  fillRoundRect,
   roundRect,
   type Button,
 } from '../../core/ui';
 import { audioButtons } from '../../scenes/common';
 import { GameSelectScene } from '../../scenes/gameSelect';
+import { drawDrone, findDrone } from './drones';
 import { musicAt } from './logic';
+import { drawPet, findPet } from './pets';
 import { drawStreetPreview } from './preview';
+import { QUESTS, questDone } from './quests';
 import { findRunner } from './runners';
 import { DashScene } from './scene';
 import { dashShop } from './shop';
@@ -41,19 +45,30 @@ export class DashHubScene implements Scene {
       backButton(() => this.onBack()),
       ...audioButtons(this.app, 78, 18),
       {
-        x: 75,
-        y: 566,
-        w: 300,
-        h: 62,
-        label: '🎨 Läufer',
+        x: 40,
+        y: 580,
+        w: 178,
+        h: 60,
+        label: '🛒 Shop',
+        size: 24,
         color: '#4dd8ff',
         onClick: () => this.app.setScene(dashShop(this.app)),
       },
       {
+        x: 232,
+        y: 580,
+        w: 178,
+        h: 60,
+        label: '🎯 Aufgaben',
+        size: 22,
+        color: '#7cff4d',
+        onClick: () => this.app.setScene(dashShop(this.app, 'quests')),
+      },
+      {
         x: 75,
-        y: 648,
+        y: 656,
         w: 300,
-        h: 84,
+        h: 80,
         label: "Los geht's!",
         sub: this.app.isTouch ? undefined : 'Leertaste',
         size: 32,
@@ -76,22 +91,54 @@ export class DashHubScene implements Scene {
       outlineWidth: 10,
       glow: 'rgba(255,194,26,0.8)',
     });
-    drawText(ctx, `🏆 Rekord: ${this.app.save.dash.best}`, W / 2, 158, {
-      size: 20,
+    const save = this.app.save.dash;
+    // the overall high score, big and clear before the start
+    fillRoundRect(ctx, 80, 136, W - 160, 52, 18, 'rgba(6,16,28,0.55)');
+    drawText(ctx, `🏆 Rekord: ${save.best}`, W / 2, 163, {
+      size: 26,
+      weight: 900,
       color: '#ffe27a',
       outline: 'rgba(0,0,0,0.4)',
     });
 
-    const card = { x: 40, y: 186, w: 370, h: 330 };
+    const card = { x: 40, y: 200, w: 370, h: 300 };
     drawGlassCard(ctx, card.x, card.y, card.w, card.h, 26, ACCENT, true);
     const inner = { x: card.x + 10, y: card.y + 10, w: card.w - 20, h: card.h - 20 };
     ctx.save();
     roundRect(ctx, inner.x, inner.y, inner.w, inner.h, 18);
     ctx.clip();
-    drawStreetPreview(ctx, inner, this.t, { runner: this.app.save.dash.selected, facing: 'front', runnerScale: 0.62 });
+    drawStreetPreview(ctx, inner, this.t, { runner: save.selected, facing: 'front', runnerScale: 0.62 });
+    // the pet runs beside the runner, the drone hovers behind
+    const pet = findPet(save.picks.pet ?? 'none');
+    const groundY = inner.y + inner.h - 14;
+    if (pet.id !== 'none') {
+      const size = pet.fly ? 62 : Math.min(120, 66 / pet.height);
+      drawPet(ctx, pet.id, inner.x + inner.w * 0.78, groundY, size, { facing: 'front', pose: 'run', phase: this.t * 10, t: this.t });
+    }
+    drawDrone(ctx, save.picks.drone ?? 'classic', inner.x + inner.w * 0.22, inner.y + 70 + Math.sin(this.t * 2) * 6, 48, {
+      facing: 'front',
+      t: this.t,
+      alert: false,
+      grab: 0,
+      tilt: Math.sin(this.t * 1.1) * 0.1,
+      pitch: 0,
+    });
     ctx.restore();
-    const runner = findRunner(this.app.save.dash.selected);
-    drawText(ctx, runner.name, W / 2, 540, { size: 22, weight: 900, outline: 'rgba(0,0,0,0.5)', outlineWidth: 6 });
+    const runner = findRunner(save.selected);
+    drawText(ctx, runner.name, W / 2, 522, { size: 22, weight: 900, outline: 'rgba(0,0,0,0.5)', outlineWidth: 6 });
+    const drone = findDrone(save.picks.drone ?? 'classic').name;
+    drawText(ctx, pet.id === 'none' ? `Drohne: ${drone}` : `Drohne: ${drone} · Haustier: ${pet.name}`, W / 2, 545, {
+      size: 13,
+      weight: 700,
+      color: THEME.textSoft,
+    });
+    const world = Math.min(11, Math.max(1, save.progress['best-world'] ?? 1));
+    const quests = QUESTS.filter((q) => questDone(save, q.id)).length;
+    drawText(ctx, `Weiteste Welt: ${world > 10 ? 'Endlos' : `${world}/10`} · Aufgaben: ${quests}/${QUESTS.length}`, W / 2, 563, {
+      size: 13,
+      weight: 700,
+      color: '#9fe8ff',
+    });
 
     drawCoinCounter(ctx, this.app.save.dash.coins, W - 16, 44, 'silver');
     for (const b of this.buttons()) drawButton(ctx, b);

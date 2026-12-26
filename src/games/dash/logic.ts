@@ -23,16 +23,58 @@ export function speedAt(z: number): number {
   return Math.min(DASH.speedMax, DASH.speedStart + Math.max(0, z) * DASH.speedGain);
 }
 
-/** Number of the world zone (counts up forever). */
-export function zoneCount(z: number): number {
-  return Math.max(0, Math.floor(z / DASH.zoneLength));
+export const WORLD_COUNT = DASH.worldStarts.length; // 11: ten worlds and the endless world
+export const ENDLESS = WORLD_COUNT - 1;
+
+/** World at a distance: 0..9 are the ten worlds, 10 is the endless world. */
+export function worldAt(z: number): number {
+  const starts = DASH.worldStarts;
+  for (let i = starts.length - 1; i > 0; i--) if (z >= starts[i]) return i;
+  return 0;
 }
 
-export const MUSIC = ['dash-1', 'dash-2', 'dash-3'] as const;
+/** Start of a "zone": a world, or one color variation of the endless world. Counts up forever. */
+export function zoneCount(z: number): number {
+  const w = worldAt(z);
+  if (w < ENDLESS) return w;
+  return ENDLESS + Math.floor((z - DASH.worldStarts[ENDLESS]) / DASH.endlessLength);
+}
 
-/** Music by distance: trap, then house, then electro, then again. */
+/** Where zone n starts. */
+export function zoneStart(n: number): number {
+  if (n <= 0) return 0;
+  if (n < ENDLESS) return DASH.worldStarts[n];
+  return DASH.worldStarts[ENDLESS] + (n - ENDLESS) * DASH.endlessLength;
+}
+
+/** Where the zone after the one at z starts. */
+export function nextZoneStart(z: number): number {
+  return zoneStart(zoneCount(z) + 1);
+}
+
+/** Endless color variation at z (0 in the normal worlds). */
+export function endlessVariant(z: number): number {
+  return Math.max(0, zoneCount(z) - ENDLESS);
+}
+
+/** Music of each world (existing tracks from audio/music.ts). */
+export const WORLD_MUSIC: readonly string[] = [
+  'dash-1',
+  'dash-3',
+  'pilot-desert',
+  'dash-2',
+  'pilot-jungle',
+  'pilot-candy',
+  'pilot-volcano',
+  'beat-5',
+  'beat-2',
+  'pilot-space',
+  'beat-4',
+];
+
+/** Music by distance: every world has its own track. */
 export function musicAt(z: number): string {
-  return MUSIC[zoneCount(z) % MUSIC.length];
+  return WORLD_MUSIC[worldAt(z)];
 }
 
 export function laneX(lane: number): number {
@@ -85,8 +127,9 @@ export function topAt(o: Obstacle, depth: number): number {
   }
 }
 
+/** Lower edge: bars and hurdles are raised and leave a gap to roll through. */
 export function bottomOf(o: Obstacle): number {
-  return o.kind === 'bar' ? DASH.barBottom : 0;
+  return o.kind === 'bar' ? DASH.barBottom : o.kind === 'hurdle' ? DASH.hurdleBottom : 0;
 }
 
 /** Can be stood on. */
@@ -116,6 +159,11 @@ export function obstacleDepth(kind: ObstacleKind): number {
   }
 }
 
+/** How fast the slope of a ramp rises under a runner at this speed (units per second). */
+export function rampRise(speed: number): number {
+  return (speed * DASH.vehicleH) / DASH.rampLen;
+}
+
 // ---------------------------------------------------------------- pickups
 
 export interface Coin {
@@ -125,10 +173,12 @@ export interface Coin {
   taken: boolean;
   /** Pulled by the magnet: 0 = no, then grows to 1 while it flies to the runner. */
   pull: number;
+  /** Coins of a jetpack trail appear with a short fade (seconds since they appeared); undefined = always there. */
+  born?: number;
 }
 
-export type PowerKind = 'magnet' | 'jump' | 'shield' | 'double';
-export const POWER_KINDS: readonly PowerKind[] = ['magnet', 'jump', 'shield', 'double'];
+export type PowerKind = 'magnet' | 'jump' | 'shield' | 'double' | 'jetpack';
+export const POWER_KINDS: readonly PowerKind[] = ['magnet', 'jump', 'shield', 'double', 'jetpack'];
 
 export interface PowerItem {
   kind: PowerKind;
@@ -168,6 +218,12 @@ export interface Runner {
   roll: number;
   /** Rolling started in the air: keeps rolling until the landing. */
   rollHold: boolean;
+  /** Pause after a roll before the next roll can start. */
+  rollCool: number;
+  /** > 0 while running up a ramp: how fast the ground rises (units per second). */
+  slope: number;
+  /** Coming down slowly after a jetpack flight. */
+  glide: boolean;
   buffered: Action | null;
   bufferAge: number;
 }
@@ -185,6 +241,9 @@ export function newRunner(z = 0, lane = 0): Runner {
     airTime: 0,
     roll: 0,
     rollHold: false,
+    rollCool: 0,
+    slope: 0,
+    glide: false,
     buffered: null,
     bufferAge: 0,
   };
@@ -202,6 +261,8 @@ export function runnerLane(r: Runner): number {
 export interface StepOptions {
   speed: number;
   superJump: boolean;
+  /** Flying with the jetpack: high above the track, no jumping or rolling. */
+  fly?: boolean;
 }
 
 export interface StepResult {
@@ -209,6 +270,8 @@ export interface StepResult {
   landed: boolean;
   /** Fall height of the landing. */
   landSpeed: number;
+  /** Height of the surface landed on (> 0 = a roof, a block ...). */
+  landY: number;
   rolled: boolean;
   switched: boolean;
   /** Tried to switch beyond the outer lane. */
@@ -226,6 +289,7 @@ function emptyResult(): StepResult {
     jumped: false,
     landed: false,
     landSpeed: 0,
+    landY: 0,
     rolled: false,
     switched: false,
     edge: false,
@@ -241,7 +305,17 @@ export function pushAction(r: Runner, a: Action): void {
   r.bufferAge = 0;
 }
 
-function tryAction(r: Runner, a: Action, superJump: boolean, res: StepResult): boolean {
+/** Start speed of a jump. On a ramp the jump follows the slope, so the runner never sinks into it. */
+export function jumpSpeed(r: Runner, superJump: boolean): number {
+  const base = superJump ? DASH.superJumpV : DASH.jumpV;
+  if (r.slope <= 0) return base;
+  // like a normal jump measured from the roof: the same height above the roof as a jump from the roof
+  const toRoof = Math.max(0, DASH.vehicleH - r.y);
+  const fromRoof = Math.sqrt(base * base + 2 * DASH.gravity * toRoof);
+  return Math.max(base, Math.min(base + r.slope, fromRoof));
+}
+
+function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult): boolean {
   switch (a) {
     case 'left':
     case 'right': {
@@ -258,9 +332,11 @@ function tryAction(r: Runner, a: Action, superJump: boolean, res: StepResult): b
       return true;
     }
     case 'jump': {
+      if (o.fly || r.glide) return true; // nothing to do in the air with the jetpack
       if (!r.grounded && r.airTime > DASH.coyote) return false;
-      r.vy = superJump ? DASH.superJumpV : DASH.jumpV;
+      r.vy = jumpSpeed(r, o.superJump);
       r.grounded = false;
+      r.slope = 0;
       r.airTime = DASH.coyote + 1;
       r.roll = 0;
       r.rollHold = false;
@@ -268,10 +344,14 @@ function tryAction(r: Runner, a: Action, superJump: boolean, res: StepResult): b
       return true;
     }
     case 'roll': {
+      if (o.fly) return true;
+      // one roll at a time: a new one only after the last one ended and a short pause
+      if (r.roll > 0 || r.rollCool > 0) return false;
       r.roll = DASH.rollTime;
       if (!r.grounded) {
         r.vy = Math.min(r.vy, -DASH.fastDrop);
         r.rollHold = true;
+        r.glide = false;
       }
       res.rolled = true;
       return true;
@@ -293,7 +373,7 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
 
   // input
   if (r.buffered) {
-    if (tryAction(r, r.buffered, o.superJump, res)) {
+    if (tryAction(r, r.buffered, o, res)) {
       r.buffered = null;
     } else {
       r.bufferAge += dt;
@@ -311,17 +391,37 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
   r.z += o.speed * dt;
 
   // up and down
-  if (!r.grounded) {
-    r.vy -= DASH.gravity * dt;
+  if (o.fly) {
+    // jetpack: rise smoothly to the flight height and stay there
+    r.grounded = false;
+    r.slope = 0;
+    r.roll = 0;
+    r.rollHold = false;
+    r.glide = true;
+    r.airTime = DASH.coyote + 1;
+    const target = (DASH.flyY - r.y) * (2.2 / DASH.flyRise);
+    r.vy += (target - r.vy) * Math.min(1, dt * 10);
+    r.y += r.vy * dt;
+  } else if (!r.grounded) {
+    // after a flight: a slow glide down (until a roll makes it fast)
+    const g = r.glide ? DASH.gravity * 0.32 : DASH.gravity;
+    r.vy -= g * dt;
+    if (r.glide) r.vy = Math.max(r.vy, -7);
     r.y += r.vy * dt;
     r.airTime += dt;
   }
-  if (r.roll > 0 && (r.grounded || !r.rollHold)) r.roll = Math.max(0, r.roll - dt);
+  if (r.roll > 0 && (r.grounded || !r.rollHold)) {
+    r.roll = Math.max(0, r.roll - dt);
+    if (r.roll === 0) r.rollCool = DASH.rollCooldown;
+  } else if (r.roll === 0 && r.rollCool > 0) {
+    r.rollCool = Math.max(0, r.rollCool - dt);
+  }
 
   // collisions in the current lane
   const lane = runnerLane(r);
   const h = r.roll > 0 ? DASH.rollH : DASH.runnerH;
   let support = 0;
+  let onRamp = false;
   for (const ob of obstacles) {
     if (ob.lane !== lane) continue;
     const front = frontAt(ob, r.z);
@@ -329,6 +429,21 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
     const depth = r.z - front;
     const top = topAt(ob, depth);
     const bottom = bottomOf(ob);
+    if (ob.kind === 'ramp') {
+      // A ramp is a slope: running or flying into it from behind always lifts the runner onto it.
+      // Only from the side, with the slope much higher than the feet, it is a wall.
+      if (prevLane === lane || r.y >= top - DASH.rampSideLift) {
+        support = Math.max(support, top);
+        if (r.y < top) r.y = top;
+        onRamp = true;
+        continue;
+      }
+      res.bumped = ob;
+      r.fromLane = r.lane;
+      r.lane = prevLane;
+      r.switchT = 1 - r.switchT;
+      return res;
+    }
     if (hasSurface(ob) && r.y >= top - DASH.stepUp) {
       support = Math.max(support, top);
       continue;
@@ -351,25 +466,32 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
   }
 
   // standing, stepping up, falling, landing
-  if (r.grounded) {
+  const rise = onRamp ? rampRise(o.speed) : 0;
+  if (o.fly) {
+    // flying: nothing to stand on
+  } else if (r.grounded) {
     if (support < r.y - 0.02) {
       r.grounded = false;
-      r.vy = 0;
+      r.vy = onRamp ? 0 : Math.min(0, r.vy);
       r.airTime = 0;
     } else {
       r.y = support;
     }
-  } else if (r.vy <= 0 && r.y <= support) {
+  } else if (r.y <= support && r.vy <= rise) {
+    // Landing. On a ramp this also catches a runner whose jump was slower than the rising slope.
     res.landed = true;
-    res.landSpeed = -r.vy;
+    res.landSpeed = Math.max(0, -r.vy);
+    res.landY = support;
     r.y = support;
     r.vy = 0;
     r.grounded = true;
+    r.glide = false;
     if (r.rollHold) {
       r.rollHold = false;
       r.roll = DASH.rollTime;
     }
   }
+  r.slope = r.grounded && onRamp && support < DASH.vehicleH ? rise : 0;
   return res;
 }
 
@@ -383,4 +505,9 @@ export function distancePoints(units: number, multiplier: number): number {
 /** Second stumble within the window: caught. */
 export function isCaught(timeSinceLastStumble: number): boolean {
   return timeSinceLastStumble < DASH.stumbleWindow;
+}
+
+/** Fog: 1 = fully visible, 0 = hidden. dist = distance from the camera to the nearest visible point. */
+export function fogAlpha(dist: number): number {
+  return 1 - clamp01((dist - (DASH.far - DASH.fogLength)) / DASH.fogLength);
 }

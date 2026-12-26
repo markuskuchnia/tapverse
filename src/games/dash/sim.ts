@@ -6,11 +6,14 @@ import { DASH } from './config';
 import {
   POWER_KINDS,
   frontAt,
+  hasSurface,
   newRunner,
   pushAction,
+  runnerLane,
   speedAt,
   stepRunner,
   touches,
+  worldAt,
   zoneCount,
   type Action,
   type Coin,
@@ -24,7 +27,7 @@ import { TrackGen } from './track';
 
 export type SimEvent =
   | { type: 'jump' }
-  | { type: 'land'; speed: number }
+  | { type: 'land'; speed: number; y: number }
   | { type: 'roll' }
   | { type: 'switch' }
   | { type: 'bump' }
@@ -32,11 +35,28 @@ export type SimEvent =
   | { type: 'caught' }
   | { type: 'crash'; kind: ObstacleKind }
   | { type: 'shield'; obstacle: Obstacle }
+  /** Landing after a jetpack flight smashed something (no harm done). */
+  | { type: 'smash'; obstacle: Obstacle }
   | { type: 'coin'; coin: Coin }
   | { type: 'power'; kind: PowerKind; item: PowerItem }
+  | { type: 'jetpackEnd' }
   | { type: 'zone'; zone: number };
 
 export type EndReason = 'crash' | 'caught';
+
+/** Counters of one run (for the quests). */
+export interface RunStats {
+  jumps: number;
+  rolls: number;
+  powers: number;
+  jetpacks: number;
+  roofs: number;
+  shields: number;
+  /** Longest distance without a stumble. */
+  clean: number;
+}
+
+const COIN_FLY_Y = DASH.flyY + 0.9;
 
 export class DashSim {
   readonly runner: Runner;
@@ -45,7 +65,8 @@ export class DashSim {
   readonly powers: PowerItem[] = [];
   /** Knocked-over hurdles and smashed obstacles, with the time it happened. */
   readonly broken = new Map<Obstacle, number>();
-  readonly active: Record<PowerKind, number> = { magnet: 0, jump: 0, shield: 0, double: 0 };
+  readonly active: Record<PowerKind, number> = { magnet: 0, jump: 0, shield: 0, double: 0, jetpack: 0 };
+  readonly stats: RunStats = { jumps: 0, rolls: 0, powers: 0, jetpacks: 0, roofs: 0, shields: 0, clean: 0 };
   events: SimEvent[] = [];
   score = 0;
   coinsRun = 0;
@@ -53,18 +74,27 @@ export class DashSim {
   /** Time since the last stumble. */
   sinceStumble = Infinity;
   over: EndReason | null = null;
-  /** No crashes for a moment after the shield popped. */
-  private safe = 0;
+  /** No crashes for a moment after the shield popped or after a jetpack landing. */
+  safe = 0;
   private readonly gen: TrackGen;
   private zone: number;
   private readonly solid: Obstacle[] = [];
   private pruneTimer = 0;
+  private cleanFrom: number;
+  /** Lane chosen for a safe landing after a jetpack flight (null = no landing going on). */
+  private landLane: number | null = null;
 
   constructor(seed: number, startZ = 0) {
     this.runner = newRunner(startZ, 0);
     this.gen = new TrackGen(seed, startZ);
     this.zone = zoneCount(startZ);
-    this.gen.fill(startZ + DASH.far + 30, this);
+    this.cleanFrom = startZ;
+    this.gen.fill(this.genTarget(), this);
+  }
+
+  /** The track is always generated far beyond the view distance, so nothing pops up in view. */
+  private genTarget(): number {
+    return this.runner.z + DASH.far + DASH.genAhead;
   }
 
   get speed(): number {
@@ -73,6 +103,14 @@ export class DashSim {
 
   get multiplier(): number {
     return this.active.double > 0 ? 2 : 1;
+  }
+
+  get world(): number {
+    return worldAt(this.runner.z);
+  }
+
+  get flying(): boolean {
+    return this.active.jetpack > 0;
   }
 
   /** The drone is close behind: at the start and after a stumble. */
@@ -90,9 +128,11 @@ export class DashSim {
     this.time += dt;
     this.sinceStumble += dt;
     this.safe = Math.max(0, this.safe - dt);
+    const wasFlying = this.active.jetpack > 0;
     for (const k of POWER_KINDS) this.active[k] = Math.max(0, this.active[k] - dt);
+    if (wasFlying && this.active.jetpack === 0) this.startLanding();
 
-    this.gen.fill(r.z + DASH.far + 30, this);
+    this.gen.fill(this.genTarget(), this);
 
     // obstacles that matter right now
     this.solid.length = 0;
@@ -103,34 +143,60 @@ export class DashSim {
       this.solid.push(o);
     }
 
+    if (this.landLane !== null) this.steerToLanding();
+
     const prevZ = r.z;
-    const res = stepRunner(r, this.solid, { speed: this.speed, superJump: this.active.jump > 0 }, dt);
+    const wasGliding = r.glide;
+    const res = stepRunner(r, this.solid, { speed: this.speed, superJump: this.active.jump > 0, fly: this.flying }, dt);
     this.score += (r.z - prevZ) * this.multiplier;
 
-    if (res.jumped) this.events.push({ type: 'jump' });
-    if (res.rolled) this.events.push({ type: 'roll' });
+    if (res.jumped) {
+      this.stats.jumps++;
+      this.events.push({ type: 'jump' });
+    }
+    if (res.rolled) {
+      this.stats.rolls++;
+      this.events.push({ type: 'roll' });
+    }
     if (res.switched) this.events.push({ type: 'switch' });
-    if (res.landed) this.events.push({ type: 'land', speed: res.landSpeed });
+    if (res.landed) {
+      if (res.landY >= DASH.vehicleH - 0.01 && res.landSpeed > 1) this.stats.roofs++;
+      if (wasGliding || this.landLane !== null) {
+        // landing after a flight: a moment of safety
+        this.safe = Math.max(this.safe, DASH.landSafe);
+        this.landLane = null;
+      }
+      this.events.push({ type: 'land', speed: res.landSpeed, y: res.landY });
+    }
+    const protectedNow = this.safe > 0 || this.flying || wasGliding;
     if (res.tripped) {
       this.broken.set(res.tripped, this.time);
-      this.stumble();
+      if (protectedNow) this.events.push({ type: 'smash', obstacle: res.tripped });
+      else this.stumble();
     }
     if (res.bumped) {
       this.events.push({ type: 'bump' });
-      this.stumble();
+      if (!protectedNow) this.stumble();
     }
     if (res.crashed) {
-      if (this.active.shield > 0 || this.safe > 0) {
-        if (this.active.shield > 0) this.events.push({ type: 'shield', obstacle: res.crashed });
-        this.active.shield = 0;
-        this.safe = 0.8;
+      if (this.active.shield > 0 || protectedNow) {
+        if (protectedNow) {
+          this.events.push({ type: 'smash', obstacle: res.crashed });
+        } else {
+          this.events.push({ type: 'shield', obstacle: res.crashed });
+          this.stats.shields++;
+          this.active.shield = 0;
+          this.safe = 0.8;
+        }
         this.broken.set(res.crashed, this.time);
+        this.dropCoins(res.crashed);
       } else {
         this.over = 'crash';
         this.events.push({ type: 'crash', kind: res.crashed.kind });
       }
     }
     if (this.over) return;
+    this.stats.clean = Math.max(this.stats.clean, r.z - this.cleanFrom);
 
     this.collect(dt);
 
@@ -142,7 +208,16 @@ export class DashSim {
     this.prune();
   }
 
+  /** Coins that lay on a smashed vehicle fall down to running height. */
+  private dropCoins(o: Obstacle): void {
+    for (const c of this.coins) {
+      if (c.taken || c.lane !== o.lane || c.y < 1.5) continue;
+      if (c.z >= o.z - 0.5 && c.z <= o.z + o.len + 0.5) c.y = 1;
+    }
+  }
+
   private stumble(): void {
+    this.cleanFrom = this.runner.z;
     if (this.sinceStumble < DASH.stumbleWindow) {
       this.over = 'caught';
       this.events.push({ type: 'caught' });
@@ -152,11 +227,74 @@ export class DashSim {
     this.events.push({ type: 'stumble' });
   }
 
+  // ------------------------------------------------------------ jetpack
+
+  private startFlight(): void {
+    const r = this.runner;
+    this.stats.jetpacks++;
+    this.landLane = null;
+    r.roll = 0;
+    r.rollHold = false;
+    // a coin trail in the air, snaking between the lanes
+    const v = this.speed;
+    const from = r.z + 16;
+    const to = r.z + v * (DASH.powerTime.jetpack - 0.8);
+    let lane = runnerLane(r);
+    let z = from;
+    let hold = 0;
+    while (z < to) {
+      this.coins.push({ lane, z, y: COIN_FLY_Y, taken: false, pull: 0, born: 0 });
+      z += 2.2;
+      if (++hold > 7 && Math.random() < 0.18) {
+        const next = lane + (lane === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(lane));
+        lane = Math.max(-1, Math.min(1, next));
+        hold = 0;
+      }
+    }
+  }
+
+  /** Is a lane free for landing around z? Small things or bars there, or an oncoming vehicle, make it unsafe. */
+  laneSafeAt(lane: number, z: number): boolean {
+    for (const o of this.obstacles) {
+      if (o.lane !== lane || this.broken.has(o)) continue;
+      const f = frontAt(o, z);
+      if (o.moving) {
+        if (f + o.len > z - 2) return false;
+        continue;
+      }
+      if (f > z + 16 || f + o.len < z - 3) continue;
+      if (!hasSurface(o) || o.kind === 'ramp') return false;
+    }
+    return true;
+  }
+
+  private startLanding(): void {
+    const r = this.runner;
+    const landZ = r.z + this.speed * DASH.flyDescend;
+    const here = r.lane;
+    const order = [here, here - 1, here + 1, here - 2, here + 2].filter((l) => l >= -1 && l <= 1);
+    this.landLane = order.find((l) => this.laneSafeAt(l, landZ)) ?? here;
+    this.events.push({ type: 'jetpackEnd' });
+  }
+
+  private steerToLanding(): void {
+    const r = this.runner;
+    if (this.landLane === null) return;
+    if (r.grounded) {
+      this.landLane = null;
+      return;
+    }
+    if (r.switchT >= 1 && r.lane !== this.landLane && !r.buffered) pushAction(r, this.landLane < r.lane ? 'left' : 'right');
+  }
+
+  // ------------------------------------------------------------ pickups
+
   private collect(dt: number): void {
     const r = this.runner;
     const magnet = this.active.magnet > 0;
     for (const c of this.coins) {
       if (c.taken) continue;
+      if (c.born !== undefined) c.born += dt;
       if (c.pull > 0) {
         c.pull = Math.min(1, c.pull + dt * 5);
         if (c.pull >= 1) this.takeCoin(c);
@@ -168,8 +306,11 @@ export class DashSim {
     }
     for (const p of this.powers) {
       if (p.taken || !touches(r, p.lane, p.z, p.y)) continue;
+      if (p.kind === 'jetpack' && this.flying) continue;
       p.taken = true;
+      this.stats.powers++;
       this.active[p.kind] = DASH.powerTime[p.kind];
+      if (p.kind === 'jetpack') this.startFlight();
       this.events.push({ type: 'power', kind: p.kind, item: p });
     }
   }
@@ -194,8 +335,11 @@ export class DashSim {
           this.broken.delete(o);
         }
       }
-      for (let i = this.coins.length - 1; i >= 0; i--) if (this.coins[i].z < behind && this.coins[i].pull === 0) this.coins.splice(i, 1);
-      for (let i = this.powers.length - 1; i >= 0; i--) if (this.powers[i].z < behind) this.powers.splice(i, 1);
+      for (let i = this.coins.length - 1; i >= 0; i--) {
+        const c = this.coins[i];
+        if ((c.z < behind && c.pull === 0) || c.taken) this.coins.splice(i, 1);
+      }
+      for (let i = this.powers.length - 1; i >= 0; i--) if (this.powers[i].z < behind || this.powers[i].taken) this.powers.splice(i, 1);
     }
   }
 }

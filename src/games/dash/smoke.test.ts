@@ -5,13 +5,16 @@ import type { AppContext, Scene } from '../../core/scene';
 import { defaultSave } from '../../core/storage';
 import { GAMES } from '../registry';
 import { GameSelectScene, tileBox } from '../../scenes/gameSelect';
-import { ShopScene } from '../../scenes/shop';
 import { dashCard } from './card';
 import { DASH } from './config';
+import { DRONES } from './drones';
 import { DashHubScene } from './hub';
+import { WORLD_MUSIC, worldAt } from './logic';
+import { PETS } from './pets';
+import { QUESTS, questDone } from './quests';
 import { RUNNERS, drawRunner } from './runners';
 import { DashScene } from './scene';
-import { dashShop } from './shop';
+import { DashShopScene, chooseItem, dashShop, isOwned, shopItems } from './shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => undefined };
@@ -68,20 +71,22 @@ function swipe(scene: Scene, dx: number, dy: number): void {
   scene.onPointerUp?.(225 + dx * 2, 450 + dy * 2);
 }
 
-/** Clicks every card of a shop on every page. */
-function buyEverything(shop: ShopScene): void {
+/** Clicks every card of the open shop tab on every page. */
+function buyEverything(shop: DashShopScene, pages: number): void {
   const ctx = fakeCtx();
-  for (let page = 0; page < 4; page++) {
+  for (let page = 0; page < pages; page++) {
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 2; col++) {
-        shop.onPointerDown(30 + col * 210 + 90, 122 + row * 186 + 80);
+        shop.onPointerDown(21 + col * 208 + 98, 160 + row * 178 + 80);
         shop.update(0.5);
         shop.render(ctx);
       }
     }
-    shop.onPointerDown(450 - 70, 720);
+    shop.onPointerDown(450 - 70, 730);
   }
 }
+
+const TAB_X = { runner: 60, drone: 170, pet: 280, quests: 390 };
 
 describe('Street Dash smoke test', () => {
   it('opens from its tile on the home screen', () => {
@@ -101,10 +106,12 @@ describe('Street Dash smoke test', () => {
     hub.onAction();
     expect(app.scene).toBeInstanceOf(DashScene);
     app.scene = null;
-    hub.onPointerDown(225, 690);
+    hub.onPointerDown(225, 696);
     expect(app.scene).toBeInstanceOf(DashScene);
-    hub.onPointerDown(225, 597);
-    expect(app.scene as Scene | null).toBeInstanceOf(ShopScene);
+    hub.onPointerDown(129, 610);
+    expect(app.scene as Scene | null).toBeInstanceOf(DashShopScene);
+    hub.onPointerDown(321, 610);
+    expect(app.scene as Scene | null).toBeInstanceOf(DashShopScene);
     hub.onBack();
     expect(app.scene as Scene | null).toBeInstanceOf(GameSelectScene);
     expect(app.music).toContain('dash-1');
@@ -175,7 +182,7 @@ describe('Street Dash smoke test', () => {
     });
   });
 
-  it('renders a long run through every world with all power-ups', () => {
+  it('renders a long run with all power-ups at once, the jetpack included', () => {
     const app = fakeApp();
     const scene = new DashScene(app, 9);
     scene.onAction();
@@ -184,19 +191,66 @@ describe('Street Dash smoke test', () => {
       const sim = scene.sim;
       // keep the runner alive: no obstacles, all power-ups on
       sim.obstacles.length = 0;
-      if (f % 600 === 0) {
-        sim.active.magnet = 5;
-        sim.active.jump = 5;
-        sim.active.shield = 5;
-        sim.active.double = 5;
+      if (f % 1200 === 0) {
+        sim.active.magnet = 9;
+        sim.active.jump = 9;
+        sim.active.shield = 9;
+        sim.active.double = 9;
       }
+      if (f % 2400 === 600) sim.active.jetpack = 5;
       if (f % 50 === 0) scene.onAction();
       scene.update(1 / 120);
       if (f % 30 === 0) scene.render(ctx);
     }
-    expect(scene.sim.runner.z).toBeGreaterThan(DASH.zoneLength * 4);
-    expect(app.music).toEqual(expect.arrayContaining(['dash-1', 'dash-2', 'dash-3']));
+    expect(scene.sim.runner.z).toBeGreaterThan(DASH.worldStarts[4]);
+    expect(app.music).toEqual(expect.arrayContaining(['dash-1', 'dash-3']));
     expect(app.save.dash.coins).toBeGreaterThan(100);
+  });
+
+  it('goes through all ten worlds into the endless world, each with its music, never back to world 1', () => {
+    const app = fakeApp();
+    const ctx = fakeCtx();
+    const worlds = new Set<number>();
+    for (let w = 1; w <= DASH.worldStarts.length; w++) {
+      const startZ = (w < DASH.worldStarts.length ? DASH.worldStarts[w] : DASH.worldStarts[10] + DASH.endlessLength) - 40;
+      const scene = new DashScene(app, 30 + w, startZ);
+      scene.onAction();
+      for (let f = 0; f < 120 * 4; f++) {
+        scene.sim.obstacles.length = 0;
+        scene.update(1 / 120);
+        if (f % 20 === 0) scene.render(ctx);
+      }
+      expect(scene.sim.runner.z).toBeGreaterThan(startZ + 45);
+      worlds.add(worldAt(scene.sim.runner.z));
+      expect(worldAt(scene.sim.runner.z)).toBeGreaterThan(0);
+    }
+    expect(worlds.size).toBe(10);
+    for (const track of WORLD_MUSIC) expect(app.music).toContain(track);
+    expect(app.sounds).toContain('unlock');
+  });
+
+  it('pauses with the back key, continues after a countdown and can end the run', () => {
+    const app = fakeApp();
+    const scene = new DashScene(app, 12);
+    scene.onAction();
+    step(scene, 120);
+    const z = scene.sim.runner.z;
+    scene.onBack();
+    expect(scene.state).toBe('paused');
+    step(scene, 240);
+    expect(scene.sim.runner.z).toBe(z);
+    scene.onBack();
+    expect(scene.state).toBe('playing');
+    step(scene, 60);
+    expect(scene.sim.runner.z).toBe(z); // still counting down
+    step(scene, 200);
+    expect(scene.sim.runner.z).toBeGreaterThan(z);
+    // the pause button, then "Lauf beenden"
+    scene.onPointerDown(42, 44);
+    expect(scene.state).toBe('paused');
+    scene.onPointerDown(225, 524);
+    expect(app.scene).toBeInstanceOf(DashHubScene);
+    expect(app.save.dash.progress.runs).toBe(1);
   });
 
   it('the game over screen saves the record and goes back to the hub', () => {
@@ -207,22 +261,78 @@ describe('Street Dash smoke test', () => {
     expect(scene.state).toBe('over');
     expect(app.save.dash.best).toBeGreaterThan(0);
     expect(app.save.dash.best).toBe(Math.floor(scene.sim.score));
-    scene.onPointerDown(225, 667); // Menü
+    expect(app.save.dash.progress.runs).toBe(1);
+    expect(app.save.dash.progress['stat-jumps'] ?? 0).toBeGreaterThanOrEqual(0);
+    scene.onPointerDown(225, 723); // Menü
     expect(app.scene).toBeInstanceOf(DashHubScene);
   });
 
-  it('the shop spends only silver coins', () => {
+  it('a finished quest unlocks its runner and pays coins', () => {
     const app = fakeApp();
-    app.save.dash.coins = 100_000;
+    app.save.dash.progress.distance = 2500; // old save: already ran far
+    const shop = dashShop(app);
+    expect(questDone(app.save.dash, 'run-2000')).toBe(true);
+    expect(app.save.dash.owned).toContain('tomo');
+    expect(app.save.dash.coins).toBe(QUESTS.find((q) => q.id === 'run-2000')!.coins);
+    shop.render(fakeCtx());
+  });
+
+  it('the shop spends only silver coins, in all three tabs; quest items cannot be bought', () => {
+    const app = fakeApp();
+    app.save.dash.coins = 1_000_000;
     app.save.pilotCoins = 50;
     app.save.beat.coins = 7;
     app.save.hop.coins = 8;
-    buyEverything(dashShop(app));
-    expect(app.save.dash.owned.length).toBe(RUNNERS.length);
-    expect(app.save.dash.coins).toBe(100_000 - RUNNERS.reduce((sum, r) => sum + r.price, 0));
+    const shop = dashShop(app);
+    let spent = 0;
+    for (const tab of ['runner', 'drone', 'pet'] as const) {
+      shop.onPointerDown(TAB_X[tab], 119);
+      const items = shopItems(tab);
+      buyEverything(shop, Math.ceil(items.length / 6));
+      for (const item of items) {
+        if (item.quest) expect(isOwned(app.save.dash, item)).toBe(false);
+        else {
+          expect(isOwned(app.save.dash, item)).toBe(true);
+          spent += item.price;
+        }
+      }
+    }
+    shop.onPointerDown(TAB_X.quests, 119);
+    shop.render(fakeCtx());
+    expect(app.save.dash.coins).toBe(1_000_000 - spent);
+    expect(app.save.dash.picks.drone).toBeDefined();
+    expect(app.save.dash.picks.pet).toBeDefined();
     expect(app.save.pilotCoins).toBe(50);
     expect(app.save.beat.coins).toBe(7);
     expect(app.save.hop.coins).toBe(8);
+    const questRunner = shopItems('runner').find((i) => i.quest)!;
+    expect(chooseItem(app.save.dash, 'runner', questRunner)).toBe('quest');
+  });
+
+  it('old saves without picks still work and get the defaults', () => {
+    const app = fakeApp();
+    app.save.dash.owned = ['classic', 'mila'];
+    app.save.dash.selected = 'mila';
+    app.save.dash.picks = {};
+    const hub = new DashHubScene(app);
+    step(hub, 10);
+    const scene = new DashScene(app, 3);
+    scene.onAction();
+    step(scene, 600);
+    const shop = dashShop(app, 'pet');
+    shop.render(fakeCtx());
+    expect(app.save.dash.selected).toBe('mila');
+  });
+
+  it('has many runners, drones and pets with expensive late items and quest unlocks', () => {
+    expect(RUNNERS.length).toBeGreaterThanOrEqual(30);
+    expect(DRONES.length).toBeGreaterThanOrEqual(15);
+    expect(PETS.length).toBeGreaterThanOrEqual(15);
+    expect(RUNNERS.filter((r) => r.quest).length).toBeGreaterThanOrEqual(6);
+    expect(Math.max(...RUNNERS.map((r) => r.price))).toBeGreaterThanOrEqual(15000);
+    for (const list of [RUNNERS, DRONES, PETS]) {
+      for (const item of list) if (item.quest) expect(QUESTS.some((q) => q.id === item.quest)).toBe(true);
+    }
   });
 
   it('has at least 12 runners, the free default is classic', () => {

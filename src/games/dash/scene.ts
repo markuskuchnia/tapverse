@@ -1,4 +1,4 @@
-import { clamp01, lerp, smoothstep } from '../../core/math';
+import { clamp, clamp01, lerp, smoothstep } from '../../core/math';
 import { Particles, rand } from '../../core/particles';
 import type { AppContext, Direction, Scene } from '../../core/scene';
 import {
@@ -9,6 +9,7 @@ import {
   drawButton,
   drawCoin,
   drawCoinCounter,
+  drawGlow,
   drawPanel,
   drawText,
   fillRoundRect,
@@ -16,21 +17,9 @@ import {
 } from '../../core/ui';
 import { DASH } from './config';
 import {
-  POWER_KINDS,
-  frontAt,
-  laneX,
-  musicAt,
-  zoneCount,
-  type Action,
-  type Coin,
-  type Obstacle,
-  type PowerItem,
-} from './logic';
-import {
   POWER_COLORS,
   POWER_NAMES,
   drawCoinAt,
-  drawDrone,
   drawGround,
   drawObstacle,
   drawPowerAt,
@@ -38,35 +27,63 @@ import {
   drawShadow,
   kAt,
   nearZ,
+  obstacleBox,
   px,
   py,
+  screenBox,
   type View,
 } from './draw';
+import { drawDrone } from './drones';
 import { DashHubScene } from './hub';
+import {
+  POWER_KINDS,
+  fogAlpha,
+  frontAt,
+  hasSurface,
+  laneX,
+  musicAt,
+  nextZoneStart,
+  runnerLane,
+  topAt,
+  worldAt,
+  type Action,
+} from './logic';
+import { paintOrder, type Paintable } from './paint';
+import { drawPet, findPet } from './pets';
+import { checkQuests, questRewards, questsReachedLive, recordRun, type QuestDef, type RunResult } from './quests';
 import { drawRunner, findRunner } from './runners';
-import { SceneryGen, drawProp, drawTunnelInside, drawTunnelPortal, propKey, propVisible, type Prop } from './scenery';
+import { SceneryGen, drawProp, drawTunnelFloor, propBoxes, type Prop, type PropPart } from './scenery';
 import { DashSim } from './sim';
-import { ZONES, drawHaze, drawSky, drawWeather, lookIndex } from './zones';
+import { ZONES, drawHaze, drawSky, drawWeather, lookIndex, worldTitle } from './zones';
 
-type State = 'ready' | 'playing' | 'dying' | 'over';
+type State = 'ready' | 'playing' | 'paused' | 'dying' | 'over';
 
 /** Finger movement that counts as a swipe (logical pixels). */
 const SWIPE_DIST = 25;
+/** How long the pet lags behind the runner's moves (seconds). */
+const PET_DELAY = 0.13;
+/** Countdown after a pause. */
+const RESUME_TIME = 1.5;
 
-type Drawable =
-  | { key: number; kind: 'obstacle'; o: Obstacle; front: number }
-  | { key: number; kind: 'coin'; c: Coin }
-  | { key: number; kind: 'power'; p: PowerItem }
-  | { key: number; kind: 'prop'; p: Prop }
-  | { key: number; kind: 'tunnelIn'; p: Prop }
-  | { key: number; kind: 'tunnelOut'; p: Prop }
-  | { key: number; kind: 'runner' }
-  | { key: number; kind: 'drone'; x: number; y: number; z: number };
+interface Item extends Paintable {
+  /** Distance of the nearest visible point (for the fog). */
+  dist: number;
+  draw: () => void;
+}
 
 interface Toast {
   text: string;
   color: string;
   age: number;
+  big?: boolean;
+}
+
+interface PetSample {
+  t: number;
+  x: number;
+  y: number;
+  roll: boolean;
+  air: boolean;
 }
 
 export class DashScene implements Scene {
@@ -80,25 +97,37 @@ export class DashScene implements Scene {
   private readonly particles = new Particles();
   private t = 0;
   private timer = 0;
+  private resume = 0;
   private camX = 0;
   private camY: number = DASH.camHeight;
   private flash = 0;
   private flashColor = '255,255,255';
   private shake = 0;
   private chase = 1;
-  /** The drone flies on the side away from the runner: 1 = right, -1 = left. */
-  private droneSide = 1;
   private grab = 0;
+  private drone = { x: 0, y: 3, side: 1, vx: 0 };
+  private petX = 0;
+  private petSide = 1;
+  private petTrail: PetSample[] = [];
+  /** 0..1: a walking pet stays behind on the ground while the runner flies with the jetpack. */
+  private petAway = 0;
+  private petGroundY = 0;
   private coinStreak = 0;
   private coinStreakTimer = 0;
-  private toast: Toast | null = null;
+  private toasts: Toast[] = [];
   private swipe: { x: number; y: number; done: boolean } | null = null;
   private bestBefore = 0;
+  private bestWorldBefore = 0;
   private newBest = false;
   private passedBest = false;
+  private newWorld = false;
   private finished = false;
   private unsaved = 0;
   private pruneTimer = 0;
+  private questTimer = 0;
+  private readonly questsShown = new Set<string>();
+  private questsDone: QuestDef[] = [];
+  private flameTimer = 0;
 
   /** seed and startZ are for tests: same track every time, or start further into the run. */
   constructor(app: AppContext, seed?: number, startZ = 0) {
@@ -119,23 +148,34 @@ export class DashScene implements Scene {
     this.sim = new DashSim(seed, this.startZ);
     this.scenery = new SceneryGen(seed + 1, this.startZ);
     this.props = [];
-    this.scenery.fill(this.startZ + DASH.far + 20, this.props);
+    this.scenery.fill(this.startZ + DASH.far + 30, this.props);
     this.state = 'ready';
     this.timer = 0;
+    this.resume = 0;
     this.camX = 0;
     this.camY = DASH.camHeight;
     this.flash = 0;
     this.shake = 0;
     this.chase = 1;
-    this.droneSide = 1;
     this.grab = 0;
-    this.toast = null;
+    this.drone = { x: 0, y: 3, side: 1, vx: 0 };
+    this.petX = 0;
+    this.petSide = 1;
+    this.petTrail = [];
+    this.petAway = 0;
+    this.petGroundY = 0;
+    this.toasts = [];
     this.swipe = null;
-    this.bestBefore = this.app.save.dash.best;
+    const save = this.app.save.dash;
+    this.bestBefore = save.best;
+    this.bestWorldBefore = save.progress['best-world'] ?? 1;
     this.newBest = false;
     this.passedBest = false;
+    this.newWorld = false;
     this.finished = false;
     this.unsaved = 0;
+    this.questsShown.clear();
+    this.questsDone = [];
     this.particles.clear();
     this.app.audio.playMusic(musicAt(this.startZ));
   }
@@ -150,12 +190,16 @@ export class DashScene implements Scene {
 
   private act(a: Action): void {
     if (this.state === 'ready') this.start();
-    if (this.state === 'playing') this.sim.input(a);
+    if (this.state === 'playing' && this.resume <= 0) this.sim.input(a);
   }
 
   onAction(): void {
     if (this.state === 'over') {
       if (this.timer > 0.4) this.reset();
+      return;
+    }
+    if (this.state === 'paused') {
+      this.unpause();
       return;
     }
     if (this.state === 'ready') {
@@ -167,14 +211,14 @@ export class DashScene implements Scene {
 
   onKey(dir: Direction, down: boolean): void {
     if (!down) return;
-    if (this.state === 'over') return;
+    if (this.state === 'over' || this.state === 'paused') return;
     const map: Record<Direction, Action> = { left: 'left', right: 'right', up: 'jump', down: 'roll' };
     this.act(map[dir]);
   }
 
   onPointerDown(x: number, y: number): void {
     if (clickButtons(this.buttons(), x, y, this.app.audio)) return;
-    if (this.state === 'over') return;
+    if (this.state === 'over' || this.state === 'paused') return;
     if (this.state === 'ready') this.start();
     this.swipe = { x, y, done: false };
   }
@@ -195,19 +239,56 @@ export class DashScene implements Scene {
     this.swipe = null;
   }
 
+  /** Escape / back: pauses a running game; in the pause it continues. */
   onBack(): void {
-    if (this.state === 'playing' || this.state === 'dying') this.finish();
+    if (this.state === 'playing') {
+      this.pause();
+      return;
+    }
+    if (this.state === 'paused') {
+      this.unpause();
+      return;
+    }
+    this.leave();
+  }
+
+  private pause(): void {
+    this.state = 'paused';
+    this.swipe = null;
+    this.app.persist();
+  }
+
+  private unpause(): void {
+    if (this.state !== 'paused') return;
+    this.state = 'playing';
+    this.resume = RESUME_TIME;
+  }
+
+  /** Back to the Street Dash menu (ends a running game). */
+  private leave(): void {
+    if (this.state === 'playing' || this.state === 'paused' || this.state === 'dying') this.finish();
     else this.app.persist();
     this.app.setScene(new DashHubScene(this.app));
   }
 
   private buttons(): Button[] {
-    const list: Button[] = [backButton(() => this.onBack())];
+    const list: Button[] = [];
+    if (this.state === 'playing') {
+      list.push({ ...backButton(() => this.pause()), label: 'II', size: 22 });
+    } else if (this.state !== 'paused') {
+      list.push(backButton(() => this.leave()));
+    }
+    if (this.state === 'paused') {
+      list.push(
+        { x: 75, y: 400, w: 300, h: 76, label: 'Weiter', sub: this.app.isTouch ? undefined : 'Leertaste', color: '#7cff4d', onClick: () => this.unpause() },
+        { x: 75, y: 496, w: 300, h: 56, label: 'Lauf beenden', size: 22, color: '#ff8a7a', onClick: () => this.leave() },
+      );
+    }
     if (this.state === 'over') {
       list.push(
         {
           x: 75,
-          y: 556,
+          y: 612,
           w: 300,
           h: 70,
           label: 'Nochmal',
@@ -215,16 +296,7 @@ export class DashScene implements Scene {
           color: '#ffc21a',
           onClick: () => this.reset(),
         },
-        {
-          x: 75,
-          y: 642,
-          w: 300,
-          h: 50,
-          label: 'Menü',
-          size: 22,
-          color: '#8f86c9',
-          onClick: () => this.onBack(),
-        },
+        { x: 75, y: 698, w: 300, h: 50, label: 'Menü', size: 22, color: '#8f86c9', onClick: () => this.leave() },
       );
     }
     return list;
@@ -232,17 +304,28 @@ export class DashScene implements Scene {
 
   // ------------------------------------------------------------ game flow
 
+  private runResult(): RunResult {
+    const sim = this.sim;
+    return {
+      distance: Math.floor(sim.runner.z - this.startZ),
+      coins: sim.coinsRun,
+      score: Math.floor(sim.score),
+      world: worldAt(sim.runner.z) + 1,
+      stats: sim.stats,
+    };
+  }
+
   private finish(): void {
     if (this.finished) return;
     this.finished = true;
     const save = this.app.save.dash;
-    const score = Math.floor(this.sim.score);
-    if (score > save.best) {
-      save.best = score;
-      this.newBest = this.bestBefore > 0 || score > 0;
-    }
-    save.progress.runs = (save.progress.runs ?? 0) + 1;
-    save.progress.distance = Math.max(save.progress.distance ?? 0, Math.floor(this.sim.runner.z));
+    const run = this.runResult();
+    // a test start further into the run does not count for the world quests
+    if (this.startZ > 0) run.world = Math.min(run.world, worldAt(this.startZ) + 1);
+    const before = save.best;
+    recordRun(save, run);
+    if (save.best > before) this.newBest = this.bestBefore > 0 || run.score > 0;
+    this.questsDone = checkQuests(save);
     this.app.persist();
   }
 
@@ -253,19 +336,26 @@ export class DashScene implements Scene {
     this.shake = Math.max(0, this.shake - dt);
     this.coinStreakTimer -= dt;
     if (this.coinStreakTimer < 0) this.coinStreak = 0;
-    if (this.toast) {
-      this.toast.age += dt;
-      if (this.toast.age > 2.4) this.toast = null;
+    const toast = this.toasts[0];
+    if (toast) {
+      toast.age += dt;
+      if (toast.age > (toast.big ? 3 : 2.4)) this.toasts.shift();
     }
 
     const sim = this.sim;
     const r = sim.runner;
     switch (this.state) {
       case 'ready':
+      case 'paused':
         break;
       case 'playing':
+        if (this.resume > 0) {
+          this.resume -= dt;
+          break;
+        }
         sim.step(dt);
         this.handleEvents();
+        this.liveQuests(dt);
         if (sim.over) {
           this.state = 'dying';
           this.timer = 0;
@@ -273,38 +363,102 @@ export class DashScene implements Scene {
         break;
       case 'dying':
         this.timer += dt;
-        if (sim.over === 'caught') this.grab = Math.min(1, this.grab + dt * 2.5);
-        if (this.timer > 1.1) {
+        if (sim.over === 'caught') this.grab = Math.min(1, this.grab + dt * 2.2);
+        if (this.timer > 1.2) {
           this.state = 'over';
           this.timer = 0;
           this.finish();
-          if (this.newBest) this.app.audio.sfx('win');
+          if (this.newBest || this.questsDone.length > 0) this.app.audio.sfx('win');
         }
         break;
       case 'over':
         this.timer += dt;
         break;
     }
+    if (this.state === 'paused') return;
 
-    // drone distance
+    // the drone comes close at the start and after a stumble, otherwise it falls back out of view
     const close = this.state === 'ready' || sim.chaserClose || sim.over === 'caught';
-    this.chase += ((close ? 1 : 0) - this.chase) * Math.min(1, dt * (close ? 4 : 0.8));
+    this.chase += ((close ? 1 : 0) - this.chase) * Math.min(1, dt * (close ? 3 : 0.7));
+    if (r.x > 0.3) this.drone.side = -1;
+    else if (r.x < -0.3) this.drone.side = 1;
+    const caught = sim.over === 'caught' ? this.grab : 0;
+    const dx = lerp(r.x + this.drone.side * 0.75, r.x, caught);
+    const nx = this.drone.x + (dx - this.drone.x) * Math.min(1, dt * (caught > 0 ? 6 : 2.4));
+    this.drone.vx = dt > 0 ? (nx - this.drone.x) / dt : 0;
+    this.drone.x = nx;
+    const dy = lerp(r.y * 0.9 + 2.5 + (1 - this.chase) * 1.6 + Math.sin(this.t * 2.1) * 0.12, r.y + 2.05, caught);
+    this.drone.y += (dy - this.drone.y) * Math.min(1, dt * 3);
 
-    const side = r.lane > 0 ? -1 : r.lane < 0 ? 1 : this.droneSide;
-    this.droneSide += (side - this.droneSide) * Math.min(1, dt * 3);
+    // pet: follows the runner's moves a moment later
+    // a walking pet cannot follow a jetpack flight: it stays on the ground, falls back and fades
+    const walker = !findPet(this.app.save.dash.picks.pet ?? 'none').fly;
+    const airborne = sim.active.jetpack > 0 || r.glide;
+    const stayBehind = walker && airborne;
+    if (!airborne) this.petGroundY = r.grounded ? r.y : this.petGroundY;
+    this.petAway += ((stayBehind ? 1 : 0) - this.petAway) * Math.min(1, dt * (stayBehind ? 2.5 : 1.5));
+    if (stayBehind) this.petTrail.push({ t: this.t, x: r.x, y: this.petGroundY, roll: false, air: false });
+    else this.petTrail.push({ t: this.t, x: r.x, y: r.y, roll: r.roll > 0, air: !r.grounded });
+    while (this.petTrail.length > 2 && this.petTrail[1].t < this.t - PET_DELAY) this.petTrail.shift();
+    const lane = runnerLane(r);
+    if (lane > 0) this.petSide = -1;
+    else if (lane < 0) this.petSide = 1;
+    const lag = this.petTrail[0];
+    this.petX += (lag.x + this.petSide * 0.62 - this.petX) * Math.min(1, dt * 8);
 
     // camera
     const tx = r.x * DASH.camFollowX;
-    const ty = DASH.camHeight + r.y * DASH.camFollowY;
+    const ty = Math.min(DASH.camMaxY, DASH.camHeight + r.y * DASH.camFollowY);
     this.camX += (tx - this.camX) * Math.min(1, dt * 9);
-    this.camY += (ty - this.camY) * Math.min(1, dt * 6);
+    this.camY += (ty - this.camY) * Math.min(1, dt * (r.y > DASH.vehicleH + 0.5 ? 3 : 6));
+
+    // effects of the power-ups
+    if (this.state === 'playing' && (sim.active.jetpack > 0 || r.glide)) this.jetpackFlames(dt);
 
     // scenery
-    this.scenery.fill(r.z + DASH.far + 20, this.props);
+    this.scenery.fill(r.z + DASH.far + 30, this.props);
     if (--this.pruneTimer <= 0) {
       this.pruneTimer = 30;
       const behind = r.z - DASH.camBack - 5;
       this.props = this.props.filter((p) => p.z + p.len > behind);
+    }
+  }
+
+  private liveQuests(dt: number): void {
+    this.questTimer -= dt;
+    if (this.questTimer > 0) return;
+    this.questTimer = 0.5;
+    const run = this.runResult();
+    if (this.startZ > 0) run.world = Math.min(run.world, worldAt(this.startZ) + 1);
+    for (const q of questsReachedLive(this.app.save.dash, run, this.questsShown)) {
+      this.questsShown.add(q.id);
+      this.app.audio.sfx('unlock');
+      this.say(`✅ Aufgabe geschafft: ${q.text}`, '#7cffb2');
+    }
+  }
+
+  private jetpackFlames(dt: number): void {
+    this.flameTimer -= dt;
+    if (this.flameTimer > 0) return;
+    this.flameTimer = 0.035;
+    const v = this.view();
+    const r = this.sim.runner;
+    if (r.z < nearZ(v)) return;
+    const k = kAt(v, r.z);
+    const sx = px(v, r.x, r.z);
+    const sy = py(v, r.y + DASH.runnerH * 0.42, r.z);
+    const on = this.sim.active.jetpack > 0;
+    for (const side of [-1, 1]) {
+      this.particles.emit({
+        x: sx + side * k * 0.17,
+        y: sy + k * 0.35,
+        vx: rand(-25, 25),
+        vy: rand(160, 260),
+        life: rand(0.35, 0.6),
+        size: rand(5, 9) * (on ? 1 : 0.6),
+        color: on ? 'rgba(225,225,235,0.6)' : 'rgba(220,220,230,0.4)',
+        drag: 2.5,
+      });
     }
   }
 
@@ -327,8 +481,9 @@ export class DashScene implements Scene {
     }));
   }
 
-  private say(text: string, color: string): void {
-    this.toast = { text, color, age: 0 };
+  private say(text: string, color: string, big = false): void {
+    if (this.toasts.length >= 4) this.toasts.splice(1, 1);
+    this.toasts.push({ text, color, age: 0, big });
   }
 
   private handleEvents(): void {
@@ -345,7 +500,8 @@ export class DashScene implements Scene {
         case 'land':
           if (e.speed > 4) {
             audio.sfx('land');
-            this.particles.burst(px(this.view(), r.x, r.z), py(this.view(), r.y, r.z), 8, () => ({
+            const v = this.view();
+            this.particles.burst(px(v, r.x, r.z), py(v, r.y, r.z), 8, () => ({
               vx: rand(-120, 120),
               vy: rand(-40, 10),
               drag: 4,
@@ -388,11 +544,18 @@ export class DashScene implements Scene {
           audio.sfx('hit');
           audio.sfx('powerup', 3);
           this.flash = 0.6;
-          this.flashColor = '157,139,255';
+          this.flashColor = '94,200,255';
           this.shake = 0.3;
           const o = e.obstacle;
           this.emitAt(laneX(o.lane), 1.2, Math.max(frontAt(o, r.z), r.z + 0.5), 30, POWER_COLORS.shield, { up: 340, spread: 280, size: 5 });
           this.say('Schutzblase geplatzt!', POWER_COLORS.shield);
+          break;
+        }
+        case 'smash': {
+          audio.sfx('hit');
+          this.shake = Math.max(this.shake, 0.25);
+          const o = e.obstacle;
+          this.emitAt(laneX(o.lane), 1, Math.max(frontAt(o, r.z), r.z + 0.5), 20, '#ffd27a', { up: 300, spread: 240, size: 4 });
           break;
         }
         case 'coin': {
@@ -412,12 +575,22 @@ export class DashScene implements Scene {
           audio.sfx('powerup');
           this.say(`${POWER_NAMES[e.kind]}!`, POWER_COLORS[e.kind]);
           this.emitAt(r.x, r.y + 1, r.z + 0.5, 24, POWER_COLORS[e.kind], { up: 260, spread: 220, size: 4 });
+          if (e.kind === 'jetpack') audio.sfx('whoosh');
+          break;
+        case 'jetpackEnd':
+          this.say('Landeanflug …', POWER_COLORS.jetpack);
           break;
         case 'zone': {
-          const z = ZONES[e.zone % ZONES.length];
           audio.sfx('unlock');
           audio.playMusic(musicAt(r.z));
-          this.say(`${z.icon} ${z.name}`, '#ffffff');
+          const world = worldAt(r.z) + 1;
+          this.say(worldTitle(r.z), '#ffffff', true);
+          if (!this.newWorld && world > this.bestWorldBefore && this.startZ === 0) {
+            this.newWorld = true;
+            this.say('🏅 Neue Welt entdeckt!', '#ffe27a');
+          }
+          this.flash = 0.5;
+          this.flashColor = '255,255,255';
           break;
         }
       }
@@ -438,15 +611,16 @@ export class DashScene implements Scene {
 
   /** Height of the ground below the runner (for the shadow). */
   private groundBelow(): number {
-    const r = this.sim.runner;
+    const sim = this.sim;
+    const r = sim.runner;
     if (r.grounded) return r.y;
+    const lane = runnerLane(r);
     let best = 0;
-    for (const o of this.sim.obstacles) {
-      if (o.lane !== Math.round(r.x / DASH.laneW) || this.sim.broken.has(o)) continue;
+    for (const o of sim.obstacles) {
+      if (o.lane !== lane || sim.broken.has(o) || !hasSurface(o)) continue;
       const f = frontAt(o, r.z);
       if (r.z < f || r.z > f + o.len) continue;
-      if (o.kind !== 'vehicle' && o.kind !== 'ramp' && o.kind !== 'barrier' && o.kind !== 'block') continue;
-      const top = o.kind === 'ramp' ? (DASH.vehicleH * (r.z - f)) / o.len : o.kind === 'vehicle' ? DASH.vehicleH : o.kind === 'block' ? DASH.blockH : DASH.barrierH;
+      const top = topAt(o, r.z - f);
       if (top <= r.y + 0.01) best = Math.max(best, top);
     }
     return best;
@@ -456,7 +630,7 @@ export class DashScene implements Scene {
     const sim = this.sim;
     const r = sim.runner;
     ctx.save();
-    if (this.shake > 0) {
+    if (this.shake > 0 && this.state !== 'paused') {
       const s = this.shake * 14;
       ctx.translate(rand(-s, s), rand(-s, s));
     }
@@ -464,28 +638,29 @@ export class DashScene implements Scene {
 
     // sky with a soft change to the next world
     const here = lookIndex(r.z);
-    const boundary = (zoneCount(r.z) + 1) * DASH.zoneLength;
-    const blend = smoothstep(boundary - 110, boundary - 5, r.z);
+    const boundary = nextZoneStart(r.z);
+    const nextLook = lookIndex(boundary + 1);
+    const blend = smoothstep(boundary - 120, boundary - 5, r.z);
     drawSky(ctx, here, this.t, this.camX);
-    if (blend > 0) drawSky(ctx, lookIndex(boundary + 1), this.t, this.camX, blend);
+    if (blend > 0) drawSky(ctx, nextLook, this.t, this.camX, blend);
     drawGround(ctx, v, this.t);
-    drawHaze(ctx, blend > 0.5 ? lookIndex(boundary + 1) : here);
+    for (const p of this.props) if (p.kind === 'tunnel' && p.z + p.len > nearZ(v) && p.z < v.z + DASH.far) drawTunnelFloor(ctx, v, p);
+    drawHaze(ctx, here, 1 - blend);
+    if (blend > 0) drawHaze(ctx, nextLook, blend);
 
     this.drawWorld(ctx, v);
 
-    drawWeather(ctx, blend > 0.5 ? lookIndex(boundary + 1) : here, this.t, sim.speed);
+    drawWeather(ctx, blend > 0.5 ? nextLook : here, this.t, sim.speed);
     this.drawSpeedLines(ctx);
     ctx.restore();
 
-    if (sim.chaserClose && this.state === 'playing') {
+    if (sim.chaserClose && this.state === 'playing' && sim.sinceStumble < DASH.stumbleWindow) {
       const pulse = 0.5 + 0.5 * Math.sin(this.t * 8);
       const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.62);
       g.addColorStop(0, 'rgba(255,0,0,0)');
       g.addColorStop(1, `rgba(255,30,30,${0.18 + pulse * 0.14})`);
-      if (sim.sinceStumble < DASH.stumbleWindow) {
-        ctx.fillStyle = g;
-        ctx.fillRect(0, 0, W, H);
-      }
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
     }
     if (this.flash > 0) {
       ctx.fillStyle = `rgba(${this.flashColor},${this.flash * 0.6})`;
@@ -494,123 +669,150 @@ export class DashScene implements Scene {
     this.particles.render(ctx);
     this.drawHud(ctx);
     if (this.state === 'ready') this.drawReady(ctx);
+    if (this.state === 'paused') this.drawPause(ctx);
     if (this.state === 'over') this.drawGameOver(ctx);
+    if (this.state === 'playing' && this.resume > 0) this.drawCountdown(ctx);
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 
+  /** Collects everything that stands in the world and draws it in the painter's order. */
   private drawWorld(ctx: CanvasRenderingContext2D, v: View): void {
     const sim = this.sim;
     const r = sim.runner;
-    const list: Drawable[] = [];
-    const farZ = v.z + DASH.far;
+    const items: Item[] = [];
     const n = nearZ(v);
-    const portals: number[] = [];
+    const farZ = v.z + DASH.far;
+    const add = (
+      x0: number,
+      x1: number,
+      y0: number,
+      y1: number,
+      z0: number,
+      z1: number,
+      draw: () => void,
+      sprite = false,
+    ): void => {
+      if (z1 < n || z0 > farZ) return;
+      const s = screenBox(v, x0, x1, y0, y1, z0, z1);
+      if (s.sx1 < 0 || s.sx0 > W || s.sy1 < 0 || s.sy0 > H) return;
+      items.push({ x0, x1, y0, z0, z1, sprite, ...s, dist: Math.max(z0, n) - v.z, draw });
+    };
 
     for (const p of this.props) {
-      if (!propVisible(v, p)) continue;
-      if (p.kind === 'tunnel') {
-        list.push({ key: p.z + p.len, kind: 'tunnelIn', p });
-        if (p.z > n) {
-          list.push({ key: p.z, kind: 'tunnelOut', p });
-          portals.push(p.z);
-        }
-      } else {
-        list.push({ key: propKey(p), kind: 'prop', p });
+      if (p.z + p.len + 0.5 < n || p.z - 0.5 > farZ) continue;
+      for (const b of propBoxes(p)) {
+        const part: PropPart = b.part;
+        add(b.x0, b.x1, b.y0, b.y1, b.z0, b.z1, () => drawProp(ctx, v, p, this.t, part));
       }
     }
     for (const o of sim.obstacles) {
       const front = frontAt(o, r.z);
-      if (front > farZ || front + o.len < n) continue;
-      let key = front + o.len;
-      for (const pz of portals) if (front < pz && key > pz) key = pz - 0.01;
-      list.push({ key, kind: 'obstacle', o, front });
+      const b = obstacleBox(o, front);
+      const broken = sim.broken.get(o);
+      add(b.x0, b.x1, b.y0, b.y1, b.z0, b.z1, () =>
+        drawObstacle(ctx, v, o, front, this.t, broken === undefined ? undefined : sim.time - broken),
+      );
     }
     for (const c of sim.coins) {
-      if (c.taken || c.z > farZ) continue;
-      const z = c.pull > 0 ? lerp(c.z, r.z + 0.3, c.pull * c.pull) : c.z;
-      if (z < n) continue;
-      list.push({ key: z, kind: 'coin', c });
+      if (c.taken) continue;
+      const k = c.pull > 0 ? c.pull * c.pull : 0;
+      const x = lerp(laneX(c.lane), r.x, k);
+      const y = lerp(c.y, r.y + 1, k);
+      const z = k > 0 ? lerp(c.z, r.z + 0.3, k) : c.z;
+      if (z < n + 0.2) continue;
+      const fade = c.born !== undefined ? clamp01(c.born * 3) : 1;
+      add(x - 0.35, x + 0.35, y - 0.35, y + 0.35, z - 0.05, z + 0.05, () => {
+        if (fade < 1) ctx.globalAlpha *= fade;
+        drawCoinAt(ctx, v, x, y, z, this.t);
+      }, true);
     }
     for (const p of sim.powers) {
-      if (p.taken || p.z > farZ || p.z < n) continue;
-      list.push({ key: p.z, kind: 'power', p });
+      if (p.taken) continue;
+      const x = laneX(p.lane);
+      add(x - 0.5, x + 0.5, p.y - 0.5, p.y + 0.5, p.z - 0.1, p.z + 0.1, () => drawPowerAt(ctx, v, p.kind, x, p.y, p.z, this.t), true);
     }
-    list.push({ key: r.z, kind: 'runner' });
-    const droneZ = r.z - lerp(9.5, sim.over === 'caught' ? 0.9 : 2.6, this.chase);
-    if (droneZ > n + 0.4) {
-      const caught = sim.over === 'caught' ? this.grab : 0;
-      const x = lerp(r.x * 0.6 + 0.95 * this.droneSide, r.x, caught);
-      const y = lerp(r.y * 0.6 + 2.8 + Math.sin(this.t * 2.2) * 0.15, r.y + 2.3, caught);
-      list.push({ key: droneZ, kind: 'drone', x, y, z: droneZ });
-    }
-    list.sort((a, b) => b.key - a.key);
+    add(r.x - 0.42, r.x + 0.42, r.y, r.y + DASH.runnerH, r.z - 0.25, r.z + 0.25, () => this.drawRunner(ctx, v), true);
 
-    const fadeStart = DASH.far - 35;
-    for (const d of list) {
-      const dist = d.key - v.z;
-      const alpha = 1 - clamp01((dist - fadeStart) / 35);
-      if (alpha <= 0) continue;
-      ctx.globalAlpha = alpha;
-      switch (d.kind) {
-        case 'prop':
-          drawProp(ctx, v, d.p, this.t);
-          break;
-        case 'tunnelIn':
-          drawTunnelInside(ctx, v, d.p, this.t);
-          break;
-        case 'tunnelOut':
-          drawTunnelPortal(ctx, v, d.p);
-          break;
-        case 'obstacle': {
-          const broken = sim.broken.get(d.o);
-          if (d.o.kind === 'vehicle' || d.o.kind === 'block' || d.o.kind === 'barrier') {
-            this.drawContactShadow(ctx, v, d.o, d.front);
-          }
-          drawObstacle(ctx, v, d.o, d.front, this.t, broken === undefined ? undefined : sim.time - broken);
-          break;
-        }
-        case 'coin': {
-          const c = d.c;
-          if (c.pull > 0) {
-            const k = c.pull * c.pull;
-            drawCoinAt(ctx, v, lerp(laneX(c.lane), r.x, k), lerp(c.y, r.y + 1, k), d.key, this.t);
-          } else {
-            drawCoinAt(ctx, v, laneX(c.lane), c.y, c.z, this.t);
-          }
-          break;
-        }
-        case 'power':
-          drawPowerAt(ctx, v, d.p.kind, laneX(d.p.lane), d.p.y, d.p.z, this.t);
-          break;
-        case 'runner':
-          this.drawRunner(ctx, v);
-          break;
-        case 'drone': {
-          const k = kAt(v, d.z);
-          const alert = sim.sinceStumble < DASH.stumbleWindow || sim.over === 'caught';
-          drawDrone(ctx, px(v, d.x, d.z), py(v, d.y, d.z), k * 0.85, this.t, alert, this.grab);
-          break;
-        }
-      }
+    // pet
+    const pet = findPet(this.app.save.dash.picks.pet ?? 'none');
+    if (pet.id !== 'none') {
+      const lag = this.petTrail[0] ?? { x: r.x, y: r.y, roll: false, air: false };
+      const pz = r.z - 0.9 - this.petAway * 3.5;
+      const px0 = this.petX;
+      const py0 = lag.y;
+      const petAlpha = 1 - this.petAway;
+      if (petAlpha > 0.03) add(px0 - 0.35, px0 + 0.35, py0, py0 + pet.height, pz - 0.2, pz + 0.2, () => {
+        const k = kAt(v, pz);
+        ctx.save();
+        ctx.globalAlpha *= petAlpha;
+        drawPet(ctx, pet.id, px(v, px0, pz), py(v, py0, pz), k, {
+          facing: 'back',
+          pose: this.state === 'ready' || this.state === 'over' ? 'idle' : lag.roll ? 'roll' : lag.air ? 'jump' : 'run',
+          phase: this.state === 'ready' ? this.t * 4 : r.z * 1.6,
+          t: this.t,
+        });
+        ctx.restore();
+      }, true);
+    }
+
+    // drone
+    const caught = sim.over === 'caught' ? this.grab : 0;
+    const back = lerp(8.5, 2.4, this.chase);
+    const dz = r.z - lerp(back, 0.75, caught);
+    const droneAlpha = caught > 0 ? 1 : smoothstep(0.6, 0.92, this.chase);
+    if (dz > n + 0.3 && droneAlpha > 0) {
+      const d = this.drone;
+      add(d.x - 0.7, d.x + 0.7, d.y - 0.5, d.y + 0.5, dz - 0.4, dz + 0.4, () => {
+        ctx.globalAlpha *= droneAlpha;
+        this.drawDroneAt(ctx, v, d.x, d.y, dz);
+      }, true);
+    }
+
+    for (const it of paintOrder(items, v.x)) {
+      const a = fogAlpha(it.dist);
+      if (a <= 0) continue;
+      ctx.globalAlpha = a;
+      it.draw();
     }
     ctx.globalAlpha = 1;
   }
 
-  private drawContactShadow(ctx: CanvasRenderingContext2D, v: View, o: Obstacle, front: number): void {
-    const x = laneX(o.lane);
-    const z0 = Math.max(front - 0.25, nearZ(v));
-    const z1 = front + o.len + 0.25;
-    if (z1 <= z0) return;
-    const k1 = kAt(v, z1);
-    const w = 1.08;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath();
-    ctx.moveTo(px(v, x - w, z0), py(v, 0, z0));
-    ctx.lineTo(px(v, x + w, z0), py(v, 0, z0));
-    ctx.lineTo(W / 2 + (x + w - v.x) * k1, DASH.horizonY + v.y * k1);
-    ctx.lineTo(W / 2 + (x - w - v.x) * k1, DASH.horizonY + v.y * k1);
-    ctx.closePath();
-    ctx.fill();
+  private drawDroneAt(ctx: CanvasRenderingContext2D, v: View, x: number, y: number, z: number): void {
+    const sim = this.sim;
+    const r = sim.runner;
+    const k = kAt(v, z);
+    const sx = px(v, x, z);
+    const sy = py(v, y, z);
+    const alert = sim.sinceStumble < DASH.stumbleWindow || sim.over === 'caught';
+    if (r.y < 0.05) drawShadow(ctx, v, x, 0, z, 1.1, clamp01(1 - (y - 1.5) / 4) * 0.8);
+    // searchlight on the runner
+    if (alert && this.state !== 'over') {
+      const rx = px(v, r.x, r.z);
+      const ry = py(v, r.y, r.z);
+      const rk = kAt(v, r.z);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createLinearGradient(sx, sy, rx, ry);
+      g.addColorStop(0, 'rgba(255,90,90,0.35)');
+      g.addColorStop(1, 'rgba(255,90,90,0.05)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(sx - k * 0.1, sy + k * 0.2);
+      ctx.lineTo(rx - rk * 0.7, ry);
+      ctx.lineTo(rx + rk * 0.7, ry);
+      ctx.lineTo(sx + k * 0.1, sy + k * 0.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+    drawDrone(ctx, this.app.save.dash.picks.drone ?? 'classic', sx, sy, k * 0.85, {
+      facing: 'back',
+      t: this.t,
+      alert,
+      grab: this.grab,
+      tilt: clamp(this.drone.vx * 0.09, -0.4, 0.4),
+      pitch: sim.over === 'caught' ? 1 : 0.55 + 0.3 * clamp01((sim.speed - 14) / 15),
+    });
   }
 
   private drawRunner(ctx: CanvasRenderingContext2D, v: View): void {
@@ -621,91 +823,240 @@ export class DashScene implements Scene {
     const sx = px(v, r.x, r.z);
     const sy = py(v, r.y, r.z);
     const ground = this.groundBelow();
-    drawShadow(ctx, v, r.x, ground, r.z, 1.1, 1 - clamp01((r.y - ground) / 4));
+    drawShadow(ctx, v, r.x, ground, r.z, 1.1, 1 - clamp01((r.y - ground) / 5));
     const height = DASH.runnerH * k;
     const dir = r.lane - r.fromLane;
     const lean = dir * Math.sin(r.switchT * Math.PI) * 0.9;
+    const flying = sim.active.jetpack > 0 || r.glide;
     const pose = this.state === 'ready' ? 'idle' : r.roll > 0 ? 'roll' : !r.grounded ? 'jump' : 'run';
+    const springs = sim.active.jump > 0 && pose !== 'roll';
+    const lift = springs ? height * 0.1 : 0;
+    const phase = this.state === 'ready' ? this.t * 4 : r.z * 1.15;
     const dead = sim.over !== null;
+    // a short blink while protected after a landing
+    const blink = sim.safe > 0 && !flying && !dead && Math.sin(this.t * 30) > 0.3;
     ctx.save();
+    if (blink) ctx.globalAlpha *= 0.55;
     if (dead && sim.over === 'crash') {
       const fall = clamp01(this.timer * 3);
       ctx.translate(sx, sy);
       ctx.rotate(-fall * 1.2);
       ctx.translate(-sx, -sy);
     }
-    if (sim.active.jump > 0 && pose !== 'roll') {
-      // spring shoes
-      ctx.strokeStyle = POWER_COLORS.jump;
-      ctx.lineWidth = Math.max(1, k * 0.04);
-      for (const side of [-1, 1]) {
-        const fx = sx + side * height * 0.08;
-        ctx.beginPath();
-        for (let i = 0; i <= 4; i++) ctx.lineTo(fx + (i % 2 === 0 ? -1 : 1) * height * 0.04, sy - height * 0.01 + i * height * 0.012);
-        ctx.stroke();
-      }
+    if (sim.active.double > 0) {
+      const pulse = 0.75 + 0.25 * Math.sin(this.t * 6);
+      drawGlow(ctx, sx, sy - height * 0.5, height * 0.75 * pulse, 'rgba(255,194,26,0.35)');
     }
-    drawRunner(ctx, id, sx, sy, height, {
-      phase: this.state === 'ready' ? this.t * 4 : r.z * 1.15,
+    if (springs) this.drawSprings(ctx, sx, sy, height, pose, phase, lean);
+    drawRunner(ctx, id, sx, sy - lift, height, {
+      phase,
       pose,
       facing: 'back',
       lean,
       spin: r.z * 1.3,
       t: this.t,
     });
+    if (flying) this.drawJetpack(ctx, sx, sy - lift, height, lean);
+    if (sim.active.magnet > 0) this.drawMagnetHands(ctx, sx, sy - lift, height, pose, phase, lean);
     ctx.restore();
-    const cy = sy - height * (pose === 'roll' ? 0.25 : 0.5);
+    const cy = sy - lift - height * (pose === 'roll' ? 0.25 : 0.5);
     if (sim.active.shield > 0) {
-      const rr = height * (pose === 'roll' ? 0.42 : 0.66);
+      const rr = height * (pose === 'roll' ? 0.45 : 0.68);
       const fade = sim.active.shield < 2 && Math.sin(this.t * 20) > 0 ? 0.4 : 1;
       ctx.save();
       ctx.globalAlpha *= fade;
       const g = ctx.createRadialGradient(sx - rr * 0.3, cy - rr * 0.3, rr * 0.1, sx, cy, rr);
-      g.addColorStop(0, 'rgba(255,255,255,0.05)');
-      g.addColorStop(0.8, 'rgba(157,139,255,0.18)');
-      g.addColorStop(1, 'rgba(157,139,255,0.5)');
+      g.addColorStop(0, 'rgba(255,255,255,0.06)');
+      g.addColorStop(0.75, 'rgba(94,200,255,0.16)');
+      g.addColorStop(1, 'rgba(94,200,255,0.55)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(sx, cy, rr, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(220,210,255,0.8)';
+      ctx.strokeStyle = 'rgba(210,240,255,0.85)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(sx, cy, rr, this.t * 2, this.t * 2 + 1.2);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sx, cy, rr * 0.92, this.t * -1.5 + 2, this.t * -1.5 + 2.6);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.beginPath();
+      ctx.ellipse(sx - rr * 0.4, cy - rr * 0.45, rr * 0.16, rr * 0.08, -0.6, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
-    if (sim.active.magnet > 0) {
-      ctx.save();
+    if (sim.active.double > 0) {
+      // x2 badge over the head
+      const bx = sx;
+      const by = sy - lift - height * (pose === 'roll' ? 0.7 : 1.22) + Math.sin(this.t * 4) * 3;
+      const s = Math.max(10, height * 0.13);
+      fillRoundRect(ctx, bx - s * 1.3, by - s * 0.75, s * 2.6, s * 1.5, s * 0.7, POWER_COLORS.double);
+      drawText(ctx, 'x2', bx, by + 1, { size: s * 1.1, weight: 900, color: '#3a2400' });
+      if (Math.random() < 0.25) {
+        this.particles.emit({
+          x: sx + rand(-height * 0.3, height * 0.3),
+          y: cy + rand(-height * 0.4, height * 0.3),
+          vy: -60,
+          life: 0.5,
+          size: 2.5,
+          color: POWER_COLORS.double,
+          shape: 'spark',
+          glow: true,
+        });
+      }
+    }
+  }
+
+  /** Spring shoes: a coil under each foot that squashes with the steps. */
+  private drawSprings(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, pose: string, phase: number, lean: number): void {
+    const s = height / 100;
+    const a = Math.sin(phase);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    const tucked = pose === 'jump';
+    for (const side of [-1, 1]) {
+      const lift = tucked ? (side < 0 ? 1 : 0.85) : pose === 'idle' ? 0 : Math.max(0, side < 0 ? a : -a);
+      const footY = -10 - lift * (tucked ? 16 : 20);
+      const len = tucked ? 12 : 10 - (1 - lift) * 3;
+      const x = side * 8 + (tucked ? side : 0);
+      // coil
+      ctx.strokeStyle = POWER_COLORS.jump;
+      ctx.lineWidth = 2.6;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      const turns = 4;
+      for (let i = 0; i <= turns * 2; i++) {
+        const yy = footY + 4 + (len * i) / (turns * 2);
+        const xx = x + (i % 2 === 0 ? -5 : 5);
+        if (i === 0) ctx.moveTo(x, yy);
+        else ctx.lineTo(xx, yy);
+      }
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // base plate
+      fillRoundRect(ctx, x - 7, footY + 4 + len, 14, 3.5, 1.5, '#2f6b1a');
+    }
+    ctx.restore();
+  }
+
+  /** Magnet: purple glowing stripes around both hands. */
+  private drawMagnetHands(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, pose: string, phase: number, lean: number): void {
+    const s = height / 100;
+    const a = Math.sin(phase);
+    const run = pose === 'run' || pose === 'idle';
+    const speed = pose === 'idle' ? 0.35 : 1;
+    const bob = run ? -Math.abs(Math.cos(phase)) * 4 * speed : pose === 'jump' ? -6 : 0;
+    const tucked = pose === 'jump';
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    ctx.translate(0, bob);
+    ctx.globalCompositeOperation = 'lighter';
+    for (const side of [-1, 1]) {
+      let hx: number;
+      let hy: number;
+      if (pose === 'roll') {
+        hx = side * 14;
+        hy = -22;
+      } else if (tucked) {
+        hx = side * 29;
+        hy = -92;
+      } else {
+        const fwd = run ? side * a * speed : 0.9;
+        const toward = -fwd;
+        const ex = side * 16 + side * (3 + Math.max(0, toward) * 2);
+        const ey = -73 + 13 - Math.max(0, -toward) * 3;
+        hx = ex - side * (Math.max(0, -toward) * 5) + side * Math.max(0, toward) * 3;
+        hy = ey + 12 - Math.max(0, -toward) * 9 + Math.max(0, toward) * 2;
+      }
+      const pulse = 0.7 + 0.3 * Math.sin(this.t * 10 + side);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = 'rgba(46,242,255,0.55)';
-      ctx.lineWidth = 2;
-      for (let i = 0; i < 3; i++) {
-        const a = this.t * 5 + (i * Math.PI * 2) / 3;
+      drawGlow(ctx, hx, hy, 18, `rgba(192,77,255,${0.6 * pulse})`);
+      ctx.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < 2; i++) {
+        ctx.strokeStyle = '#9b2be0';
+        ctx.lineWidth = 3.4;
         ctx.beginPath();
-        ctx.ellipse(sx, cy, height * 0.42, height * 0.12, 0, a, a + 1.4);
+        ctx.ellipse(hx, hy - 3 + i * 5, 7, 2.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#e7b6ff';
+        ctx.lineWidth = 1.2;
         ctx.stroke();
       }
+      // sparks that fly in
+      ctx.fillStyle = '#f0c8ff';
+      for (let i = 0; i < 3; i++) {
+        const k = (this.t * 2 + i / 3 + (side > 0 ? 0.5 : 0)) % 1;
+        const ang = i * 2.1 + side;
+        const d = (1 - k) * 22;
+        ctx.fillRect(hx + Math.cos(ang) * d - 1, hy + Math.sin(ang) * d - 1, 2.4, 2.4);
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Jetpack on the back: tanks in front of the back (we see the runner from behind), flames below. */
+  private drawJetpack(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, lean: number): void {
+    const s = height / 100;
+    const on = this.sim.active.jetpack > 0;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    ctx.translate(0, -6);
+    // straps and tanks
+    for (const side of [-1, 1]) {
+      const x = side * 9;
+      const g = ctx.createLinearGradient(x - 6, 0, x + 6, 0);
+      g.addColorStop(0, '#ff8a5a');
+      g.addColorStop(0.5, '#ffb08a');
+      g.addColorStop(1, '#c2401e');
+      fillRoundRect(ctx, x - 6.5, -82, 13, 36, 6, g);
+      fillRoundRect(ctx, x - 5, -48, 10, 6, 2, '#3a3f4a');
+      fillRoundRect(ctx, x - 6.5, -72, 13, 3, 1.5, '#ffffff');
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      ctx.fillRect(x - 4.5, -79, 2.2, 26);
+    }
+    fillRoundRect(ctx, -4, -78, 8, 26, 3, '#3a3f4a');
+    ctx.fillStyle = on ? (Math.sin(this.t * 8) > 0 ? '#7cff4d' : '#2f6b1a') : '#ff4d4d';
+    ctx.fillRect(-1.5, -74, 3, 3);
+    // flames out of the nozzles
+    const f = 0.8 + Math.sin(this.t * 40) * 0.2;
+    const len = (on ? 38 : 16) * f;
+    for (const side of [-1, 1]) {
+      const x = side * 9;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, x, -42 + len * 0.45, 20, on ? 'rgba(255,120,40,0.6)' : 'rgba(255,120,40,0.3)');
       ctx.restore();
+      ctx.fillStyle = '#ff6a3a';
+      ctx.beginPath();
+      ctx.moveTo(x - 5, -42);
+      ctx.quadraticCurveTo(x - 4.5, -42 + len * 0.6, x, -42 + len);
+      ctx.quadraticCurveTo(x + 4.5, -42 + len * 0.6, x + 5, -42);
+      ctx.fill();
+      ctx.fillStyle = '#ffe27a';
+      ctx.beginPath();
+      ctx.moveTo(x - 2.5, -42);
+      ctx.quadraticCurveTo(x - 2, -42 + len * 0.35, x, -42 + len * 0.62);
+      ctx.quadraticCurveTo(x + 2, -42 + len * 0.35, x + 2.5, -42);
+      ctx.fill();
     }
-    if (sim.active.double > 0 && Math.random() < 0.3) {
-      this.particles.emit({
-        x: sx + rand(-height * 0.3, height * 0.3),
-        y: cy + rand(-height * 0.4, height * 0.3),
-        vy: -60,
-        life: 0.5,
-        size: 2.5,
-        color: POWER_COLORS.double,
-        shape: 'spark',
-        glow: true,
-      });
-    }
+    ctx.restore();
   }
 
   private drawSpeedLines(ctx: CanvasRenderingContext2D): void {
     const speed = this.sim.speed;
-    if (this.state !== 'playing' || speed < 19) return;
-    const a = clamp01((speed - 19) / 10) * 0.35;
+    const flying = this.sim.active.jetpack > 0;
+    if (this.state !== 'playing' || (speed < 19 && !flying)) return;
+    const a = flying ? 0.4 : clamp01((speed - 19) / 10) * 0.35;
     ctx.strokeStyle = `rgba(255,255,255,${a})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -737,55 +1088,88 @@ export class DashScene implements Scene {
       fillRoundRect(ctx, W / 2 - 26, 76, 52, 26, 13, POWER_COLORS.double);
       drawText(ctx, 'x2', W / 2, 90, { size: 18, weight: 900, color: '#3a2400' });
     }
-    // power-up timers
-    let y = 112;
+    this.drawPowerTimers(ctx);
+    const toast = this.toasts[0];
+    if (toast) {
+      const life = toast.big ? 3 : 2.4;
+      const a = Math.min(1, toast.age * 5) * (1 - smoothstep(life - 0.5, life, toast.age));
+      if (toast.big) {
+        const y = 170;
+        fillRoundRect(ctx, 30, y - 34, W - 60, 68, 22, `rgba(6,16,28,${0.6 * a})`);
+        drawText(ctx, worldTitle(sim.runner.z).startsWith('Endlos') ? 'Neue Endlos-Welt' : 'Neue Welt', W / 2, y - 14, {
+          size: 15,
+          weight: 800,
+          color: '#9fe8ff',
+          alpha: a,
+        });
+        drawText(ctx, toast.text, W / 2, y + 12, {
+          size: toast.text.length > 24 ? 22 : 26,
+          weight: 900,
+          color: toast.color,
+          outline: 'rgba(0,0,0,0.55)',
+          outlineWidth: 6,
+          alpha: a,
+        });
+      } else {
+        drawText(ctx, toast.text, W / 2, 150, {
+          size: toast.text.length > 30 ? 17 : toast.text.length > 22 ? 20 : 28,
+          weight: 900,
+          color: toast.color,
+          outline: 'rgba(0,0,0,0.55)',
+          outlineWidth: 7,
+          alpha: a,
+        });
+      }
+    }
+  }
+
+  /** Big timers at the bottom left: a ring with the icon and the seconds left. */
+  private drawPowerTimers(ctx: CanvasRenderingContext2D): void {
+    const sim = this.sim;
+    let x = 52;
+    const y = H - 62;
+    const R = 34;
     for (const k of POWER_KINDS) {
       const left = sim.active[k];
       if (left <= 0) continue;
       const total = DASH.powerTime[k];
-      const x = 42;
-      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      const color = POWER_COLORS[k];
+      ctx.fillStyle = 'rgba(6,12,24,0.62)';
       ctx.beginPath();
-      ctx.arc(x, y, 24, 0, Math.PI * 2);
+      ctx.arc(x, y, R + 6, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,0.15)';
-      ctx.lineWidth = 4;
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 7;
       ctx.beginPath();
-      ctx.arc(x, y, 24, 0, Math.PI * 2);
+      ctx.arc(x, y, R, 0, Math.PI * 2);
       ctx.stroke();
       const blink = left < 2 && Math.sin(this.t * 18) > 0;
-      ctx.strokeStyle = blink ? '#ffffff' : POWER_COLORS[k];
+      ctx.strokeStyle = blink ? '#ffffff' : color;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(x, y, 24, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / total);
+      ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * left) / total);
       ctx.stroke();
-      drawPowerIcon(ctx, k, x, y, 15, this.t);
-      y += 60;
-    }
-    if (this.toast) {
-      const a = Math.min(1, this.toast.age * 5) * (1 - smoothstep(1.9, 2.4, this.toast.age));
-      drawText(ctx, this.toast.text, W / 2, 150, {
-        size: this.toast.text.length > 22 ? 20 : 28,
-        weight: 900,
-        color: this.toast.color,
-        outline: 'rgba(0,0,0,0.55)',
-        outlineWidth: 7,
-        alpha: a,
-      });
+      ctx.lineCap = 'butt';
+      drawPowerIcon(ctx, k, x, y - 6, 17, this.t);
+      drawText(ctx, `${Math.ceil(left)}s`, x, y + 20, { size: 15, weight: 900, outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
+      x += 2 * R + 20;
     }
   }
 
   private drawReady(ctx: CanvasRenderingContext2D): void {
-    const look = ZONES[lookIndex(this.sim.runner.z)];
-    drawText(ctx, `${look.icon} ${look.name}`, W / 2, 140, {
-      size: 30,
+    const save = this.app.save.dash;
+    drawText(ctx, worldTitle(this.sim.runner.z), W / 2, 128, {
+      size: 26,
       weight: 900,
       outline: 'rgba(0,0,0,0.5)',
       outlineWidth: 8,
     });
+    // high score, big and clear
+    fillRoundRect(ctx, 95, 150, W - 190, 56, 18, 'rgba(6,16,28,0.62)');
+    drawText(ctx, `🏆 Rekord: ${save.best}`, W / 2, 179, { size: 26, weight: 900, color: '#ffe27a' });
     const pulse = 1 + Math.sin(this.t * 5) * 0.05;
-    fillRoundRect(ctx, 40, 176, W - 80, 168, 24, 'rgba(6,16,28,0.62)');
-    drawText(ctx, this.app.isTouch ? 'Wischen zum Loslaufen' : 'Taste drücken zum Loslaufen', W / 2, 206, {
+    fillRoundRect(ctx, 40, 218, W - 80, 168, 24, 'rgba(6,16,28,0.62)');
+    drawText(ctx, this.app.isTouch ? 'Wischen zum Loslaufen' : 'Taste drücken zum Loslaufen', W / 2, 248, {
       size: 22 * pulse,
       weight: 900,
       color: '#ffe27a',
@@ -794,44 +1178,88 @@ export class DashScene implements Scene {
       ? [
           ['← →', 'Spur wechseln'],
           ['↑', 'Springen'],
-          ['↓', 'Rollen (auch in der Luft)'],
+          ['↓', 'Rollen (kurz, auch in der Luft)'],
         ]
       : [
           ['← → / A D', 'Spur wechseln'],
           ['↑ / W / Leertaste', 'Springen'],
-          ['↓ / S', 'Rollen (auch in der Luft)'],
+          ['↓ / S', 'Rollen (kurz, auch in der Luft)'],
         ];
     rows.forEach(([key, what], i) => {
-      drawText(ctx, key, 150, 246 + i * 30, { size: 16, weight: 900, align: 'right', color: '#9fe8ff' });
-      drawText(ctx, what, 164, 246 + i * 30, { size: 16, weight: 700, align: 'left' });
+      drawText(ctx, key, 150, 288 + i * 30, { size: 16, weight: 900, align: 'right', color: '#9fe8ff' });
+      drawText(ctx, what, 164, 288 + i * 30, { size: 16, weight: 700, align: 'left' });
     });
-    drawText(ctx, 'Hinter dir: die Wach-Drohne!', W / 2, 330, { size: 14, weight: 700, color: '#ffb4a8' });
+    drawText(ctx, 'Hinter dir: die Wach-Drohne!', W / 2, 372, { size: 14, weight: 700, color: '#ffb4a8' });
+  }
+
+  private drawPause(ctx: CanvasRenderingContext2D): void {
+    ctx.fillStyle = 'rgba(0,0,0,0.5)';
+    ctx.fillRect(0, 0, W, H);
+    drawPanel(ctx, 45, 230, 360, 350);
+    drawText(ctx, 'Pause', W / 2, 284, { size: 40, weight: 900 });
+    drawText(ctx, `${Math.floor(this.sim.score)} Punkte · ${Math.floor(this.sim.runner.z - this.startZ)} m`, W / 2, 334, {
+      size: 18,
+      color: '#cfe6f5',
+    });
+    drawText(ctx, worldTitle(this.sim.runner.z), W / 2, 366, { size: 16, weight: 700, color: '#9fe8ff' });
+  }
+
+  private drawCountdown(ctx: CanvasRenderingContext2D): void {
+    const n = Math.ceil((this.resume / RESUME_TIME) * 3);
+    const k = (this.resume / RESUME_TIME) * 3 - (n - 1);
+    drawText(ctx, String(n), W / 2, H / 2 - 60, {
+      size: 70 + k * 30,
+      weight: 900,
+      color: '#ffe27a',
+      outline: 'rgba(0,0,0,0.55)',
+      outlineWidth: 10,
+      alpha: clamp01(k * 2),
+    });
   }
 
   private drawGameOver(ctx: CanvasRenderingContext2D): void {
     const sim = this.sim;
+    const save = this.app.save.dash;
     ctx.fillStyle = `rgba(0,0,0,${Math.min(0.5, this.timer)})`;
     ctx.fillRect(0, 0, W, H);
     const slide = (1 - smoothstep(0, 0.35, this.timer)) * 60;
     ctx.save();
     ctx.translate(0, slide);
-    drawPanel(ctx, 45, 190, 360, 520);
-    drawText(ctx, sim.over === 'caught' ? 'Die Drohne hat dich!' : 'Zusammengestoßen!', W / 2, 238, { size: 28 });
-    drawText(ctx, String(Math.floor(sim.score)), W / 2, 318, {
-      size: 76,
+    drawPanel(ctx, 45, 150, 360, 600);
+    drawText(ctx, sim.over === 'caught' ? 'Die Drohne hat dich!' : 'Zusammengestoßen!', W / 2, 196, { size: 28 });
+    drawText(ctx, String(Math.floor(sim.score)), W / 2, 270, {
+      size: 72,
       weight: 900,
       color: '#ffe27a',
       glow: 'rgba(255,200,60,0.7)',
     });
-    drawText(ctx, 'Punkte', W / 2, 368, { size: 19, color: '#cfc8ff' });
-    drawText(ctx, this.newBest ? '🏆 Neuer Rekord!' : `Rekord: ${this.app.save.dash.best}`, W / 2, 408, {
+    drawText(ctx, 'Punkte', W / 2, 316, { size: 19, color: '#cfc8ff' });
+    drawText(ctx, this.newBest ? '🏆 Neuer Rekord!' : `🏆 Rekord: ${save.best}`, W / 2, 352, {
       size: 22,
       color: this.newBest ? '#7cffb2' : '#ffffff',
     });
-    drawText(ctx, `Strecke: ${Math.floor(sim.runner.z)} m`, W / 2, 444, { size: 18, color: '#cfe6f5' });
-    drawCoin(ctx, W / 2 - 70, 484, 13, this.t, 'silver');
-    drawText(ctx, `+${sim.coinsRun} Silbermünzen`, W / 2 - 50, 485, { size: 20, align: 'left', color: '#e8f1fb' });
-    drawText(ctx, findRunner(this.app.save.dash.selected).name, W / 2, 522, { size: 15, weight: 700, color: '#9fb8cc' });
+    drawText(ctx, `Strecke: ${Math.floor(sim.runner.z - this.startZ)} m · ${worldTitle(sim.runner.z)}`, W / 2, 386, {
+      size: 15,
+      color: '#cfe6f5',
+    });
+    drawCoin(ctx, W / 2 - 74, 420, 13, this.t, 'silver');
+    drawText(ctx, `+${sim.coinsRun} Silbermünzen`, W / 2 - 54, 421, { size: 20, align: 'left', color: '#e8f1fb' });
+    let y = 462;
+    if (this.questsDone.length > 0) {
+      for (const q of this.questsDone.slice(0, 3)) {
+        fillRoundRect(ctx, 64, y - 18, W - 128, 40, 12, 'rgba(124,255,178,0.14)');
+        const reward = questRewards(q.id)[0];
+        drawText(ctx, `✅ ${q.text}`, W / 2, y - 4, { size: 14, weight: 800, color: '#7cffb2' });
+        drawText(ctx, reward ? `Neu: ${reward.kind} ${reward.name}!` : `+${q.coins} Münzen`, W / 2, y + 12, {
+          size: 12,
+          weight: 800,
+          color: '#ffe27a',
+        });
+        y += 46;
+      }
+    } else {
+      drawText(ctx, findRunner(save.selected).name, W / 2, y + 4, { size: 15, weight: 700, color: '#9fb8cc' });
+    }
     ctx.restore();
   }
 }

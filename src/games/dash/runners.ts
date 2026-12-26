@@ -17,13 +17,19 @@ export type Hat =
   | 'crown'
   | 'horns'
   | 'captain'
-  | 'mask';
-export type Extra = 'none' | 'backpack' | 'tail' | 'glow' | 'scarf' | 'chain' | 'spikes' | 'wings' | 'sparkle';
+  | 'mask'
+  | 'visor'
+  | 'ears'
+  | 'hardhat';
+export type Extra = 'none' | 'backpack' | 'tail' | 'glow' | 'scarf' | 'chain' | 'spikes' | 'wings' | 'sparkle' | 'cape' | 'board';
 
 export interface RunnerDef {
   id: string;
   name: string;
+  /** Silver coins; 0 for the free runner and for quest runners. */
   price: number;
+  /** Quest that unlocks this runner (it cannot be bought). */
+  quest?: string;
   skin: string;
   hair: string;
   hairStyle: HairStyle;
@@ -59,7 +65,7 @@ export const RUNNERS: RunnerDef[] = [
   {
     id: 'mila',
     name: 'Mila',
-    price: 60,
+    price: 500,
     skin: '#e8b48f',
     hair: '#2b1a12',
     hairStyle: 'ponytail',
@@ -76,7 +82,7 @@ export const RUNNERS: RunnerDef[] = [
   {
     id: 'kito',
     name: 'Kito',
-    price: 120,
+    price: 900,
     skin: '#8d5a3b',
     hair: '#16110d',
     hairStyle: 'spiky',
@@ -91,9 +97,26 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ffffff',
   },
   {
+    id: 'skye',
+    name: 'Skye',
+    price: 1100,
+    skin: '#f1c7a4',
+    hair: '#7b3f1d',
+    hairStyle: 'ponytail',
+    hat: 'capBack',
+    hatColor: '#2ec4b6',
+    top: '#ff6b6b',
+    accent: '#ffe66d',
+    pants: '#1d3557',
+    shoes: '#f1faee',
+    sole: '#2ec4b6',
+    extra: 'board',
+    extraColor: '#2ec4b6',
+  },
+  {
     id: 'jule',
     name: 'Jule',
-    price: 180,
+    price: 1400,
     skin: '#f6d0b1',
     hair: '#c56a2d',
     hairStyle: 'long',
@@ -108,9 +131,27 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ffffff',
   },
   {
+    id: 'tomo',
+    name: 'Tomo',
+    price: 0,
+    quest: 'run-2000',
+    skin: '#e0ac7e',
+    hair: '#151515',
+    hairStyle: 'spiky',
+    hat: 'headband',
+    hatColor: '#e63946',
+    top: '#f4a261',
+    accent: '#264653',
+    pants: '#264653',
+    shoes: '#e9c46a',
+    sole: '#e63946',
+    extra: 'none',
+    extraColor: '#ffffff',
+  },
+  {
     id: 'frosti',
     name: 'Frosti',
-    price: 250,
+    price: 2000,
     skin: '#f3cfb3',
     hair: '#e9e2d0',
     hairStyle: 'short',
@@ -127,7 +168,7 @@ export const RUNNERS: RunnerDef[] = [
   {
     id: 'ida',
     name: 'Kapitänin Ida',
-    price: 320,
+    price: 2600,
     skin: '#eab896',
     hair: '#f2d16b',
     hairStyle: 'bun',
@@ -144,7 +185,7 @@ export const RUNNERS: RunnerDef[] = [
   {
     id: 'leo',
     name: 'Leo',
-    price: 400,
+    price: 3200,
     skin: '#ffcc80',
     hair: '#e08a1e',
     hairStyle: 'none',
@@ -159,9 +200,27 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#8d4a12',
   },
   {
+    id: 'zara',
+    name: 'Zara',
+    price: 0,
+    quest: 'coins-total-5000',
+    skin: '#6b4226',
+    hair: '#1b1b1b',
+    hairStyle: 'bun',
+    hat: 'headphones',
+    hatColor: '#ff9f1c',
+    top: '#2b2d42',
+    accent: '#ff9f1c',
+    pants: '#8d99ae',
+    shoes: '#ef233c',
+    sole: '#ffffff',
+    extra: 'chain',
+    extraColor: '#ffd166',
+  },
+  {
     id: 'bolt',
     name: 'Bolt',
-    price: 500,
+    price: 4000,
     skin: '#b8c4cc',
     hair: '#90a0ab',
     hairStyle: 'none',
@@ -176,9 +235,44 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#00e5ff',
   },
   {
+    id: 'ole',
+    name: 'Ole',
+    price: 4400,
+    skin: '#f6cfae',
+    hair: '#e9b44c',
+    hairStyle: 'long',
+    hat: 'horns',
+    hatColor: '#f1e3c8',
+    top: '#6b705c',
+    accent: '#d4a373',
+    pants: '#3a3a3a',
+    shoes: '#7f5539',
+    sole: '#432818',
+    extra: 'cape',
+    extraColor: '#9d0208',
+  },
+  {
+    id: 'pixel',
+    name: 'Pixel',
+    price: 0,
+    quest: 'powers-50',
+    skin: '#9ad1d4',
+    hair: '#5c7c80',
+    hairStyle: 'none',
+    hat: 'visor',
+    hatColor: '#ff4ecd',
+    top: '#3a0ca3',
+    accent: '#4cc9f0',
+    pants: '#480ca8',
+    shoes: '#4cc9f0',
+    sole: '#ff4ecd',
+    extra: 'glow',
+    extraColor: '#4cc9f0',
+  },
+  {
     id: 'rin',
     name: 'Rin',
-    price: 600,
+    price: 4800,
     skin: '#f0c8a0',
     hair: '#141420',
     hairStyle: 'short',
@@ -193,9 +287,44 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ffffff',
   },
   {
+    id: 'finn',
+    name: 'Finn',
+    price: 5200,
+    skin: '#e8b48f',
+    hair: '#ffd166',
+    hairStyle: 'spiky',
+    hat: 'none',
+    hatColor: '#ffffff',
+    top: '#06d6a0',
+    accent: '#118ab2',
+    pants: '#ef476f',
+    shoes: '#ffffff',
+    sole: '#118ab2',
+    extra: 'board',
+    extraColor: '#ffd166',
+  },
+  {
+    id: 'luna',
+    name: 'Luna',
+    price: 0,
+    quest: 'world-4',
+    skin: '#f3d1b5',
+    hair: '#c8b6ff',
+    hairStyle: 'long',
+    hat: 'crown',
+    hatColor: '#e0e7ff',
+    top: '#3c096c',
+    accent: '#e0aaff',
+    pants: '#240046',
+    shoes: '#e0aaff',
+    sole: '#ffffff',
+    extra: 'sparkle',
+    extraColor: '#e0aaff',
+  },
+  {
     id: 'kaktus',
     name: 'Kaktus Karl',
-    price: 700,
+    price: 5600,
     skin: '#7bc96f',
     hair: '#4f9a45',
     hairStyle: 'none',
@@ -210,9 +339,26 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#f1f8e9',
   },
   {
+    id: 'brick',
+    name: 'Brick',
+    price: 6000,
+    skin: '#c68642',
+    hair: '#2b1a12',
+    hairStyle: 'short',
+    hat: 'hardhat',
+    hatColor: '#ffb703',
+    top: '#fb8500',
+    accent: '#f1faee',
+    pants: '#023047',
+    shoes: '#6b4226',
+    sole: '#3a2a1a',
+    extra: 'none',
+    extraColor: '#ffffff',
+  },
+  {
     id: 'maxx',
     name: 'DJ Maxx',
-    price: 850,
+    price: 6500,
     skin: '#a86b47',
     hair: '#1a1210',
     hairStyle: 'short',
@@ -227,9 +373,27 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ffd700',
   },
   {
+    id: 'kiki',
+    name: 'Kiki',
+    price: 0,
+    quest: 'clean-3000',
+    skin: '#f6d5c1',
+    hair: '#f72585',
+    hairStyle: 'short',
+    hat: 'ears',
+    hatColor: '#f72585',
+    top: '#fff0f6',
+    accent: '#f72585',
+    pants: '#3a0ca3',
+    shoes: '#f72585',
+    sole: '#ffffff',
+    extra: 'tail',
+    extraColor: '#f72585',
+  },
+  {
     id: 'nova',
     name: 'Nova',
-    price: 1000,
+    price: 7500,
     skin: '#f1c9a5',
     hair: '#3b2a20',
     hairStyle: 'short',
@@ -246,7 +410,7 @@ export const RUNNERS: RunnerDef[] = [
   {
     id: 'nia',
     name: 'Neon Nia',
-    price: 1200,
+    price: 8500,
     skin: '#e9b993',
     hair: '#19f0ff',
     hairStyle: 'long',
@@ -261,9 +425,27 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ff2fd6',
   },
   {
+    id: 'yuki',
+    name: 'Yuki',
+    price: 0,
+    quest: 'run-5000',
+    skin: '#f8e1d0',
+    hair: '#ffffff',
+    hairStyle: 'long',
+    hat: 'hood',
+    hatColor: '#ffffff',
+    top: '#caf0f8',
+    accent: '#00b4d8',
+    pants: '#0077b6',
+    shoes: '#ffffff',
+    sole: '#00b4d8',
+    extra: 'scarf',
+    extraColor: '#00b4d8',
+  },
+  {
     id: 'lava',
     name: 'Lava',
-    price: 1400,
+    price: 10000,
     skin: '#e7a37a',
     hair: '#ff6a00',
     hairStyle: 'flame',
@@ -278,9 +460,44 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#ff9100',
   },
   {
+    id: 'aurora',
+    name: 'Aurora',
+    price: 11000,
+    skin: '#f6d0b1',
+    hair: '#ff70a6',
+    hairStyle: 'long',
+    hat: 'headphones',
+    hatColor: '#70d6ff',
+    top: '#ff9770',
+    accent: '#ffd670',
+    pants: '#5e60ce',
+    shoes: '#70d6ff',
+    sole: '#ff70a6',
+    extra: 'sparkle',
+    extraColor: '#ffd670',
+  },
+  {
+    id: 'mira',
+    name: 'Mira',
+    price: 0,
+    quest: 'world-8',
+    skin: '#f4c7a1',
+    hair: '#2ec4b6',
+    hairStyle: 'long',
+    hat: 'headband',
+    hatColor: '#ffd166',
+    top: '#2ec4b6',
+    accent: '#ffd6e0',
+    pants: '#0081a7',
+    shoes: '#f07167',
+    sole: '#fed9b7',
+    extra: 'sparkle',
+    extraColor: '#9bf6ff',
+  },
+  {
     id: 'drako',
     name: 'Drako',
-    price: 1700,
+    price: 12000,
     skin: '#9ccc65',
     hair: '#558b2f',
     hairStyle: 'none',
@@ -295,9 +512,26 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#9575cd',
   },
   {
+    id: 'shadow',
+    name: 'Schatten',
+    price: 13500,
+    skin: '#2b2d42',
+    hair: '#14213d',
+    hairStyle: 'spiky',
+    hat: 'mask',
+    hatColor: '#7b2cbf',
+    top: '#14213d',
+    accent: '#9d4edd',
+    pants: '#0b090a',
+    shoes: '#9d4edd',
+    sole: '#e0aaff',
+    extra: 'glow',
+    extraColor: '#9d4edd',
+  },
+  {
     id: 'goldi',
     name: 'Goldi',
-    price: 2200,
+    price: 15000,
     skin: '#f5cfa8',
     hair: '#ffe082',
     hairStyle: 'spiky',
@@ -310,6 +544,41 @@ export const RUNNERS: RunnerDef[] = [
     sole: '#ffd54f',
     extra: 'sparkle',
     extraColor: '#fff59d',
+  },
+  {
+    id: 'king',
+    name: 'König Konrad',
+    price: 0,
+    quest: 'run-10000',
+    skin: '#f2c19b',
+    hair: '#9c6644',
+    hairStyle: 'short',
+    hat: 'crown',
+    hatColor: '#ffd700',
+    top: '#6a040f',
+    accent: '#ffd700',
+    pants: '#370617',
+    shoes: '#ffd700',
+    sole: '#6a040f',
+    extra: 'cape',
+    extraColor: '#9d0208',
+  },
+  {
+    id: 'stella',
+    name: 'Stella',
+    price: 18000,
+    skin: '#ffd6a5',
+    hair: '#b5179e',
+    hairStyle: 'flame',
+    hat: 'none',
+    hatColor: '#4cc9f0',
+    top: '#3a0ca3',
+    accent: '#4cc9f0',
+    pants: '#240046',
+    shoes: '#4cc9f0',
+    sole: '#f72585',
+    extra: 'sparkle',
+    extraColor: '#4cc9f0',
   },
 ];
 
@@ -377,6 +646,7 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
   // behind everything
   if (d.extra === 'wings') drawWings(ctx, d, p, front);
   if (d.extra === 'tail') drawTail(ctx, d, p, front);
+  if (front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
   if (front && (d.hairStyle === 'long' || d.hairStyle === 'ponytail')) drawHairBack(ctx, d, p);
 
   // legs
@@ -412,6 +682,7 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
 
   // torso
   drawTorso(ctx, d, p, front);
+  if (!front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
 
   for (const arm of arms) if (!armFwdBehind(arm.fwd)) drawArm(ctx, d, arm.side, arm.fwd, tucked, front);
 
@@ -901,6 +1172,56 @@ function drawHat(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, fro
       }
       return;
     }
+    case 'visor': {
+      // robot head with a glowing visor
+      fillRoundRect(ctx, -r - 2, hy - r - 2, 2 * r + 4, 2 * r + 4, 7, shade(d.skin, -0.05));
+      if (front) {
+        fillRoundRect(ctx, -r, hy - 6, 2 * r, 9, 4.5, '#0d0b1a');
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const scan = Math.sin(p.t * 3) * (r - 4);
+        fillRoundRect(ctx, scan - 4, hy - 4, 8, 5, 2.5, c);
+        ctx.restore();
+      } else {
+        fillRoundRect(ctx, -9, hy - 6, 18, 12, 3, shade(d.skin, -0.2));
+        for (let i = 0; i < 3; i++) fillRoundRect(ctx, -6, hy - 4 + i * 3.5, 12, 1.6, 0.8, c);
+      }
+      limb(ctx, '#78909c', 2, [
+        [r - 2, hy - r],
+        [r + 2, hy - r - 8],
+      ]);
+      drawCircle(ctx, r + 2, hy - r - 9, 2.6, Math.sin(p.t * 5) > 0 ? c : shade(c, -0.5));
+      return;
+    }
+    case 'ears': {
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = c;
+        ctx.beginPath();
+        ctx.moveTo(side * 4, hy - r + 2);
+        ctx.lineTo(side * 13, hy - r - 10);
+        ctx.lineTo(side * 14, hy - r + 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = front ? '#ffd1e8' : shade(c, -0.2);
+        ctx.beginPath();
+        ctx.moveTo(side * 7, hy - r + 2);
+        ctx.lineTo(side * 12, hy - r - 5);
+        ctx.lineTo(side * 12.5, hy - r + 3);
+        ctx.closePath();
+        ctx.fill();
+      }
+      return;
+    }
+    case 'hardhat': {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(0, hy - 2, r + 2, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      fillRoundRect(ctx, -r - 5, hy - 4, 2 * r + 10, 4.5, 2, shade(c, -0.15));
+      fillRoundRect(ctx, -2.5, hy - r - 3, 5, r, 2, shade(c, 0.25));
+      return;
+    }
     case 'captain': {
       fillRoundRect(ctx, -r - 3, hy - r - 6, 2 * r + 6, 9, 4, c);
       fillRoundRect(ctx, -r, hy - r + 1, 2 * r, 4, 2, '#1a1a24');
@@ -910,6 +1231,67 @@ function drawHat(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, fro
       }
       return;
     }
+  }
+}
+
+/** A cape or a surfboard on the back. */
+function drawBackItem(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, front: boolean): void {
+  const c = d.extraColor;
+  if (d.extra === 'cape') {
+    const flutter = Math.sin(p.t * 8 + p.phase) * 4;
+    const g = ctx.createLinearGradient(0, -80, 0, -26);
+    g.addColorStop(0, shade(c, 0.1));
+    g.addColorStop(1, shade(c, -0.3));
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(-14, -80);
+    ctx.lineTo(14, -80);
+    ctx.quadraticCurveTo(20 + flutter, -50, 18 + flutter * 1.6, -28);
+    ctx.lineTo(8 + flutter, -32);
+    ctx.lineTo(0 + flutter * 1.3, -26);
+    ctx.lineTo(-8 + flutter, -32);
+    ctx.lineTo(-18 + flutter * 1.6, -28);
+    ctx.quadraticCurveTo(-20 + flutter, -50, -14, -80);
+    ctx.closePath();
+    ctx.fill();
+    if (!front) {
+      ctx.strokeStyle = shade(c, -0.4);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-5, -76);
+      ctx.lineTo(-7 + flutter, -34);
+      ctx.moveTo(5, -76);
+      ctx.lineTo(7 + flutter, -34);
+      ctx.stroke();
+      fillRoundRect(ctx, -15, -82, 30, 5, 2.5, d.accent);
+    }
+    return;
+  }
+  // surfboard, carried diagonally on the back
+  ctx.save();
+  ctx.translate(0, -60);
+  ctx.rotate(0.38);
+  const g = ctx.createLinearGradient(-9, 0, 9, 0);
+  g.addColorStop(0, shade(c, 0.25));
+  g.addColorStop(1, shade(c, -0.15));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 9, 38, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(-1.2, -36, 2.4, 72);
+  ctx.fillStyle = shade(c, -0.35);
+  ctx.beginPath();
+  ctx.moveTo(-3, 30);
+  ctx.lineTo(0, 40);
+  ctx.lineTo(3, 30);
+  ctx.fill();
+  ctx.restore();
+  if (!front) {
+    limb(ctx, '#3a3a44', 3, [
+      [-12, -77],
+      [12, -50],
+    ]);
   }
 }
 

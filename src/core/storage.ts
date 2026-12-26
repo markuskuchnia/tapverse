@@ -20,6 +20,11 @@ export interface GameSave {
   selected: string;
   /** Free per-game numbers, e.g. best percent per level: { 'level-1': 100 }. */
   progress: Record<string, number>;
+  /**
+   * Extra selections per category besides `selected`, e.g. { drone: 'classic', pet: 'none' }.
+   * Items of extra categories go into `owned` with a prefix, e.g. 'drone:rocket'.
+   */
+  picks: Record<string, string>;
 }
 
 export interface SaveData {
@@ -57,7 +62,7 @@ const DEFAULT_BLOCK = 'classic';
 const DEFAULT_ITEM = 'classic';
 
 export function defaultGameSave(): GameSave {
-  return { coins: 0, best: 0, level: 1, owned: [DEFAULT_ITEM], selected: DEFAULT_ITEM, progress: {} };
+  return { coins: 0, best: 0, level: 1, owned: [DEFAULT_ITEM], selected: DEFAULT_ITEM, progress: {}, picks: {} };
 }
 
 export function defaultSave(): SaveData {
@@ -105,6 +110,10 @@ function parseGameSave(v: unknown): GameSave {
   if (typeof o.progress === 'object' && o.progress !== null && !Array.isArray(o.progress)) {
     for (const [k, n] of Object.entries(o.progress as Record<string, unknown>)) progress[k] = nonNegativeInt(n);
   }
+  const picks: Record<string, string> = {};
+  if (typeof o.picks === 'object' && o.picks !== null && !Array.isArray(o.picks)) {
+    for (const [k, n] of Object.entries(o.picks as Record<string, unknown>)) if (typeof n === 'string') picks[k] = n;
+  }
   return {
     coins: nonNegativeInt(o.coins),
     best: nonNegativeInt(o.best),
@@ -112,6 +121,7 @@ function parseGameSave(v: unknown): GameSave {
     owned,
     selected: selection(o.selected, owned, DEFAULT_ITEM),
     progress,
+    picks,
   };
 }
 

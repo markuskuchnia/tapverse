@@ -174,11 +174,17 @@ Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 ## Spiel 7: Street Dash (Endlos-Läufer)
 
 - Drei Spuren, Blick von hinten. Wischen oder Pfeiltasten: links/rechts = Spur, hoch = springen, runter = rollen.
-- Hindernisse: stehende Fahrzeuge mit Rampen aufs Dach, entgegenkommende Fahrzeuge, Hürden, Schranken, hohe Balken. Frontal = Crash; seitlich = Stolpern, zweimal stolpern in 6 s = erwischt.
-- **Verfolger:** eine Wach-Drohne.
-- Power-ups: Münz-Sauger, Sprungfedern, Schutzblase, Doppelpunkte.
-- 4 Welten im Wechsel alle 1200 m: Sonnenhafen, Neon-City, Wüstenbahn, Schneegipfel.
-- **Münzen (silber)**, Shop: 16 Läufer.
+- Hindernisse: stehende Fahrzeuge mit Rampen aufs Dach, entgegenkommende Fahrzeuge, Schranken (nur springen), hohe Balken (nur rollen) und die erhöhte Hürde (springen oder darunter durchrollen). Frontal = Crash; seitlich = Stolpern, zweimal stolpern in 6 s = erwischt.
+- Rollen dauert 0,65 s, danach steht der Läufer von selbst auf. Springen auf einer Rampe ist immer sicher.
+- **Verdeckung wie in echt:** Alles wird nach 3D-Regeln gezeichnet (`paint.ts`). Ein Fahrzeug neben dem Läufer verdeckt das in der Spur dahinter. Nichts taucht plötzlich auf: Die Strecke entsteht hinter der Sichtweite und blendet im Nebel ein.
+- **Verfolger:** eine Wach-Drohne. Sie fliegt hinter dem Läufer, etwas höher und seitlich versetzt, und fällt zurück. Nach einem Stolpern kommt sie mit rotem Suchlicht näher. 16 Drohnen-Designs.
+- **Haustiere:** 15 (Standard: keins). Sie laufen knapp hinter dem Läufer und machen Sprünge und Rollen kurz danach nach. Laufende Haustiere bleiben beim Jetpack-Flug am Boden zurück, fliegende fliegen mit.
+- Power-ups: Münz-Sauger, Sprungfedern, Schutzblase, Doppelpunkte, Jetpack (7,5 s hoch über allem entlang einer Münzspur, danach Gleitflug in eine sichere Spur). Aktive Power-ups sieht man am Läufer und als große Ringe mit Sekunden unten links.
+- **10 Welten**, jede mit eigenem Himmel, Häusern, Fahrzeugen, Wetter und Musik: Sonnenhafen, Neon-City, Wüstenbahn, Schneegipfel, Dschungel-Express, Blütenstadt, Lavawerk, Tiefsee-Station, Wolkenbahn, Sternenstation. Ein Tor mit dem Namen markiert jede neue Welt. Danach folgt eine Endlos-Welt in 4 Farbvarianten; Welt 1 kommt nicht wieder.
+- **Aufgaben:** 19 Aufgaben (z. B. 5000 m in einem Lauf, Welt 6 erreichen, 20 Jetpacks). Sie bringen Münzen und schalten bestimmte Läufer, Drohnen und Haustiere frei, die man nicht kaufen kann. Fortschritt in `save.dash.progress`.
+- **Münzen (silber)**, Shop mit Reitern Läufer, Drohnen, Haustiere, Aufgaben. 31 Läufer (7 nur über Aufgaben), gekaufte kosten 500 bis 18000 Münzen.
+- Rekord, weiteste Welt und Aufgaben-Stand stehen auf der Startseite und vor dem Loslaufen.
+- **Pause:** Escape oder ✕ pausiert den Lauf ("Weiter" mit 3-2-1 oder "Lauf beenden").
 - **Fairness:** Ein Test-Bot findet auf vielen Strecken immer einen Weg.
 
 ## Spiel 8: Daumen-Duell (zu zweit)
@@ -198,5 +204,5 @@ Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 ## Ideen für später
 
 - Accounts (siehe oben)
-- Pause-Taste
+- Pause-Taste in den übrigen Spielen (Street Dash hat eine)
 - Eigene Figuren aus Zeichnungen oder Fotos

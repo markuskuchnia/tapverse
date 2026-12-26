@@ -78,9 +78,12 @@ src/
     levelSelect.ts, hub.ts, shop.ts, scene.ts, card.ts
   games/dash/             Street Dash
     config.ts, logic.ts, sim.ts  Spielwerte, Regeln, Ablauf eines Laufs
-    track.ts, zones.ts    Streckenerzeugung, Welten
-    draw.ts, scenery.ts, runners.ts, preview.ts  Perspektive, Häuser und Deko, Läufer
-    hub.ts, shop.ts, scene.ts, card.ts
+    track.ts, zones.ts    Streckenerzeugung, 10 Welten und Endlos-Welt
+    paint.ts              Zeichenreihenfolge nach 3D-Regeln (Verdeckung)
+    quests.ts             Aufgaben, Freischaltungen
+    draw.ts, scenery.ts, preview.ts  Perspektive, Häuser und Deko
+    runners.ts, drones.ts, pets.ts  Läufer, Drohnen, Haustiere
+    hub.ts, shop.ts, scene.ts, card.ts  (shop.ts mit eigenen Reitern, nicht die gemeinsame ShopScene)
   games/thumb/            Daumen-Duell
     config.ts, logic.ts   Regeln: Schlag, Pin, Gleichzeitig, Druck-Leiste
     bot.ts                Bot mit drei Stärken
@@ -95,7 +98,7 @@ src/
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
 - Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Escape löst `onBack()` aus.
 - **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
-- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop und Hop Town speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`). So braucht ein neues Spiel keine Änderung an `storage.ts`.
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash und Daumen-Duell speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`).
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio

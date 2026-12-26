@@ -107,6 +107,9 @@ export class TrackGen {
   private power(lane: number, z: number, y: number): void {
     if (this.isReserved(lane, z)) return;
     const kinds: PowerKind[] = ['magnet', 'jump', 'shield', 'double'];
+    // the jetpack only after the first stretch, then about as often as the others
+    if (z > 500) kinds.push('jetpack', 'jetpack');
+    if (y > DASH.vehicleH && kinds.length > 4) kinds.pop(); // on roofs less often (the flight starts high anyway)
     this.out.powers.push({ kind: this.pick(kinds), lane, z, y, taken: false });
     this.nextPower = z + this.r(260, 430);
   }
@@ -194,7 +197,7 @@ export class TrackGen {
       this.power(lane, z0, COIN_Y + 0.2);
     } else if (this.rng() < 0.75) {
       if (k === 'none') this.coinLine(lane, z0 - 8, z0 + 6);
-      else if (k === 'bar') this.coinLine(lane, z0 - 4, z0 + 4, 0.55);
+      else if (k === 'bar' || (k === 'hurdle' && this.rng() < 0.5)) this.coinLine(lane, z0 - 4, z0 + 4, 0.45);
       else this.coinArc(lane, z0 + 0.2, v);
     }
     return { end, roofExit: false };
@@ -271,7 +274,7 @@ export class TrackGen {
           const kind = this.pick<ObstacleKind>(['hurdle', 'barrier', 'bar', 'hurdle']);
           this.add(kind, lane, z);
           if (this.rng() < 0.6) {
-            if (kind === 'bar') this.coinLine(lane, z - 3, z + 3, 0.55);
+            if (kind === 'bar' || (kind === 'hurdle' && this.rng() < 0.4)) this.coinLine(lane, z - 3, z + 3, 0.45);
             else this.coinArc(lane, z + 0.2, v);
           }
           z += v * this.r(1.0, 1.3);
@@ -302,7 +305,7 @@ export class TrackGen {
     const end = z + 6;
     for (const [kind, oz] of placed) {
       this.add(kind, lane, oz);
-      if (kind === 'bar') this.coinLine(lane, oz - 2, oz + 2, 0.55);
+      if (kind === 'bar') this.coinLine(lane, oz - 2, oz + 2, 0.45);
       else this.coinArc(lane, oz + 0.2, v);
     }
     let roofExit = false;

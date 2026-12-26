@@ -19,6 +19,7 @@ import {
   type Obstacle,
   type Runner,
 } from './logic';
+import { DashSim } from './sim';
 import { TrackGen, type TrackOut } from './track';
 
 const DT = 1 / 120;
@@ -88,6 +89,40 @@ describe('Street Dash track', () => {
     expect(generate(43, 0, 800).obstacles).not.toEqual(a.obstacles);
   });
 
+  it('nothing pops up in view: everything appears beyond the view distance, also at top speed', () => {
+    for (const startZ of [0, 2500, 6000]) {
+      const sim = new DashSim(31 + startZ, startZ);
+      const seenObstacles = new Set(sim.obstacles);
+      const seenCoins = new Set(sim.coins);
+      const seenPowers = new Set(sim.powers);
+      let checked = 0;
+      for (let i = 0; i < 120 * 40; i++) {
+        sim.safe = 5; // keep running through everything
+        sim.step(DT);
+        const camZ = sim.runner.z - DASH.camBack;
+        for (const o of sim.obstacles) {
+          if (seenObstacles.has(o)) continue;
+          seenObstacles.add(o);
+          checked++;
+          expect(frontAt(o, sim.runner.z) - camZ, `obstacle at ${o.z}`).toBeGreaterThanOrEqual(DASH.far);
+        }
+        for (const c of sim.coins) {
+          if (seenCoins.has(c)) continue;
+          seenCoins.add(c);
+          if (c.born !== undefined) continue; // jetpack coins fade in on purpose
+          expect(c.z - camZ).toBeGreaterThanOrEqual(DASH.far);
+        }
+        for (const p of sim.powers) {
+          if (seenPowers.has(p)) continue;
+          seenPowers.add(p);
+          expect(p.z - camZ).toBeGreaterThanOrEqual(DASH.far);
+        }
+      }
+      expect(checked).toBeGreaterThan(20);
+      if (startZ >= 6000) expect(sim.speed).toBe(DASH.speedMax);
+    }
+  });
+
   it('starts with a calm stretch', () => {
     for (let seed = 1; seed <= 20; seed++) {
       const { obstacles } = generate(seed, 0, 300);
@@ -101,7 +136,7 @@ describe('Street Dash track', () => {
     for (const k of ['hurdle', 'barrier', 'bar', 'block', 'vehicle', 'ramp']) expect(kinds.has(k as Obstacle['kind']), k).toBe(true);
     expect(obstacles.some((o) => o.moving)).toBe(true);
     expect(coins.length).toBeGreaterThan(600);
-    expect(new Set(powers.map((p) => p.kind)).size).toBe(4);
+    expect(new Set(powers.map((p) => p.kind)).size).toBe(5);
     expect(coins.some((c) => c.y > DASH.vehicleH)).toBe(true);
   });
 

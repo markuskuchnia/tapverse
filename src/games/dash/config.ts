@@ -9,16 +9,23 @@ export const DASH = {
   trackHalf: 3.25,
   /** Where the sidewalk ends and the houses begin. */
   buildingX: 5.8,
-  horizonY: 262,
+  horizonY: 250,
   /** Focal length in screen pixels. */
-  focal: 520,
-  camBack: 6.5,
-  camHeight: 5,
+  focal: 560,
+  camBack: 5.6,
+  camHeight: 4.3,
   /** How much the camera follows the runner sideways and upwards (0..1). */
-  camFollowX: 0.72,
-  camFollowY: 0.62,
+  camFollowX: 0.78,
+  camFollowY: 0.55,
+  /** The camera never goes higher than this (tunnel ceilings, bridges). */
+  camMaxY: 6.9,
   near: 0.9,
-  far: 135,
+  /** View distance: everything up to here is drawn (the last part fades in the fog). */
+  far: 150,
+  /** Length of the fog band at the end of the view distance. */
+  fogLength: 40,
+  /** The track is generated this far beyond the view distance. */
+  genAhead: 45,
 
   // ---------------------------------------------------------------- speed
   speedStart: 14,
@@ -37,18 +44,35 @@ export const DASH = {
   /** Swipe down in the air: drop fast. */
   fastDrop: 26,
   switchTime: 0.14,
-  rollTime: 0.55,
+  /** A roll (dive) lasts this long, then the runner stands up by itself. */
+  rollTime: 0.65,
+  /** After a roll the next roll can start only after this pause. */
+  rollCooldown: 0.12,
   /** Small edges up to this height are stepped onto instead of crashed into. */
   stepUp: 0.35,
+  /** Coming from the side onto a ramp: up to this height below the slope the runner is lifted onto it. */
+  rampSideLift: 0.8,
   /** Still allowed to jump this long after running off an edge. */
   coyote: 0.08,
   /** A buffered input waits this long at most. */
   bufferTime: 0.4,
 
+  // ---------------------------------------------------------------- jetpack
+  /** Height of the runner's feet while flying with the jetpack. */
+  flyY: 4.3,
+  /** Rising to the flight height takes this long. */
+  flyRise: 0.7,
+  /** Coming down at the end of the flight takes this long. */
+  flyDescend: 0.9,
+  /** No crash for this long after landing with the jetpack. */
+  landSafe: 1.6,
+
   // ---------------------------------------------------------------- obstacles
   vehicleH: 2.6,
   vehicleW: 1.8,
-  hurdleH: 0.9,
+  /** Raised hurdle: jump over it or roll under it. */
+  hurdleBottom: 0.88,
+  hurdleH: 1.18,
   hurdleD: 0.35,
   barrierH: 1.2,
   barrierD: 0.7,
@@ -71,13 +95,18 @@ export const DASH = {
   coinReachZ: 0.9,
   coinReachY: 1.3,
   magnetRange: 16,
-  powerTime: { magnet: 10, jump: 10, shield: 20, double: 15 },
+  powerTime: { magnet: 10, jump: 10, shield: 20, double: 15, jetpack: 7.5 },
   /** Extra points per coin (times the multiplier). */
   coinScore: 5,
-  /** Distance per world zone. */
-  zoneLength: 1200,
   /** Calm stretch at the start of a run. */
   introLength: 45,
+  /**
+   * Where each world starts (distance in meters). Index 10 is the endless world: after it
+   * there is no new world any more, only new color variations of the endless world.
+   */
+  worldStarts: [0, 800, 1700, 2700, 3800, 5000, 6300, 7700, 9200, 10800, 12500],
+  /** Length of one color variation of the endless world. */
+  endlessLength: 1500,
 } as const;
 
 export type DashConfig = typeof DASH;

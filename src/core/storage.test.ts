@@ -54,7 +54,15 @@ describe('parseSave', () => {
   it('keeps and repairs the save data of the newer games', () => {
     const parsed = parseSave(
       JSON.stringify({
-        beat: { coins: 12, best: 3, level: 4, owned: ['ufo'], selected: 'ufo', progress: { 'level-1': 100, bad: 'x' } },
+        beat: {
+          coins: 12,
+          best: 3,
+          level: 4,
+          owned: ['ufo'],
+          selected: 'ufo',
+          progress: { 'level-1': 100, bad: 'x' },
+          picks: { pet: 'cat', broken: 5 },
+        },
         spin: { coins: -5, level: 0, owned: 'kaputt', selected: 'nope' },
         hop: 'kaputt',
         lastGame: 'hop',
@@ -67,8 +75,17 @@ describe('parseSave', () => {
       owned: ['classic', 'ufo'],
       selected: 'ufo',
       progress: { 'level-1': 100, bad: 0 },
+      picks: { pet: 'cat' },
     });
-    expect(parsed.spin).toEqual({ coins: 0, best: 0, level: 1, owned: ['classic'], selected: 'classic', progress: {} });
+    expect(parsed.spin).toEqual({
+      coins: 0,
+      best: 0,
+      level: 1,
+      owned: ['classic'],
+      selected: 'classic',
+      progress: {},
+      picks: {},
+    });
     expect(parsed.hop.owned).toEqual(['classic']);
     expect(parsed.lastGame).toBe('hop');
     expect(parseSave(JSON.stringify({ lastGame: 'tetris' })).lastGame).toBe('beat');
