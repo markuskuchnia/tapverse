@@ -7,11 +7,11 @@ import { shade } from '../../../core/color';
 import { hash } from '../../../core/math';
 import { KICK } from '../config';
 import type { LevelSpec, ZoneSpec } from '../types';
-import { makeCanvas, rng, SPRITE_SCALE } from './cache';
+import { W } from '../../../core/ui';
+import { makeCanvas, rng } from './cache';
 import { PALETTES, type Palette } from './palette';
+import { sy, type View } from './view';
 
-const CHUNK = 200;
-const MAX_CHUNKS = 12;
 const PAD = 2;
 export const GROUND_TOP = -80;
 
@@ -60,78 +60,131 @@ function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, 
   ctx.fill();
 }
 
+/** One resolution of the cached ground texture. */
+interface Tier {
+  scale: number;
+  chunk: number;
+  x0: number;
+  x1: number;
+  max: number;
+  map: Map<number, HTMLCanvasElement | null>;
+}
+
+function tier(scale: number, chunk: number, x0: number, x1: number, max: number): Tier {
+  return { scale, chunk, x0, x1, max, map: new Map() };
+}
+
 export class GroundLayer {
   private readonly level: LevelSpec;
   private readonly pal: Palette;
-  private readonly chunks = new Map<number, HTMLCanvasElement | null>();
-  private readonly lru: number[] = [];
+  /** Near, middle and far texture resolutions. */
+  private readonly tiers: Tier[] = [tier(6, 50, -50, 500, 7), tier(3, 100, -90, 540, 5), tier(1.25, 200, -420, 870, 7), tier(0.5, 400, -900, 1350, 8)];
+  private paintedOnce = false;
 
   constructor(level: LevelSpec) {
     this.level = level;
     this.pal = PALETTES[level.world];
   }
 
-  /** Draws the visible ground for the camera (world y at the top of the screen). */
-  draw(ctx: CanvasRenderingContext2D, camY: number, viewH: number): void {
-    const first = Math.floor((camY - GROUND_TOP) / CHUNK);
-    const last = Math.floor((camY + viewH - GROUND_TOP) / CHUNK);
-    for (let i = Math.max(0, first); i <= last; i++) {
-      const top = GROUND_TOP + i * CHUNK;
-      const img = this.chunk(i);
-      // one extra row hides seams between chunks
-      if (img) ctx.drawImage(img, 0, PAD * SPRITE_SCALE, 450 * SPRITE_SCALE, (CHUNK + 1) * SPRITE_SCALE, 0, top - camY, 450, CHUNK + 1);
-      else {
-        ctx.save();
-        ctx.translate(0, -camY);
-        ctx.beginPath();
-        ctx.rect(0, top, 450, CHUNK);
-        ctx.clip();
-        this.paint(ctx, top);
-        ctx.restore();
+  /** Ground color outside the painted texture. */
+  get outsideColor(): string {
+    return this.level.sides === 'void' ? (this.level.world === 5 ? '#05030f' : '#165f91') : this.pal.outside;
+  }
+
+  private tierFor(d: number): Tier {
+    return d < 150 ? this.tiers[0] : d < 330 ? this.tiers[1] : d < 1100 ? this.tiers[2] : this.tiers[3];
+  }
+
+  /**
+   * Draws the ground in perspective as thin horizontal strips, each one a stretched row of the
+   * cached top-down texture (rows near the horizon are 1 px, near the camera a few px).
+   */
+  drawView(ctx: CanvasRenderingContext2D, v: View, viewH: number): void {
+    if (!this.paintedOnce && typeof document === 'undefined') {
+      // no canvas in tests: paint one chunk directly so the painting code still runs
+      this.paintedOnce = true;
+      ctx.save();
+      this.paint(ctx, this.level.length - 200, 200, -90, 540);
+      ctx.restore();
+    }
+    const farRow = sy(v, GROUND_TOP);
+    let row = Math.max(Math.ceil(v.hy + 1), Math.floor(farRow));
+    const fills: Array<[number, number, number, number]> = [];
+    while (row < viewH) {
+      const off = row - v.hy;
+      const step = off < 24 ? 1 : off < 80 ? 2 : off < 220 ? 3 : 4;
+      const d0 = (v.h * v.f) / off;
+      const d1 = (v.h * v.f) / (off + step);
+      const wy0 = v.y - d0;
+      const wy1 = v.y - d1;
+      const k = (2 * v.f) / (d0 + d1);
+      const t = this.tierFor((d0 + d1) / 2);
+      const i = Math.floor(((wy0 + wy1) / 2 - GROUND_TOP) / t.chunk);
+      const img = this.chunk(t, i);
+      const dx = W / 2 + (t.x0 - v.x) * k;
+      const dw = (t.x1 - t.x0) * k;
+      if (img) {
+        const top = GROUND_TOP + i * t.chunk - PAD;
+        let s0 = (wy0 - top) * t.scale;
+        let s1 = (wy1 - top) * t.scale;
+        s0 = Math.max(0, Math.min(img.height - 1, s0));
+        s1 = Math.max(s0 + 0.5, Math.min(img.height, s1));
+        ctx.drawImage(img, 0, s0, img.width, s1 - s0, dx, row, dw, step + 0.6);
       }
+      if (dx > 0) fills.push([0, row, dx + 0.5, step + 0.6]);
+      if (dx + dw < W) fills.push([dx + dw - 0.5, row, W - dx - dw + 0.5, step + 0.6]);
+      row += step;
+    }
+    if (fills.length) {
+      ctx.fillStyle = this.outsideColor;
+      ctx.beginPath();
+      for (const [x, y, w, h] of fills) ctx.rect(x, y, w, h);
+      ctx.fill();
     }
   }
 
-  /** Paints the chunks around a camera position in advance. */
-  warm(camY: number, viewH: number): void {
-    const first = Math.floor((camY - GROUND_TOP) / CHUNK);
-    const last = Math.floor((camY + viewH - GROUND_TOP) / CHUNK);
-    for (let i = Math.max(0, first); i <= last; i++) this.chunk(i);
+  /** Paints the chunks a camera position needs in advance. */
+  warm(v: View, viewH: number): void {
+    for (let row = Math.ceil(v.hy + 2); row < viewH; row += 6) {
+      const d = (v.h * v.f) / (row - v.hy);
+      const t = this.tierFor(d);
+      const wy = v.y - d;
+      if (wy < GROUND_TOP) continue;
+      this.chunk(t, Math.floor((wy - GROUND_TOP) / t.chunk));
+    }
   }
 
-  private chunk(i: number): HTMLCanvasElement | null {
-    if (this.chunks.has(i)) {
-      const k = this.lru.indexOf(i);
-      if (k >= 0) this.lru.splice(k, 1);
-      this.lru.push(i);
-      return this.chunks.get(i) ?? null;
+  private chunk(t: Tier, i: number): HTMLCanvasElement | null {
+    const hit = t.map.get(i);
+    if (hit !== undefined) {
+      t.map.delete(i);
+      t.map.set(i, hit);
+      return hit;
     }
-    const c = makeCanvas(450 * SPRITE_SCALE, (CHUNK + PAD * 2) * SPRITE_SCALE);
+    const c = makeCanvas((t.x1 - t.x0) * t.scale, (t.chunk + PAD * 2) * t.scale);
     if (c) {
       const x = c.getContext('2d');
       if (x) {
-        const top = GROUND_TOP + i * CHUNK;
-        x.scale(SPRITE_SCALE, SPRITE_SCALE);
-        x.translate(0, -top + PAD);
-        this.paint(x, top - PAD, CHUNK + PAD * 2);
+        const top = GROUND_TOP + i * t.chunk;
+        x.scale(t.scale, t.scale);
+        x.translate(-t.x0, -top + PAD);
+        this.paint(x, top - PAD, t.chunk + PAD * 2, t.x0, t.x1);
       }
     }
-    this.chunks.set(i, c);
-    this.lru.push(i);
-    if (this.lru.length > MAX_CHUNKS) this.chunks.delete(this.lru.shift()!);
+    t.map.set(i, c);
+    if (t.map.size > t.max) t.map.delete(t.map.keys().next().value as number);
     return c;
   }
 
   // ---------------------------------------------------------------- painting
 
-  private paint(ctx: CanvasRenderingContext2D, top: number, height = CHUNK): void {
+  private paint(ctx: CanvasRenderingContext2D, top: number, height: number, x0: number, x1: number): void {
     const L = this.level;
-    const p = this.pal;
     const bottom = top + height;
     const end = L.length + KICK.backRoom;
-    ctx.fillStyle = p.outside;
-    ctx.fillRect(0, top, 450, height);
-    this.paintOutside(ctx, top, bottom);
+    ctx.fillStyle = this.outsideColor;
+    ctx.fillRect(x0, top, x1 - x0, height);
+    this.paintApron(ctx, top, bottom, x0, x1);
     // field
     const fy0 = Math.max(top, GROUND_TOP);
     const fy1 = Math.min(bottom, end);
@@ -147,8 +200,6 @@ export class GroundLayer {
       ctx.restore();
       if (L.sides === 'void') this.paintCliffEdges(ctx, fy0, fy1);
     }
-    if (L.sides === 'boards') this.paintBoards(ctx, top, Math.min(bottom, end + 10));
-    if (bottom > end) this.paintBackEdge(ctx, end);
   }
 
   private stripe(y: number): boolean {
@@ -658,17 +709,32 @@ export class GroundLayer {
     }
   }
 
-  private paintOutside(ctx: CanvasRenderingContext2D, top: number, bottom: number): void {
+  /** The ground outside the field: an apron around the boards, or the sea below the cliffs. */
+  private paintApron(ctx: CanvasRenderingContext2D, top: number, bottom: number, x0: number, x1: number): void {
     const L = this.level;
-    const w = L.world;
-    if (L.sides !== 'void') return;
-    // sea below the cliffs on both sides
-    const g = ctx.createLinearGradient(0, 0, KICK.fieldL, 0);
-    g.addColorStop(0, '#0f4d7a');
-    g.addColorStop(1, '#1d6fa3');
-    ctx.fillStyle = w === 5 ? '#05030f' : '#165f91';
-    ctx.fillRect(0, top, KICK.fieldL, bottom - top);
-    ctx.fillRect(KICK.fieldR, top, 450 - KICK.fieldR, bottom - top);
+    const r = rng(Math.floor(top) * 3 + L.world * 17 + 9);
+    if (L.sides === 'void') {
+      // waves far below
+      ctx.strokeStyle = L.world === 5 ? 'rgba(120,80,255,0.25)' : 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < ((x1 - x0) * (bottom - top)) / 900; i++) {
+        const x = x0 + r() * (x1 - x0);
+        const y = top + r() * (bottom - top);
+        if (x > KICK.fieldL - 4 && x < KICK.fieldR + 4) continue;
+        ctx.beginPath();
+        ctx.moveTo(x - 7, y);
+        ctx.quadraticCurveTo(x, y - 3, x + 7, y);
+        ctx.stroke();
+      }
+      return;
+    }
+    // a slightly darker apron with speckles
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    for (let i = 0; i < ((x1 - x0) * (bottom - top)) / 260; i++) {
+      const x = x0 + r() * (x1 - x0);
+      if (x > KICK.fieldL - 2 && x < KICK.fieldR + 2) continue;
+      ctx.fillRect(x, top + r() * (bottom - top), 1.5, 1.5);
+    }
   }
 
   private paintCliffEdges(ctx: CanvasRenderingContext2D, y0: number, y1: number): void {
@@ -710,112 +776,5 @@ export class GroundLayer {
         ctx.fill();
       }
     }
-  }
-
-  private paintBoards(ctx: CanvasRenderingContext2D, top: number, bottom: number): void {
-    const p = this.pal;
-    const w = this.level.world;
-    const y0 = Math.max(top, GROUND_TOP);
-    if (bottom <= y0) return;
-    for (const side of [0, 1]) {
-      const x = side === 0 ? 0 : KICK.fieldR;
-      const wd = side === 0 ? KICK.fieldL : 450 - KICK.fieldR;
-      ctx.fillStyle = p.boardFace;
-      ctx.fillRect(x, y0, wd, bottom - y0);
-      const inner = side === 0 ? KICK.fieldL - 5 : KICK.fieldR;
-      ctx.fillStyle = p.boardTop;
-      ctx.fillRect(inner, y0, 5, bottom - y0);
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
-      ctx.fillRect(side === 0 ? KICK.fieldL : KICK.fieldR - 3, y0, 3, bottom - y0);
-      switch (w) {
-        case 0: {
-          // ad boards with made-up names
-          const names = ['TAPVERSE', 'KICK FLICK', 'LIMO+', 'SUPERSOCKE', 'BOLZ-TV', 'MAMPF'];
-          const colors = ['#1e5fbf', '#e83a3a', '#ffcc33', '#2eb86a', '#7a3ce8', '#ff8a1f'];
-          const seg = 110;
-          for (let y = Math.floor(y0 / seg) * seg; y < bottom; y += seg) {
-            const k = Math.abs(Math.floor(y / seg) + side * 3) % names.length;
-            ctx.fillStyle = colors[k];
-            ctx.fillRect(x + (side === 0 ? 0 : 5), y + 3, wd - 5, seg - 6);
-            ctx.save();
-            ctx.translate(x + (side === 0 ? (wd - 5) / 2 : 5 + (wd - 5) / 2), y + seg / 2);
-            ctx.rotate(side === 0 ? -Math.PI / 2 : Math.PI / 2);
-            ctx.fillStyle = k === 2 ? '#2a1a00' : '#ffffff';
-            ctx.font = '900 11px ui-rounded, system-ui, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(names[k], 0, 1);
-            ctx.restore();
-          }
-          break;
-        }
-        case 1: {
-          // wooden fence posts
-          for (let y = Math.floor(y0 / 40) * 40; y < bottom; y += 40) {
-            ctx.fillStyle = '#6b4a2a';
-            ctx.fillRect(x + 4, y + 2, wd - 8, 8);
-            ctx.fillStyle = '#a07a4e';
-            ctx.fillRect(x + 4, y + 2, wd - 8, 3);
-          }
-          break;
-        }
-        case 2: {
-          // snow banks
-          for (let y = Math.floor(y0 / 30) * 30; y < bottom; y += 30) {
-            circle(ctx, x + wd / 2 + (hash(y + side) - 0.5) * 6, y + 15, wd * 0.62, '#ffffff');
-            circle(ctx, x + wd / 2 - 3, y + 11, wd * 0.25, 'rgba(160,200,240,0.4)');
-          }
-          break;
-        }
-        case 3: {
-          // red canyon rock
-          for (let y = Math.floor(y0 / 24) * 24; y < bottom; y += 24) {
-            ctx.fillStyle = hash(y * 3 + side) < 0.5 ? '#b4602f' : '#9a4d24';
-            ctx.fillRect(x + 2, y + 1, wd - 4, 20);
-            ctx.fillStyle = 'rgba(255,200,140,0.35)';
-            ctx.fillRect(x + 2, y + 1, wd - 4, 4);
-          }
-          break;
-        }
-        case 4: {
-          // old stone wall with vines
-          for (let y = Math.floor(y0 / 22) * 22; y < bottom; y += 22) {
-            ctx.fillStyle = hash(y + side * 5) < 0.5 ? '#7d7a62' : '#6c6a54';
-            ctx.fillRect(x + 1, y + 1, wd - 2, 20);
-            if (hash(y * 7 + side) < 0.45) {
-              ctx.fillStyle = '#2f8a3a';
-              ctx.beginPath();
-              ctx.ellipse(x + wd / 2, y + 10, wd * 0.4, 9, 0.4, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          break;
-        }
-        case 5: {
-          // neon barrier stripes
-          const g = ctx.createLinearGradient(0, 0, 0, 60);
-          ctx.fillStyle = '#0d0828';
-          ctx.fillRect(x, y0, wd, bottom - y0);
-          for (let y = Math.floor(y0 / 60) * 60; y < bottom; y += 60) {
-            ctx.fillStyle = Math.floor(y / 60) % 2 === 0 ? 'rgba(255,79,216,0.85)' : 'rgba(80,240,255,0.85)';
-            ctx.fillRect(x + wd / 2 - 2, y + 6, 4, 48);
-          }
-          void g;
-          ctx.fillStyle = 'rgba(80,240,255,0.9)';
-          ctx.fillRect(inner, y0, 3, bottom - y0);
-          break;
-        }
-      }
-    }
-  }
-
-  private paintBackEdge(ctx: CanvasRenderingContext2D, end: number): void {
-    const p = this.pal;
-    ctx.fillStyle = p.boardFace;
-    ctx.fillRect(0, end, 450, 40);
-    ctx.fillStyle = p.boardTop;
-    ctx.fillRect(0, end, 450, 6);
-    ctx.fillStyle = 'rgba(0,0,0,0.25)';
-    ctx.fillRect(KICK.fieldL, end - 3, KICK.fieldR - KICK.fieldL, 3);
   }
 }

@@ -3,7 +3,8 @@ import { shade } from '../../../core/color';
 import { hash } from '../../../core/math';
 import { barAngle, laserOn } from '../logic';
 import type { BarSpec, BlockKind, BlockSpec, LaserSpec, PropKind } from '../types';
-import { drawSprite } from './cache';
+import { bucketFor, drawSprite, scaleOf, sprite } from './cache';
+import { NEAR, kAt, project, thickSeg, type View } from './view';
 
 function ell(c: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, fill: string | CanvasGradient): void {
   c.fillStyle = fill;
@@ -655,5 +656,194 @@ export function drawLaser(ctx: CanvasRenderingContext2D, l: LaserSpec, camY: num
     ctx.restore();
     post(xx, y0);
     post(xx, y0 + l.h);
+  }
+}
+
+// ---------------------------------------------------------------- seen from the camera behind the ball
+
+/** A box obstacle as a real box: sides, front face and top (front and top keep their painted look). */
+export function drawBlock3D(ctx: CanvasRenderingContext2D, v: View, b: BlockSpec, x: number, y: number, t: number): void {
+  const H = blockHeight(b.kind);
+  const look = blockLook(b.kind);
+  const lim = v.y - NEAR;
+  if (y > lim) return;
+  const yn = Math.min(y + b.h, lim);
+  const x1 = x + b.w;
+  const quad = (pts: Array<[number, number, number]>, fill: string): void => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const q = project(v, p[0], p[1], p[2]);
+      if (i === 0) ctx.moveTo(q.x, q.y);
+      else ctx.lineTo(q.x, q.y);
+    });
+    ctx.closePath();
+    ctx.fill();
+  };
+  // shadow on the ground
+  quad([[x + 3, y + 3, 0], [x1 + 3, y + 3, 0], [x1 + 3, Math.min(yn + 4, lim), 0], [x + 3, Math.min(yn + 4, lim), 0]], 'rgba(0,0,0,0.22)');
+  if (v.x < x) quad([[x, y, 0], [x, yn, 0], [x, yn, H], [x, y, H]], shade(look.face, -0.22));
+  if (v.x > x1) quad([[x1, y, 0], [x1, yn, 0], [x1, yn, H], [x1, y, H]], shade(look.face, -0.3));
+  const k = kAt(v, yn);
+  const s = bucketFor(scaleOf(ctx) * k);
+  const img = sprite(`block:${b.kind}:${b.w}:${b.h}@${s}`, b.w, b.h + H, (c) => paintBlock(c, b.kind, b.w, b.h), s);
+  const fl = project(v, x, yn, H);
+  const fr = project(v, x1, yn, 0);
+  if (img) {
+    // front face: at one distance, so a plain scaled picture
+    if (yn === y + b.h) ctx.drawImage(img, 0, b.h * s, b.w * s, H * s, fl.x, fl.y, fr.x - fl.x, fr.y - fl.y);
+    else quad([[x, yn, 0], [x1, yn, 0], [x1, yn, H], [x, yn, H]], look.face);
+    // top face in thin strips
+    const rows = project(v, x, yn, H).y - project(v, x, y, H).y;
+    const n = Math.max(1, Math.min(14, Math.ceil(rows / 3)));
+    const span = yn - y;
+    for (let i = 0; i < n; i++) {
+      const ya = y + (span * i) / n;
+      const yb = y + (span * (i + 1)) / n;
+      const a = project(v, x, ya, H);
+      const bq = project(v, x1, (ya + yb) / 2, H);
+      const bottom = project(v, x, yb, H).y;
+      const ax = project(v, x, (ya + yb) / 2, H).x;
+      ctx.drawImage(img, 0, (ya - y) * s, b.w * s, Math.max(0.5, (yb - ya) * s), ax, a.y, bq.x - ax, bottom - a.y + 0.5);
+    }
+  } else {
+    quad([[x, yn, 0], [x1, yn, 0], [x1, yn, H], [x, yn, H]], look.face);
+    quad([[x, y, H], [x1, y, H], [x1, yn, H], [x, yn, H]], look.top);
+    paintBlock(ctx, b.kind, Math.min(8, b.w), Math.min(8, b.h));
+  }
+  if (b.kind === 'neon') {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.globalAlpha = 0.25 + 0.15 * Math.sin(t * 5 + x);
+    ctx.fillStyle = '#ff4fd8';
+    const tl = project(v, x, y, H);
+    ctx.fillRect(fl.x - 3 * k, tl.y - 3 * k, fr.x - fl.x + 6 * k, fr.y - tl.y + 6 * k);
+    ctx.restore();
+  }
+}
+
+/** A turning or swinging bar seen from the camera. */
+export function drawBar3D(ctx: CanvasRenderingContext2D, v: View, b: BarSpec, t: number): void {
+  const a = barAngle(b, t);
+  const ex = Math.cos(a) * b.len;
+  const ey = Math.sin(a) * b.len;
+  const lim = v.y - NEAR;
+  let x0 = b.cx - ex;
+  let y0 = b.cy - ey;
+  let x1 = b.cx + ex;
+  let y1 = b.cy + ey;
+  if (y0 > lim && y1 > lim) return;
+  if (y0 > lim) {
+    const f = (lim - y1) / (y0 - y1);
+    x0 = x1 + (x0 - x1) * f;
+    y0 = lim;
+  } else if (y1 > lim) {
+    const f = (lim - y0) / (y1 - y0);
+    x1 = x0 + (x1 - x0) * f;
+    y1 = lim;
+  }
+  const k0 = kAt(v, y0);
+  const k1 = kAt(v, y1);
+  if (b.kind === 'log') {
+    const z = 10;
+    const s0 = project(v, x0 + 3, y0 + 2, 0);
+    const s1 = project(v, x1 + 3, y1 + 2, 0);
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    thickSeg(ctx, s0.x, s0.y, s1.x, s1.y, b.w * k0 * 0.5, b.w * k1 * 0.5);
+    ctx.fill();
+    if (b.cy < lim) {
+      const kc = kAt(v, b.cy);
+      const pb = project(v, b.cx, b.cy, 0);
+      const pt = project(v, b.cx, b.cy, z + 4);
+      ctx.fillStyle = '#5e3c1e';
+      ctx.fillRect(pb.x - 4 * kc, pt.y, 8 * kc, pb.y - pt.y);
+    }
+    const p0 = project(v, x0, y0, z);
+    const p1 = project(v, x1, y1, z);
+    ctx.fillStyle = '#6e4622';
+    thickSeg(ctx, p0.x, p0.y, p1.x, p1.y, b.w * k0, b.w * k1);
+    ctx.fill();
+    ctx.fillStyle = '#a0703f';
+    thickSeg(ctx, p0.x, p0.y - b.w * k0 * 0.18, p1.x, p1.y - b.w * k1 * 0.18, b.w * k0 * 0.45, b.w * k1 * 0.45);
+    ctx.fill();
+    ell(ctx, p0.x, p0.y, b.w * k0 * 0.45, b.w * k0 * 0.45, '#c99257');
+    ell(ctx, p1.x, p1.y, b.w * k1 * 0.45, b.w * k1 * 0.45, '#c99257');
+    return;
+  }
+  const z = 8;
+  const p0 = project(v, x0, y0, z);
+  const p1 = project(v, x1, y1, z);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgba(255,40,120,0.35)';
+  thickSeg(ctx, p0.x, p0.y, p1.x, p1.y, b.w * 2.6 * k0, b.w * 2.6 * k1);
+  ctx.fill();
+  ctx.fillStyle = '#ff5aa8';
+  thickSeg(ctx, p0.x, p0.y, p1.x, p1.y, b.w * k0, b.w * k1);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  thickSeg(ctx, p0.x, p0.y, p1.x, p1.y, b.w * 0.35 * k0, b.w * 0.35 * k1);
+  ctx.fill();
+  ctx.restore();
+  if (b.cy < lim) {
+    const kc = kAt(v, b.cy);
+    const c = project(v, b.cx, b.cy, 0);
+    ell(ctx, c.x, c.y - 4 * kc, 11 * kc, 7 * kc, '#2a1f66');
+    ell(ctx, c.x, c.y - 8 * kc, 8 * kc, 5 * kc, '#50f0ff');
+  }
+}
+
+/** A laser gate seen from the camera. */
+export function drawLaser3D(ctx: CanvasRenderingContext2D, v: View, l: LaserSpec, t: number): void {
+  const on = laserOn(l, t);
+  const p = t / l.period + l.phase;
+  const warn = !on && p - Math.floor(p) > 1 - 0.18;
+  const horizontal = l.w >= l.h;
+  const lim = v.y - NEAR;
+  const z = 10;
+  const ends: Array<[number, number]> = horizontal
+    ? [[l.x, l.y + l.h / 2], [l.x + l.w, l.y + l.h / 2]]
+    : [[l.x + l.w / 2, l.y], [l.x + l.w / 2, Math.min(l.y + l.h, lim)]];
+  if (ends[0][1] > lim) return;
+  const [a, b] = ends.map(([x, y]) => project(v, x, y, z));
+  const ka = kAt(v, ends[0][1]);
+  const kb = kAt(v, ends[1][1]);
+  ctx.save();
+  if (on || warn) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.fillStyle = on ? 'rgba(255,40,100,0.35)' : 'rgba(255,40,100,0.2)';
+    thickSeg(ctx, a.x, a.y, b.x, b.y, (on ? 12 : 4) * ka, (on ? 12 : 4) * kb);
+    ctx.fill();
+    if (on) {
+      ctx.fillStyle = '#ff4f8a';
+      thickSeg(ctx, a.x, a.y, b.x, b.y, 3.5 * ka, 3.5 * kb);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      thickSeg(ctx, a.x, a.y, b.x, b.y, 1.3 * ka, 1.3 * kb);
+      ctx.fill();
+    }
+  } else {
+    ctx.setLineDash([4, 8]);
+    ctx.strokeStyle = 'rgba(255,90,140,0.4)';
+    ctx.lineWidth = Math.max(1, 1.5 * Math.min(ka, kb));
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+  for (const [x, y] of ends) {
+    if (y > lim - 1) continue;
+    const k = kAt(v, y);
+    const g = project(v, x, y, 0);
+    ell(ctx, g.x + 2 * k, g.y + 1 * k, 7 * k, 3 * k, 'rgba(0,0,0,0.35)');
+    const grad = ctx.createLinearGradient(g.x - 5 * k, 0, g.x + 5 * k, 0);
+    grad.addColorStop(0, '#1c1c2a');
+    grad.addColorStop(0.5, '#4a4a62');
+    grad.addColorStop(1, '#1c1c2a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(g.x - 5 * k, g.y - 20 * k, 10 * k, 20 * k);
+    ctx.fillStyle = on ? '#ff3a6a' : warn ? '#ff8aa8' : '#5a3a4a';
+    ctx.fillRect(g.x - 3 * k, g.y - 16 * k, 6 * k, 6 * k);
   }
 }

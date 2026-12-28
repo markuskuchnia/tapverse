@@ -168,6 +168,115 @@ describe('Kick Flick simulation', () => {
     expect(['saved', 'keeper']).toContain(sim.reason);
   });
 
+  it('brushing past the edge of a defender does not lose the ball at once', () => {
+    const sim = new Sim(level({}, (b) => b.stand(MID, 700)));
+    sim.ball.x = MID + KICK.defR * KICK.stealShrink + KICK.ballR + 3;
+    run(sim, key(0, -1), 2);
+    expect(sim.status).toBe('play');
+    expect(sim.ball.y).toBeLessThan(600);
+  });
+
+  it('power shots beat the keeper more often than normal shots', () => {
+    let normal = 0;
+    let power = 0;
+    for (let aim = -50; aim <= 50; aim += 10) {
+      for (const sup of [false, true]) {
+        const sim = new Sim(level({ keeper: 0.5, goalW: 130 }));
+        sim.ball.y = 250;
+        const dx = MID + aim - sim.ball.x;
+        const dy = -10 - sim.ball.y;
+        const d = Math.hypot(dx, dy);
+        const base = KICK.shotMin + (KICK.shotMax - KICK.shotMin) * 0.6;
+        const shot: Shot = { dx: dx / d, dy: dy / d, power: sup ? base * KICK.superPower : base, super: sup };
+        sim.step({ move: null, hold: true, shot });
+        expect(sim.ball.superShot).toBe(sup);
+        run(sim, NO_INPUT, 4);
+        if (sim.status === 'goal') {
+          if (sup) power++;
+          else normal++;
+        }
+      }
+    }
+    expect(power).toBeGreaterThan(normal);
+  });
+
+  it('a shot against the post stays in play and the ball can be played again', () => {
+    const sim = new Sim(level({ keeper: 0 }));
+    const gl = MID - 80;
+    sim.ball.x = gl;
+    sim.ball.y = 150;
+    let post = 0;
+    sim.step({ move: null, hold: true, shot: { dx: 0, dy: -1, power: KICK.shotMax } });
+    run(sim, (s) => {
+      for (const e of s.events) if (e.type === 'post') post++;
+      s.events.length = 0;
+      return NO_INPUT;
+    }, 3);
+    expect(post).toBeGreaterThan(0);
+    expect(sim.status).toBe('play');
+    expect(sim.ball.shooting).toBe(false);
+    // and a second shot from there still works
+    const y = sim.ball.y;
+    run(sim, key(1, 0), 0.4);
+    expect(sim.ball.x).toBeGreaterThan(gl);
+    expect(sim.ball.y).toBeGreaterThan(0);
+    void y;
+  });
+
+  it('a slow shot that rolls out in the field is no loss: the ball is free again', () => {
+    const sim = new Sim(level({}));
+    sim.step({ move: null, hold: true, shot: { dx: 0, dy: -1, power: KICK.shotMin } });
+    run(sim, NO_INPUT, 4);
+    expect(sim.status).toBe('play');
+    expect(sim.ball.shooting).toBe(false);
+    const y = sim.ball.y;
+    run(sim, key(0, -1), 0.5);
+    expect(sim.ball.y).toBeLessThan(y - 50);
+  });
+
+  it('a normal shot into a defender is intercepted (lost)', () => {
+    const sim = new Sim(level({}, (b) => b.stand(MID, 700)));
+    sim.step({ move: null, hold: true, shot: { dx: 0, dy: -1, power: KICK.shotMax } });
+    run(sim, NO_INPUT, 1);
+    expect(sim.status).toBe('lost');
+    expect(sim.reason).toBe('tackle');
+  });
+
+  it('a power shot that hits a defender bounces off and stays in play', () => {
+    const sim = new Sim(level({}, (b) => b.stand(MID, 700)));
+    let blocks = 0;
+    sim.step({ move: null, hold: true, shot: { dx: 0, dy: -1, power: KICK.shotMax * KICK.superPower, super: true } });
+    run(sim, (s) => {
+      for (const e of s.events) if (e.type === 'block') blocks++;
+      s.events.length = 0;
+      return s.ball.shooting ? NO_INPUT : key(1, 1);
+    }, 1.2);
+    expect(blocks).toBe(1);
+    expect(sim.status).toBe('play');
+    expect(sim.ball.y).toBeGreaterThan(700);
+  });
+
+  it('the keeper catches a slow central shot but parries a power shot back into play', () => {
+    const caught = new Sim(level({ keeper: 0.8, goalW: 140 }));
+    caught.ball.y = 300;
+    shoot(caught, MID, -10, KICK.shotMin);
+    expect(caught.status).toBe('lost');
+    expect(caught.reason).toBe('saved');
+
+    const parried = new Sim(level({ keeper: 0.8, goalW: 140 }));
+    parried.ball.y = 300;
+    let parries = 0;
+    parried.step({ move: null, hold: true, shot: { dx: 0, dy: -1, power: KICK.shotMax, super: true } });
+    run(parried, (s) => {
+      for (const e of s.events) if (e.type === 'parry') parries++;
+      s.events.length = 0;
+      return NO_INPUT;
+    }, 2);
+    expect(parries).toBe(1);
+    expect(parried.status).toBe('play');
+    expect(parried.ball.y).toBeGreaterThan(KICK.keeperY);
+  });
+
   it('a shot next to the goal misses', () => {
     const sim = new Sim(level({}));
     sim.ball.y = 200;

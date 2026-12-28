@@ -3,6 +3,7 @@ import { shade } from '../../../core/color';
 import { hash } from '../../../core/math';
 import { drawSprite, rng } from './cache';
 import { PALETTES } from './palette';
+import { kAt, sy, type View } from './view';
 
 export const BACK_TOP = -290;
 const BACK_H = 250;
@@ -16,14 +17,16 @@ function ell(c: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: 
 }
 
 /** Static picture of a world's backdrop, local y 0 = world y BACK_TOP. */
-function paintBackdrop(c: CanvasRenderingContext2D, world: number): void {
+function paintBackdrop(c: CanvasRenderingContext2D, world: number, withSky = true): void {
   const p = PALETTES[world];
   const Y = (wy: number): number => wy - BACK_TOP;
-  const sky = c.createLinearGradient(0, 0, 0, Y(-170));
-  sky.addColorStop(0, p.sky[0]);
-  sky.addColorStop(1, p.sky[1]);
-  c.fillStyle = sky;
-  c.fillRect(0, 0, 450, Y(-150));
+  if (withSky) {
+    const sky = c.createLinearGradient(0, 0, 0, Y(-170));
+    sky.addColorStop(0, p.sky[0]);
+    sky.addColorStop(1, p.sky[1]);
+    c.fillStyle = sky;
+    c.fillRect(0, 0, 450, Y(-150));
+  }
   const r = rng(world * 77 + 5);
   switch (world) {
     case 0: {
@@ -232,9 +235,9 @@ function paintCrowd(c: CanvasRenderingContext2D, world: number, row: number, par
 }
 
 /** Draws the backdrop for the camera; excite (0..1) makes the crowd jump. */
-export function drawBackdrop(ctx: CanvasRenderingContext2D, world: number, camY: number, t: number, excite: number): void {
+export function drawBackdrop(ctx: CanvasRenderingContext2D, world: number, camY: number, t: number, excite: number, withSky = true): void {
   if (camY > -40) return;
-  drawSprite(ctx, `back:${world}`, 450, BACK_H, 0, 0, 0, BACK_TOP - camY, (c) => paintBackdrop(c, world));
+  drawSprite(ctx, `back${withSky ? '' : '3'}:${world}`, 450, BACK_H, 0, 0, 0, BACK_TOP - camY, (c) => paintBackdrop(c, world, withSky));
   for (let row = 0; row < ROWS.length; row++) {
     for (let part = 0; part < 3; part++) {
       const ph = row * 1.3 + part * 2.1;
@@ -360,4 +363,25 @@ export function drawWeather(ctx: CanvasRenderingContext2D, world: number, t: num
       break;
   }
   ctx.restore();
+}
+
+/** World y of the stand wall behind the goal in the camera view. */
+export const STAND_Y = -80;
+
+/**
+ * The scenery and the stand with the crowd as a wall at the far end of the field, seen from the
+ * camera (three copies side by side, so it is as wide as a stadium).
+ */
+export function drawBackdrop3D(ctx: CanvasRenderingContext2D, v: View, world: number, t: number, excite: number): void {
+  const k = kAt(v, STAND_Y);
+  const base = sy(v, STAND_Y, 0);
+  for (const tile of [-1, 0, 1]) {
+    const x = 225 + (tile * 450 - v.x) * k;
+    if (x + 450 * k < -10 || x > 460) continue;
+    ctx.save();
+    ctx.translate(x, base);
+    ctx.scale(k, k);
+    drawBackdrop(ctx, world, -40, t + tile * 0.7, excite, false);
+    ctx.restore();
+  }
 }

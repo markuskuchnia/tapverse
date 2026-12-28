@@ -91,7 +91,7 @@ src/
     worlds.ts, build.ts, levels.ts  6 Welten, Level-Baukasten, 60 Level
     solution.ts, solutions.ts, solver.ts  gespeicherte Lösungen je Level, Suchhelfer (nur mit KICK_SOLVE=1)
     balls.ts              18 Bälle
-    draw/                 Böden, Deko, Figuren, Tor, Hintergrund, Farben, Bild-Zwischenspeicher
+    draw/                 Perspektive (view.ts), Böden, Deko, Figuren, Tor, Hintergrund, Farben, Bild-Zwischenspeicher
     hub.ts, levelSelect.ts, shop.ts, scene.ts, preview.ts, card.ts
   games/thumb/            Daumen-Duell
     config.ts, logic.ts   Regeln: Schlag, Pin, Gleichzeitig, Druck-Leiste
@@ -131,7 +131,7 @@ src/
 - `spin/logic.test.ts`: Fairness der Spin-Drop-Level (kein rotes Feld unter einer Lücke) und ein Test-Bot über 60 Level
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
 - `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`
-- `kick/levels.test.ts`: spielt jedes der 60 Level mit seiner gespeicherten Lösung durch die echte Simulation und prüft, dass ab Welt 2 kein gerader Schuss vom Start trifft; `kick/solver.test.ts` hilft beim Level-Design und läuft nur mit `KICK_SOLVE=1`
+- `kick/levels.test.ts`: spielt jedes der 60 Level mit seiner gespeicherten Lösung durch die echte Simulation prüft die Sterne-Sperre gegen die Sterne des Bots und dass reines Schießen ab Welt 2 höchstens 2 Level gewinnt; `kick/solver.test.ts` hilft beim Level-Design und läuft nur mit `KICK_SOLVE=1`
 - `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg
 - `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
 - je Spiel ein `smoke.test.ts` im eigenen Ordner

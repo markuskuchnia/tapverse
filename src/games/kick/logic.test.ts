@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { KICK } from './config';
+import { KICK, WORLD_STARS } from './config';
 import {
-  addPointerDelta,
   angleDiff,
   applyFriction,
   breakPoints,
@@ -10,11 +9,23 @@ import {
   circleVsSegment,
   coinsFor,
   crossingX,
-  decayPending,
+  firstLevelOf,
   flickShot,
+  followAnchor,
+  joystickDesired,
+  keyShotFor,
+  levelPlayable,
+  nextOpenLevel,
+  starsMissing,
+  strokeLength,
+  superShot,
+  swipeShot,
+  syncWorlds,
+  worldOpen,
   goalPoints,
   inCone,
   isAnkleBreak,
+  keeperCatches,
   keeperStats,
   keyDesired,
   keyShot,
@@ -22,7 +33,6 @@ import {
   moveOffset,
   nextCombo,
   nextLevelToPlay,
-  pointerDesired,
   reflect,
   starThresholds,
   starsFor,
@@ -86,18 +96,28 @@ describe('flick detection', () => {
 });
 
 describe('dribbling', () => {
-  it('the ball follows the finger relatively, with a top speed', () => {
-    let p = addPointerDelta({ x: 0, y: 0 }, 10, -20);
-    expect(p.x).toBeCloseTo(10 * KICK.pointerGain);
-    const v = pointerDesired(p);
-    expect(Math.hypot(v.x, v.y)).toBeLessThanOrEqual(KICK.maxDribble + 1e-9);
-    p = addPointerDelta(p, 0, -1000);
-    expect(Math.hypot(p.x, p.y)).toBeCloseTo(KICK.pendingMax);
-    const small = pointerDesired({ x: 1, y: 0 });
-    expect(small.x).toBeCloseTo(1 / KICK.pointerTau);
-    const d = decayPending({ x: 10, y: 0 }, KICK.dt);
-    expect(d.x).toBeLessThan(10);
-    expect(d.x).toBeGreaterThan(0);
+  it('a small push of the finger is enough for full speed (floating joystick)', () => {
+    const a = { x: 200, y: 600 };
+    expect(joystickDesired(a, { x: 201, y: 600 })).toBeNull();
+    const half = joystickDesired(a, { x: 200, y: 600 - KICK.joyLeash / 2 });
+    expect(half).not.toBeNull();
+    expect(half!.y).toBeLessThan(0);
+    expect(Math.abs(half!.y)).toBeLessThan(KICK.maxDribble);
+    const full = joystickDesired(a, { x: 200 + KICK.joyLeash, y: 600 });
+    expect(full!.x).toBeCloseTo(KICK.maxDribble);
+    const far = joystickDesired(a, { x: 200 + 300, y: 600 });
+    expect(Math.hypot(far!.x, far!.y)).toBeCloseTo(KICK.maxDribble);
+    expect(KICK.joyLeash).toBeLessThanOrEqual(60);
+  });
+
+  it('the joystick anchor follows the finger on a leash', () => {
+    const a = { x: 0, y: 0 };
+    expect(followAnchor(a, { x: 10, y: 0 })).toEqual(a);
+    const moved = followAnchor(a, { x: 0, y: -200 });
+    expect(Math.hypot(moved.x, moved.y + 200)).toBeCloseTo(KICK.joyLeash);
+    // turning back changes direction at once
+    const back = joystickDesired(moved, { x: 0, y: moved.y + KICK.joyLeash });
+    expect(back!.y).toBeGreaterThan(0);
   });
 
   it('steering has inertia and reaches the wanted speed', () => {
@@ -267,5 +287,94 @@ describe('progress', () => {
     expect(nextLevelToPlay({ 'stars-1': 3, 'stars-2': 1 }, 3, 60)).toBe(3);
     expect(nextLevelToPlay({ 'stars-1': 3 }, 1, 60)).toBe(1);
     expect(totalStars({ 'stars-1': 3, 'stars-2': 1, 'points-1': 900 })).toBe(4);
+  });
+});
+
+describe('power shot', () => {
+  it('a long fast swipe is a power shot, a short flick a normal one', () => {
+    const short = drag(200, 700, 0, -90, 0.12);
+    const shortShot = swipeShot(short, short[short.length - 1].t);
+    expect(shortShot).not.toBeNull();
+    expect(shortShot!.super).toBeFalsy();
+    const long = drag(200, 750, 0, -320, 0.25);
+    const longShot = swipeShot(long, long[long.length - 1].t);
+    expect(longShot!.super).toBe(true);
+    expect(longShot!.power).toBeGreaterThan(shortShot!.power);
+    expect(strokeLength(long, long[long.length - 1].t)).toBeGreaterThanOrEqual(KICK.superStroke);
+  });
+
+  it('a slow drag before a short flick does not count as a long stroke', () => {
+    const slow = drag(200, 750, 0, -200, 2);
+    const t = slow[slow.length - 1].t;
+    const flick = drag(200, 550, 0, -80, 0.1, t + 1 / 60);
+    const all = [...slow, ...flick];
+    expect(strokeLength(all, all[all.length - 1].t)).toBeLessThan(KICK.superStroke);
+  });
+
+  it('holding Space long makes a power shot', () => {
+    const ball = { x: 225, y: 300 };
+    expect(keyShotFor(ball, 0, 225, 140, 0.1).super).toBeFalsy();
+    const s = keyShotFor(ball, 0, 225, 140, KICK.superHold);
+    expect(s.super).toBe(true);
+    expect(superShot({ dx: 0, dy: -1, power: KICK.shotMax }).power).toBeLessThanOrEqual(KICK.shotMax * KICK.superPower + 1e-9);
+  });
+});
+
+describe('world star locks', () => {
+  const stars = (n: number): Record<string, number> => {
+    const p: Record<string, number> = { gates: 1 };
+    for (let i = 1; i <= n; i++) p[`stars-${i}`] = 1;
+    return p;
+  };
+
+  it('a world needs its boss beaten and enough stars', () => {
+    expect(firstLevelOf(1)).toBe(11);
+    expect(worldOpen(0, {}, 1)).toBe(true);
+    const need = WORLD_STARS[1];
+    expect(worldOpen(1, stars(need - 1), 11)).toBe(false);
+    expect(starsMissing(1, stars(need - 1))).toBe(1);
+    expect(worldOpen(1, stars(need), 11)).toBe(true);
+    expect(worldOpen(1, stars(need), 10)).toBe(false);
+    expect(levelPlayable(11, stars(need - 1), 11)).toBe(false);
+    expect(levelPlayable(10, stars(need - 1), 11)).toBe(true);
+  });
+
+  it('the thresholds grow from world to world', () => {
+    for (let w = 1; w < WORLD_STARS.length; w++) expect(WORLD_STARS[w]).toBeGreaterThan(WORLD_STARS[w - 1]);
+    expect(WORLD_STARS[0]).toBe(0);
+  });
+
+  it('old saves keep the worlds they had reached; opened worlds stay open', () => {
+    const old: Record<string, number> = { 'stars-1': 1 };
+    expect(syncWorlds(old, 31, 6)).toBe(true);
+    expect(old.gates).toBe(1);
+    expect(worldOpen(1, old, 31)).toBe(true);
+    expect(worldOpen(3, old, 31)).toBe(true);
+    expect(worldOpen(4, old, 31)).toBe(false);
+    const p = stars(WORLD_STARS[1]);
+    expect(syncWorlds(p, 11, 6)).toBe(true);
+    expect(p['open-1']).toBe(1);
+    expect(syncWorlds(p, 11, 6)).toBe(false);
+  });
+
+  it('the next level to play skips locked worlds', () => {
+    const p = stars(10);
+    for (let i = 1; i <= 10; i++) p[`stars-${i}`] = 1;
+    expect(nextOpenLevel(p, 11, 60)).toBe(10);
+    p['open-1'] = 1;
+    expect(nextOpenLevel(p, 11, 60)).toBe(11);
+  });
+});
+
+describe('keeper catch or parry', () => {
+  it('slow shots at his body are caught; power shots and fast shots at full stretch are parried', () => {
+    expect(keeperCatches(600, 0, false, 0.5)).toBe(true);
+    expect(keeperCatches(1100, 0, true, 1)).toBe(false);
+    expect(keeperCatches(1100, 0, false, 1)).toBe(true);
+    expect(keeperCatches(1200, 0, false, 0)).toBe(false);
+    expect(keeperCatches(600, KICK.keeperR + 6, false, 0.5)).toBe(false);
+    expect(keeperCatches(250, KICK.keeperR + 6, false, 0.5)).toBe(true);
+    // a better keeper catches more
+    expect(keeperCatches(1100, 0, false, 1)).toBe(true);
   });
 });

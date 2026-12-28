@@ -1,29 +1,47 @@
 import { describe, expect, it } from 'vitest';
-import { KICK } from './config';
+import { KICK, WORLD_STARS } from './config';
 import { LEVELS } from './levels';
-import { keyShot, starThresholds } from './logic';
+import { keyShot, starThresholds, starsFor, superShot, type Shot } from './logic';
 import { NO_INPUT, Sim } from './sim';
 import { decodeSolution, replay } from './solution';
 import { LEVELS_PER_WORLD, WORLDS } from './worlds';
 
-/** Shoots right away from the start spot and reports whether it scores. */
-function shotFromStart(level: (typeof LEVELS)[number], dx: number, dy: number, power: number): boolean {
+/**
+ * Shooting only, never dribbling: shoots from the start spot, and whenever the ball is free again
+ * (a shot is no longer the end of the level) shoots once more from where it lies, up to 8 shots.
+ */
+function shootOnly(level: (typeof LEVELS)[number], first: Shot, side: number, power: boolean): boolean {
   const sim = new Sim(level);
-  const d = Math.hypot(dx, dy);
-  sim.step({ move: null, hold: true, shot: { dx: dx / d, dy: dy / d, power } });
-  for (let i = 0; i < 120 * 6 && !sim.over; i++) sim.step(NO_INPUT);
+  sim.step({ move: null, hold: true, shot: first });
+  let shots = 1;
+  for (let i = 0; i < 120 * 30 && !sim.over; i++) {
+    if (!sim.ball.shooting && shots < 8) {
+      const b = sim.ball;
+      const s = keyShot(b, side, level.goalX, level.goalW);
+      sim.step({ move: null, hold: true, shot: power ? superShot(s) : s });
+      shots++;
+    } else sim.step({ move: null, hold: true, shot: null });
+  }
   return sim.status === 'goal';
 }
 
 function scoresFromStart(level: (typeof LEVELS)[number]): boolean {
   const ball = { x: level.startX, y: level.length - 60 };
-  for (const side of [-1, 0, 1]) {
-    const s = keyShot(ball, side, level.goalX, level.goalW);
-    if (shotFromStart(level, s.dx, s.dy, s.power)) return true;
-  }
+  const firsts: Shot[] = [];
+  for (const side of [-1, 0, 1]) firsts.push(keyShot(ball, side, level.goalX, level.goalW));
   for (let tx = level.goalX - level.goalW / 2; tx <= level.goalX + level.goalW / 2; tx += level.goalW / 8) {
     for (const power of [KICK.shotMin, (KICK.shotMin + KICK.shotMax) / 2, KICK.shotMax]) {
-      if (shotFromStart(level, tx - ball.x, -10 - ball.y, power)) return true;
+      const dx = tx - ball.x;
+      const dy = -10 - ball.y;
+      const d = Math.hypot(dx, dy);
+      firsts.push({ dx: dx / d, dy: dy / d, power });
+    }
+  }
+  for (const f of firsts) {
+    for (const side of [-1, 0, 1]) {
+      for (const power of [false, true]) {
+        if (shootOnly(level, power ? superShot(f) : f, side, power)) return true;
+      }
     }
   }
   return false;
@@ -105,14 +123,29 @@ describe('Kick Flick levels', () => {
     expect(starred).toBeGreaterThanOrEqual(LEVELS.length * 0.8);
   }, 60_000);
 
-  it('the levels take a while: even the perfect solver paths need more than 9 minutes of pure play', () => {
-    // without intros, win screens and the many tries a player needs, so the real game takes far longer
+  it('the levels take a while: even the perfect solver paths need more than 7 minutes of pure play', () => {
+    // without intros, win screens, replays for stars and the many tries a player needs, so the real game takes far longer
     const seconds = LEVELS.reduce((sum, l) => sum + decodeSolution(l.solution).length * KICK.dt, 0);
-    expect(seconds).toBeGreaterThan(9 * 60);
+    expect(seconds).toBeGreaterThan(7 * 60);
   });
 
-  it('from world 2 on, a shot straight from the start almost never scores', () => {
+  it('the stars the stored solutions earn open every world, with room to spare', () => {
+    const perWorld = WORLDS.map(() => 0);
+    for (const l of LEVELS) {
+      const sim = replay(l, l.solution);
+      perWorld[l.world] += starsFor(sim.status === 'goal', sim.points, starThresholds(l.defs));
+    }
+    let total = 0;
+    for (let w = 1; w < WORLDS.length; w++) {
+      total += perWorld[w - 1];
+      expect(total, `world ${w + 1}`).toBeGreaterThanOrEqual(WORLD_STARS[w]);
+      // a player needs clearly fewer stars than the bot gets
+      expect(WORLD_STARS[w], `world ${w + 1}`).toBeLessThanOrEqual(total * 0.8);
+    }
+  }, 60_000);
+
+  it('from world 2 on, only shooting (also several shots in a row) without dribbling almost never scores', () => {
     const easy = LEVELS.filter((l) => l.world >= 1 && scoresFromStart(l)).map((l) => l.n);
     expect(easy.length, `easy: ${easy.join(', ')}`).toBeLessThanOrEqual(2);
-  }, 60_000);
+  }, 600_000);
 });

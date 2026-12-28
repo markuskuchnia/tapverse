@@ -1,22 +1,28 @@
-/** Animated mini scene for the home tile and the hub: dribble, two ankle breaks, goal. */
+/** Animated mini scene for the home tile and the hub: dribble, two ankle breaks, goal, seen from behind the ball. */
 import type { Box } from '../types';
 import { IDENTITY, drawBall, rotate } from './balls';
-import { drawDefender, drawKeeper } from './draw/people';
-import { drawGoalBack, drawGoalFront } from './draw/goal';
+import { drawBackdrop3D } from './draw/backdrop';
+import { drawGoalBack3D, drawGoalFront3D } from './draw/goal';
+import { PALETTES } from './draw/palette';
+import { drawDizzy, drawFigure, drawKeeperFigure, lookFor, type Pose } from './draw/people';
+import { NEAR, flatness, kAt, makeView, project, type View } from './draw/view';
 
-/** Virtual size of the scene; it is scaled to cover the box. */
-const VW = 200;
-const VH = 170;
+/** Virtual size of the scene (game coordinates); it is scaled to cover the box. */
+const VW = 450;
+const VH = 380;
 const CYCLE = 3.4;
+const GOAL_X = 225;
+const GOAL_W = 150;
 
+/** Ball path in world coordinates (goal line at y 0). */
 const PATH: Array<[number, number]> = [
-  [100, 168],
-  [96, 140],
-  [76, 124],
-  [94, 104],
-  [130, 92],
-  [122, 76],
-  [96, 70],
+  [225, 420],
+  [218, 360],
+  [185, 300],
+  [215, 250],
+  [270, 205],
+  [262, 160],
+  [238, 130],
 ];
 
 function along(k: number): [number, number] {
@@ -30,6 +36,19 @@ function along(k: number): [number, number] {
   return [ax + (bx - ax) * s, ay + (by - ay) * s];
 }
 
+function quad(ctx: CanvasRenderingContext2D, v: View, x0: number, y0: number, x1: number, y1: number): void {
+  const lim = v.y - NEAR;
+  const a = project(v, x0, Math.min(y0, lim));
+  const b = project(v, x1, Math.min(y0, lim));
+  const c = project(v, x1, Math.min(y1, lim));
+  const d = project(v, x0, Math.min(y1, lim));
+  ctx.moveTo(a.x, a.y);
+  ctx.lineTo(b.x, b.y);
+  ctx.lineTo(c.x, c.y);
+  ctx.lineTo(d.x, d.y);
+  ctx.closePath();
+}
+
 export function drawKickPreview(ctx: CanvasRenderingContext2D, box: Box, t: number, ballId: string, world = 0): void {
   const s = Math.max(box.w / VW, box.h / VH);
   ctx.save();
@@ -38,117 +57,109 @@ export function drawKickPreview(ctx: CanvasRenderingContext2D, box: Box, t: numb
   ctx.clip();
   ctx.translate(box.x + (box.w - VW * s) / 2, box.y + (box.h - VH * s) / 2);
   ctx.scale(s, s);
-  // grass stripes and lines
-  const stripes = world === 5 ? ['#1a1438', '#17122f'] : ['#4fb446', '#46a73f'];
-  for (let y = -40; y < VH + 20; y += 20) {
-    ctx.fillStyle = Math.floor((y + 40) / 20) % 2 ? stripes[0] : stripes[1];
-    ctx.fillRect(-20, y, VW + 40, 20);
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.7)';
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(-10, 40);
-  ctx.lineTo(VW + 10, 40);
-  ctx.rect(48, 40, 104, 44);
-  ctx.moveTo(130, 140);
-  ctx.arc(100, 140, 30, 0, Math.PI * 2);
-  ctx.stroke();
-  // crowd strip
-  ctx.fillStyle = '#26364d';
-  ctx.fillRect(-20, -30, VW + 40, 44);
-  for (let i = 0; i < 26; i++) {
-    const x = i * 8 + 2;
-    const jump = Math.max(0, Math.sin(t * 10 + i)) * (t % CYCLE > 1.9 ? 3 : 0.6);
-    ctx.fillStyle = ['#e8303a', '#ffd21f', '#3fb0ff', '#ffffff', '#7ee04f'][i % 5];
-    ctx.fillRect(x - 3, 4 - jump, 6, 7);
-    ctx.fillStyle = '#f2c29b';
-    ctx.beginPath();
-    ctx.arc(x, 1 - jump, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.fillStyle = '#1e5fbf';
-  ctx.fillRect(-20, 12, VW + 40, 6);
 
   const c = t % CYCLE;
-  const run = Math.min(1, c / 1.5);
-  let [bx, by] = along(run);
+  let [bx, by] = along(Math.min(1, c / 1.5));
   let z = 0;
   const shotT = c - 1.55;
-  const goalX = 92;
+  const aimX = GOAL_X - 40;
   if (shotT > 0) {
-    const k = Math.min(1, shotT / 0.28);
-    bx = 96 + (goalX - 96) * k;
-    by = 70 + (30 - 70) * k;
-    z = Math.sin(k * Math.PI) * 6;
+    const k = Math.min(1, shotT / 0.3);
+    bx = 238 + (aimX - 238) * k;
+    by = 130 - (130 + 18) * k;
+    z = Math.sin(k * Math.PI) * 16 + k * 22;
     if (k >= 1) {
-      by = 30 - Math.min(6, (shotT - 0.28) * 30);
-      z = 0;
+      by = -18 - Math.min(10, (shotT - 0.3) * 40);
+      z = Math.max(0, 22 - (shotT - 0.3) * 60);
     }
   }
-  const net = shotT > 0.28 ? { x: goalX, amount: Math.max(0, 1 - (shotT - 0.28) * 1.2), age: shotT - 0.28 } : null;
-  // goal (0 = goal line at y 40); the goal helpers draw at world y 0 minus camY
-  const camY = -40;
-  ctx.save();
-  ctx.translate(100, 0);
-  ctx.scale(0.62, 0.62);
-  ctx.translate(-100, 40 / 0.62 - 40);
-  drawGoalBack(ctx, 100, 120, camY, net ? { ...net, x: 100 + (net.x - 100) / 0.62 } : null, world);
-  ctx.restore();
+  const camY = Math.max(215, Math.min(420, by + 110) + (shotT > 0 ? 0 : 0));
+  const v = makeView(225 + (Math.min(260, bx) - 225) * 0.6, shotT > 0 ? 240 : camY, 105, 260, 112);
+  const pal = PALETTES[world];
+
+  // sky, stand and the field in perspective
+  const sky = ctx.createLinearGradient(0, 0, 0, v.hy);
+  sky.addColorStop(0, pal.sky[0]);
+  sky.addColorStop(1, pal.sky[1]);
+  ctx.fillStyle = sky;
+  ctx.fillRect(-10, -10, VW + 20, v.hy + 20);
+  ctx.fillStyle = pal.outside;
+  ctx.fillRect(-10, v.hy, VW + 20, VH - v.hy + 10);
+  drawBackdrop3D(ctx, v, world, t, shotT > 0.3 ? 1 : 0.2);
+  for (let y = -80; y < v.y - NEAR; y += 50) {
+    ctx.fillStyle = Math.floor((y + 4000) / 50) % 2 === 0 ? pal.fieldA : pal.fieldB;
+    ctx.beginPath();
+    quad(ctx, v, 22, y, 428, y + 50.5);
+    ctx.fill();
+  }
+  ctx.fillStyle = pal.line;
+  ctx.beginPath();
+  quad(ctx, v, 22, -1.5, 428, 1.5);
+  quad(ctx, v, GOAL_X - 110, 88.5, GOAL_X + 110, 91.5);
+  quad(ctx, v, GOAL_X - 111.5, 0, GOAL_X - 108.5, 90);
+  quad(ctx, v, GOAL_X + 108.5, 0, GOAL_X + 111.5, 90);
+  quad(ctx, v, GOAL_X - 50, 38.5, GOAL_X + 50, 41.5);
+  quad(ctx, v, GOAL_X - 51.5, 0, GOAL_X - 48.5, 40);
+  quad(ctx, v, GOAL_X + 48.5, 0, GOAL_X + 51.5, 40);
+  ctx.fill();
+
+  const net = shotT > 0.3 ? { x: aimX, amount: Math.max(0, 1 - (shotT - 0.3) * 1.2), age: shotT - 0.3 } : null;
   // defenders: one lunges and falls, then the second
-  const d1 = c > 0.55 ? 'down' : c > 0.35 ? 'windup' : 'idle';
-  const d2 = c > 1.05 ? 'down' : c > 0.85 ? 'alert' : 'idle';
-  const fig = (x: number, y: number, pose: 'idle' | 'down' | 'windup' | 'alert', st: number, seed: number, face: number): void =>
-    drawDefender(ctx, { x, y, s: 0.62, face, pose, walk: 0, t, st, seed, world, boss: false });
+  const d1: Pose = c > 0.75 ? 'down' : c > 0.5 ? 'windup' : 'idle';
+  const d2: Pose = c > 1.25 ? 'down' : c > 1.0 ? 'alert' : 'idle';
+  const fig = (x: number, y: number, pose: Pose, st: number, seed: number): void => {
+    if (y > v.y - NEAR) return;
+    const k = kAt(v, y);
+    const q = project(v, x, y);
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(q.x, q.y, 16 * k, 16 * k * flatness(v, y), 0, 0, Math.PI * 2);
+    ctx.fill();
+    drawFigure(ctx, { x: q.x, y: q.y, scale: k * 1.05, look: lookFor(world, seed, 'def'), pose, facing: 'front', mirror: false, phase: 0, st, t, alpha: 1 });
+    if (pose === 'down') drawDizzy(ctx, q.x, q.y - 34 * k, k, t);
+  };
   const items: Array<{ y: number; d: () => void }> = [
-    { y: 120, d: () => fig(102, 120, d1, d1 === 'down' ? c - 0.55 : c - 0.35, 3, Math.atan2(by - 120, bx - 102)) },
-    { y: 84, d: () => fig(104, 84, d2, d2 === 'down' ? c - 1.05 : c - 0.85, 8, Math.atan2(by - 84, bx - 104)) },
+    { y: 290, d: () => fig(205, 290, d1, d1 === 'down' ? c - 0.75 : c - 0.5, 3) },
+    { y: 190, d: () => fig(240, 190, d2, d2 === 'down' ? c - 1.25 : c - 1.0, 8) },
+    { y: -35, d: () => drawGoalBack3D(ctx, v, GOAL_X, GOAL_W, net, world) },
     {
-      y: 48,
+      y: 6,
       d: () => {
-        const kx = 100 + Math.sin(t * 2) * 6 + (shotT > 0.1 ? Math.min(1, (shotT - 0.1) / 0.2) * 14 : 0);
-        ctx.save();
-        ctx.translate(kx, 46);
-        ctx.scale(0.62, 0.62);
-        drawKeeper(ctx, 0, 0, shotT > 0.12 ? 'dive' : 'track', 1, Math.max(0, shotT - 0.12), t, 0);
-        ctx.restore();
+        const kx = GOAL_X + Math.sin(t * 2) * 8 + (shotT > 0.1 ? Math.min(1, (shotT - 0.1) / 0.2) * 40 : 0);
+        const k = kAt(v, 6);
+        const q = project(v, kx, 6);
+        drawKeeperFigure(ctx, q.x, q.y, k * 1.08, lookFor(world, 0, 'keeper'), shotT > 0.12 ? 'dive' : 'ready', 1, t, Math.max(0, shotT - 0.12));
       },
     },
     {
       y: by,
       d: () => {
+        if (by > v.y - NEAR) return;
+        const k = kAt(v, by);
+        const g = project(v, bx, by);
+        const q = project(v, bx, by, z + 9);
         ctx.fillStyle = 'rgba(0,0,0,0.3)';
         ctx.beginPath();
-        ctx.ellipse(bx + 1, by + 1, 5, 2.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(g.x, g.y, 9 * k, 9 * k * flatness(v, by), 0, 0, Math.PI * 2);
         ctx.fill();
-        const m = rotate(IDENTITY, 1, 0, 0, -t * 9);
-        drawBall(ctx, ballId, bx, by - 5 - z, 5, m, t);
+        drawBall(ctx, ballId, q.x, q.y, 9 * k, rotate(IDENTITY, 1, 0, 0, -t * 9), t);
       },
     },
-    {
-      y: 40.5,
-      d: () => {
-        ctx.save();
-        ctx.translate(100, 0);
-        ctx.scale(0.62, 0.62);
-        ctx.translate(-100, 40 / 0.62 - 40);
-        drawGoalFront(ctx, 100, 120, camY, null, world, t);
-        ctx.restore();
-      },
-    },
+    { y: 0.5, d: () => drawGoalFront3D(ctx, v, GOAL_X, GOAL_W, net, world, t) },
   ];
   items.sort((a, b) => a.y - b.y);
   for (const it of items) it.d();
-  if (shotT > 0.3) {
-    const k = Math.min(1, (shotT - 0.3) / 0.15);
+  if (shotT > 0.32) {
+    const k = Math.min(1, (shotT - 0.32) / 0.15);
     ctx.save();
-    ctx.font = `900 ${Math.round(22 * k)}px ui-rounded, system-ui, sans-serif`;
+    ctx.font = `900 ${Math.round(64 * k)}px ui-rounded, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 12;
     ctx.strokeStyle = 'rgba(20,10,30,0.8)';
-    ctx.strokeText('TOR!', 100, 100);
+    ctx.strokeText('TOR!', VW / 2, VH * 0.62);
     ctx.fillStyle = '#ffe14d';
-    ctx.fillText('TOR!', 100, 100);
+    ctx.fillText('TOR!', VW / 2, VH * 0.62);
     ctx.restore();
   }
   ctx.restore();

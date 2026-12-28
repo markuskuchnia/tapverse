@@ -18,7 +18,7 @@ import {
 import { PALETTES } from './draw/palette';
 import { KickHubScene } from './hub';
 import { LEVELS } from './levels';
-import { nextLevelToPlay, starKey, starsOf } from './logic';
+import { firstLevelOf, levelPlayable, nextOpenLevel, starKey, starsMissing, starsOf, syncWorlds, worldOpen } from './logic';
 import { KickScene } from './scene';
 import { WORLDS } from './worlds';
 
@@ -46,7 +46,8 @@ export class KickMapScene implements Scene {
   constructor(app: AppContext, world?: number) {
     this.app = app;
     const save = app.save.kick;
-    this.page = world ?? LEVELS[nextLevelToPlay(save.progress, save.level, LEVELS.length) - 1].world;
+    if (syncWorlds(save.progress, save.level, WORLDS.length)) app.persist();
+    this.page = world ?? LEVELS[nextOpenLevel(save.progress, save.level, LEVELS.length) - 1].world;
     app.audio.playMusic(WORLDS[this.page].music);
   }
 
@@ -69,7 +70,7 @@ export class KickMapScene implements Scene {
       const [x, y] = MAP_NODES[i];
       const boss = Boolean(l.boss);
       const r = boss ? 40 : 30;
-      const locked = l.n > save.level;
+      const locked = !levelPlayable(l.n, save.progress, save.level);
       return {
         x: x - r,
         y: y - r,
@@ -93,7 +94,7 @@ export class KickMapScene implements Scene {
     const save = this.app.save.kick;
     const accent = WORLDS[this.page].accent;
     const stars = save.progress[starKey(n)] ?? 0;
-    const next = n === nextLevelToPlay(save.progress, save.level, LEVELS.length);
+    const next = n === nextOpenLevel(save.progress, save.level, LEVELS.length);
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
     ctx.beginPath();
     ctx.ellipse(x, y + r * 0.75, r * 0.95, r * 0.35, 0, 0, Math.PI * 2);
@@ -212,11 +213,19 @@ export class KickMapScene implements Scene {
     fillRoundRect(ctx, 30, 160, 130, 30, 15, 'rgba(4,10,20,0.6)');
     drawText(ctx, `⭐ ${starsOf(save.progress, levels)} / ${levels.length * 3}`, 95, 176, { size: 15, weight: 900, color: '#ffe9a8' });
     for (const b of this.buttons()) drawButton(ctx, b);
-    const first = levels[0]?.n ?? 1;
-    if (first > save.level) {
-      fillRoundRect(ctx, 50, 380, W - 100, 92, 22, 'rgba(4,10,20,0.85)');
-      drawText(ctx, '🔒 Noch gesperrt', W / 2, 410, { size: 22, weight: 900 });
-      drawText(ctx, `Besiege zuerst ${WORLDS[Math.max(0, this.page - 1)].boss}`, W / 2, 442, { size: 14, weight: 700, color: '#cfe6f5' });
+    const first = levels[0]?.n ?? firstLevelOf(this.page);
+    const missing = starsMissing(this.page, save.progress);
+    if (!worldOpen(this.page, save.progress, save.level)) {
+      const bossFirst = first > save.level;
+      fillRoundRect(ctx, 40, 372, W - 80, bossFirst && missing > 0 ? 122 : 100, 22, 'rgba(4,10,20,0.88)');
+      if (bossFirst) {
+        drawText(ctx, '🔒 Noch gesperrt', W / 2, 402, { size: 22, weight: 900 });
+        drawText(ctx, `Besiege zuerst ${WORLDS[Math.max(0, this.page - 1)].boss}`, W / 2, 434, { size: 14, weight: 700, color: '#cfe6f5' });
+        if (missing > 0) drawText(ctx, `und sammle noch ${missing} ⭐`, W / 2, 460, { size: 15, weight: 800, color: '#ffe27a' });
+      } else {
+        drawText(ctx, `🔒 Noch ${missing} ⭐ für Welt ${this.page + 1}`, W / 2, 404, { size: 21, weight: 900, color: '#ffe27a' });
+        drawText(ctx, 'Hol mehr Sterne in den Welten davor!', W / 2, 438, { size: 14, weight: 700, color: '#cfe6f5' });
+      }
     }
     for (let i = 0; i < WORLDS.length; i++) {
       const x = W / 2 + (i - (WORLDS.length - 1) / 2) * 20;
@@ -241,7 +250,7 @@ export class KickMapScene implements Scene {
   /** Space plays the next level. */
   onAction(): void {
     const save = this.app.save.kick;
-    this.open(nextLevelToPlay(save.progress, save.level, LEVELS.length));
+    this.open(nextOpenLevel(save.progress, save.level, LEVELS.length));
   }
 
   onBack(): void {

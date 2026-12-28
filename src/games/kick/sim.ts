@@ -16,6 +16,7 @@ import {
   goalPoints,
   inCone,
   isAnkleBreak,
+  keeperCatches,
   keeperStats,
   laserOn,
   moveOffset,
@@ -33,7 +34,8 @@ import {
 import type { DefKind, DefSpec, LevelSpec } from './types';
 
 export type Status = 'play' | 'goal' | 'lost';
-export type LostReason = 'tackle' | 'keeper' | 'water' | 'fall' | 'zap' | 'blocked' | 'saved' | 'miss' | 'short';
+/** Why a level is lost: out of bounds (miss), won by a defender (tackle) or the keeper (keeper, saved), or a hazard. */
+export type LostReason = 'tackle' | 'keeper' | 'water' | 'fall' | 'zap' | 'saved' | 'miss';
 
 export interface StepInput {
   /** Wanted ball velocity (px/s); null = nobody steers. */
@@ -55,7 +57,9 @@ export type SimEvent =
   | { type: 'break'; def: number; points: number; combo: number; close: boolean; x: number; y: number }
   | { type: 'lost'; reason: LostReason; x: number; y: number; def: number }
   | { type: 'goal'; x: number; y: number; points: number }
-  | { type: 'save'; x: number; y: number };
+  | { type: 'save'; x: number; y: number }
+  | { type: 'parry'; x: number; y: number }
+  | { type: 'block'; def: number; x: number; y: number };
 
 export type DefState = 'idle' | 'alert' | 'chase' | 'windup' | 'lunge' | 'recover' | 'lying' | 'return' | 'down';
 
@@ -89,6 +93,8 @@ export interface Def {
   anger: number;
   /** Seconds the ball has been inside this defender's react zone (for the "!" pop). */
   breaks: number;
+  /** How long his feet have touched the ball (s). */
+  touch: number;
 }
 
 export interface Ball {
@@ -99,19 +105,23 @@ export interface Ball {
   shooting: boolean;
   shotX: number;
   shotY: number;
+  /** Time of the last shot. */
+  shotT: number;
   /** Visual: rolled distance, for the spinning pattern. */
   roll: number;
   /** Visual: height above the ground for shots. */
   z: number;
   vz: number;
   gone: boolean;
+  /** The current shot is a power shot. */
+  superShot: boolean;
 }
 
 export interface Keeper {
   x: number;
   y: number;
   vx: number;
-  state: 'track' | 'react' | 'dive' | 'hold' | 'beaten' | 'cheer';
+  state: 'track' | 'react' | 'dive' | 'parry' | 'hold' | 'beaten' | 'cheer';
   st: number;
   tx: number;
   /** Visual: dive direction -1/1. */
@@ -151,6 +161,7 @@ function makeDef(spec: DefSpec, index: number): Def {
     engagedNear: false,
     anger: 1,
     breaks: 0,
+    touch: 0,
   };
 }
 
@@ -196,7 +207,7 @@ export class Sim {
   constructor(level: LevelSpec) {
     this.level = level;
     this.ks = keeperStats(level.keeper);
-    this.ball = { x: level.startX, y: level.length - 60, vx: 0, vy: 0, shooting: false, shotX: 0, shotY: 0, roll: 0, z: 0, vz: 0, gone: false };
+    this.ball = { x: level.startX, y: level.length - 60, vx: 0, vy: 0, shooting: false, shotX: 0, shotY: 0, shotT: 0, roll: 0, z: 0, vz: 0, gone: false, superShot: false };
     this.defs = level.defs.map(makeDef);
     this.keeper = { x: level.goalX, y: KICK.keeperY, vx: 0, state: 'track', st: 0, tx: level.goalX, dir: 1 };
   }
@@ -250,7 +261,11 @@ export class Sim {
     if (this.status === 'play') this.checkHazards();
     if (this.status === 'play') this.updateDefs(dt);
     if (this.status === 'play') this.updateKeeper(dt);
-    if (this.status === 'play' && this.ball.shooting && this.speed < KICK.shotEnd) this.lose('short', -1);
+    // a slow shot is over: the ball is free again and can be dribbled and shot once more
+    if (this.status === 'play' && this.ball.shooting && this.speed < KICK.shotEnd) {
+      this.ball.shooting = false;
+      this.ball.superShot = false;
+    }
   }
 
   private lose(reason: LostReason, def: number): void {
@@ -270,7 +285,8 @@ export class Sim {
   private controlBall(input: StepInput, dt: number): void {
     const b = this.ball;
     if (b.shooting) {
-      const v = applyFriction({ x: b.vx, y: b.vy }, KICK.shotFriction, dt);
+      const far = Math.hypot(b.x - b.shotX, b.y - b.shotY) > KICK.shotReach;
+      const v = applyFriction({ x: b.vx, y: b.vy }, KICK.shotFriction * (far ? KICK.shotDie : 1), dt);
       b.vx = v.x;
       b.vy = v.y;
     } else if (input.shot) {
@@ -278,9 +294,16 @@ export class Sim {
       b.shooting = true;
       b.shotX = b.x;
       b.shotY = b.y;
+      b.shotT = this.t;
       b.vx = s.dx * s.power;
       b.vy = s.dy * s.power;
+      b.superShot = Boolean(s.super);
       b.vz = 40 + s.power * 0.12;
+      // the keeper reacts to every new shot, also right after the last one
+      if (this.keeper.state !== 'track') {
+        this.keeper.state = 'react';
+        this.keeper.st = 0;
+      }
       this.events.push({ type: 'kick', power: s.power });
     } else {
       const sp = surfaceParams(this.surfaceAt(b.x, b.y));
@@ -490,15 +513,36 @@ export class Sim {
         continue;
       }
       // touching the ball
-      const reach = d.r + KICK.ballR + (d.state === 'alert' && d.kind === 'stand' ? 3 : 0);
+      // a shot is blocked by the whole body; dribbling, only his feet can take the ball
+      const lunge = d.state === 'lunge';
+      const reach = b.shooting ? d.r + KICK.ballR + KICK.legReach : d.r * KICK.stealShrink + KICK.ballR;
       let touch = dist < reach;
       if (!touch && d.state === 'lunge') {
         const fx = d.x + d.lx * d.r;
         const fy = d.y + d.ly * d.r;
         touch = Math.hypot(b.x - fx, b.y - fy) < d.r * 0.75 + KICK.ballR;
       }
+      if (touch && !b.shooting) {
+        d.touch += dt;
+        touch = d.touch >= (lunge ? KICK.stealLunge : KICK.stealGrace);
+      } else if (!touch) d.touch = 0;
+      if (touch && b.shooting && this.speed < KICK.interceptSpeed) {
+        this.lose('tackle', i);
+        return;
+      }
+      if (touch && b.shooting) {
+        // a hard shot bounces off his body and stays in play
+        const p = circleVsCircle(b.x, b.y, KICK.ballR, d.x, d.y, d.r + KICK.legReach);
+        if (p) {
+          const before = this.ball.vx * p.nx + this.ball.vy * p.ny;
+          this.bounce(p, KICK.blockBounce, 'def');
+          if (before < 0) this.events.push({ type: 'block', def: i, x: b.x, y: b.y });
+        }
+        d.touch = 0;
+        touch = false;
+      }
       if (touch) {
-        this.lose(b.shooting ? 'blocked' : 'tackle', i);
+        this.lose('tackle', i);
         return;
       }
       // ankle break tracking
@@ -674,7 +718,7 @@ export class Sim {
           if (homeDist > 520) this.setState(d, 'return', i);
         } else if (d.state === 'windup') {
           this.turnTo(d, toBall, 10, dt);
-          if (d.st > 0.2) {
+          if (d.st > KICK.bossWindup) {
             const tx = b.x + b.vx * 0.12 - d.x;
             const ty = b.y + b.vy * 0.12 - d.y;
             const l = Math.hypot(tx, ty) || 1;
@@ -771,7 +815,10 @@ export class Sim {
     const k = this.keeper;
     const b = this.ball;
     const L = this.level;
-    const ks = this.ks;
+    const sup = b.superShot && b.shooting && b.shotY < KICK.superRange;
+    const ks = sup
+      ? { ...this.ks, reaction: this.ks.reaction + KICK.superKeeperReact, dive: this.ks.dive * KICK.superKeeperDive, reach: this.ks.reach * KICK.superKeeperReach }
+      : this.ks;
     k.st += dt;
     const half = L.goalW / 2;
     if (k.state === 'track') {
@@ -802,6 +849,12 @@ export class Sim {
         k.state = 'track';
         k.st = 0;
       }
+    } else if (k.state === 'parry') {
+      if (k.st > KICK.parryTime) {
+        k.state = 'track';
+        k.st = 0;
+      }
+      return;
     }
     // catching
     const diving = k.state === 'dive' || k.state === 'react';
@@ -809,7 +862,20 @@ export class Sim {
     if (Math.hypot(b.x - k.x, b.y - k.y) < reach + KICK.ballR) {
       if (b.shooting) {
         this.events.push({ type: 'save', x: b.x, y: b.y });
-        this.lose('saved', -1);
+        const side = Math.abs(b.x - k.x);
+        if (keeperCatches(this.speed, side, sup, L.keeper, this.t - b.shotT)) {
+          this.lose('saved', -1);
+          return;
+        }
+        // parried: the ball flies back into play
+        const away = Math.sign(b.x - k.x) || k.dir;
+        b.vy = Math.abs(b.vy) * KICK.parryBounce;
+        b.vx = b.vx * 0.35 + away * KICK.parrySide;
+        b.y = Math.max(b.y, k.y + reach + KICK.ballR + 1);
+        b.vz = 120;
+        k.state = 'parry';
+        k.st = 0;
+        this.events.push({ type: 'parry', x: b.x, y: b.y });
       } else {
         this.lose('keeper', -1);
       }

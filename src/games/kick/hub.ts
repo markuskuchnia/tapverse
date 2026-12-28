@@ -18,7 +18,7 @@ import { GameSelectScene } from '../../scenes/gameSelect';
 import { findBall } from './balls';
 import { KickMapScene } from './levelSelect';
 import { LEVELS } from './levels';
-import { nextLevelToPlay, totalStars } from './logic';
+import { firstLevelOf, nextOpenLevel, starsMissing, syncWorlds, totalStars, worldOpen } from './logic';
 import { drawKickPreview } from './preview';
 import { KickScene } from './scene';
 import { kickShop } from './shop';
@@ -33,12 +33,23 @@ export class KickHubScene implements Scene {
 
   constructor(app: AppContext) {
     this.app = app;
+    const s = app.save.kick;
+    if (syncWorlds(s.progress, s.level, WORLDS.length)) app.persist();
     app.audio.playMusic(WORLDS[LEVELS[this.nextLevel - 1].world].music);
   }
 
   private get nextLevel(): number {
     const s = this.app.save.kick;
-    return nextLevelToPlay(s.progress, s.level, LEVELS.length);
+    return nextOpenLevel(s.progress, s.level, LEVELS.length);
+  }
+
+  /** A world whose boss is beaten but that still needs stars, or -1. */
+  private get starLocked(): number {
+    const s = this.app.save.kick;
+    for (let w = 1; w < WORLDS.length; w++) {
+      if (s.level >= firstLevelOf(w) && !worldOpen(w, s.progress, s.level)) return w;
+    }
+    return -1;
   }
 
   private start(): void {
@@ -105,15 +116,20 @@ export class KickHubScene implements Scene {
     ctx.save();
     roundRect(ctx, card.x + 10, card.y + 10, card.w - 20, card.h - 20, 18);
     ctx.clip();
-    drawKickPreview(ctx, { x: card.x + 10, y: card.y + 10, w: card.w - 20, h: card.h - 20 }, this.t, save.selected);
+    drawKickPreview(ctx, { x: card.x + 10, y: card.y + 10, w: card.w - 20, h: card.h - 20 }, this.t, save.selected, world);
     ctx.restore();
+    const locked = this.starLocked;
+    if (locked > 0) {
+      fillRoundRect(ctx, card.x + 24, card.y + card.h - 56, card.w - 48, 40, 18, 'rgba(4,10,20,0.85)');
+      drawText(ctx, `🔒 Noch ${starsMissing(locked, save.progress)} ⭐ für Welt ${locked + 1}`, W / 2, card.y + card.h - 35, { size: 18, weight: 900, color: '#ffe27a' });
+    }
     drawText(ctx, `Ball: ${findBall(save.selected).name}`, W / 2, 522, { size: 18, weight: 900, outline: 'rgba(0,0,0,0.5)', outlineWidth: 5 });
     drawText(ctx, `Welt ${world + 1}: ${WORLDS[world].name}`, W / 2, 544, { size: 14, weight: 700, color: '#9fe8ff' });
     drawCoinCounter(ctx, save.coins, W - 16, 44, 'cyan');
     for (const b of this.buttons()) drawButton(ctx, b);
     drawText(
       ctx,
-      this.app.isTouch ? 'Ziehen = dribbeln · schnell wischen = Schuss' : 'Pfeiltasten = dribbeln · Leertaste = Schuss',
+      this.app.isTouch ? 'Schieben = dribbeln · wischen = Schuss · lang = Power' : 'Pfeile = dribbeln · Leertaste = Schuss (halten = Power)',
       W / 2,
       764,
       { size: 14, weight: 700, color: THEME.textSoft },

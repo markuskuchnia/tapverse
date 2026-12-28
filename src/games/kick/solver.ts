@@ -2,7 +2,7 @@
  * Level-design helper: searches key inputs that score a goal (beam search over the real simulation).
  * Only used by solver.test.ts (KICK_SOLVE=1) to write solutions.ts; not part of the game.
  */
-import { CHUNK, ACTIONS, encodeSolution, keyInput } from './solution';
+import { CHUNK, ACTIONS, POWER_HOLD, encodeSolution, keyInput } from './solution';
 import { Sim } from './sim';
 import type { LevelSpec } from './types';
 
@@ -22,6 +22,8 @@ export interface SolveOptions {
   shotTries?: number;
   /** Weight of points against progress. */
   pointWeight?: number;
+  /** Also try power shots when a normal shot fails. */
+  power?: boolean;
 }
 
 const MOVES = Object.keys(ACTIONS);
@@ -34,18 +36,18 @@ function runChunk(sim: Sim, a: string): void {
   }
 }
 
-/** Shoots now with the direction of the last action and waits for the result. */
-function tryShot(node: Node): Node | null {
+/** Shoots now with the direction of the last action and waits for the result (power = Space held long). */
+function tryShot(node: Node, power = false): Node | null {
   const s = node.sim.clone();
   const last = node.actions[node.actions.length - 1] ?? 'h';
   const [dx, dy] = ACTIONS[last];
-  s.step(keyInput(s, dx, dy, true));
+  s.step(keyInput(s, dx, dy, true, power ? POWER_HOLD : 0));
   for (let i = 0; i < 120 * 4 && !s.over; i++) {
     s.step(keyInput(s, 0, 0, false));
     s.events.length = 0;
   }
   if (s.status !== 'goal') return null;
-  return { sim: s, actions: [...node.actions, 'x'], score: 0 };
+  return { sim: s, actions: [...node.actions, power ? 'X' : 'x'], score: 0 };
 }
 
 export function solve(level: LevelSpec, o: SolveOptions = {}): { code: string; points: number } | null {
@@ -79,7 +81,8 @@ export function solve(level: LevelSpec, o: SolveOptions = {}): { code: string; p
           : `${Math.floor(s.ball.x / 16)},${Math.floor(s.ball.y / 16)},${Math.floor(s.t / 0.5)}`;
         if (visited.has(key)) continue;
         visited.add(key);
-        children.push({ sim: s, actions, score: -s.ball.y + s.points * pw });
+        // no reward for getting closer than shooting distance: right in front of the keeper shots fail
+        children.push({ sim: s, actions, score: -Math.max(s.ball.y, 130) + s.points * pw });
       }
     }
     children.sort((a, b) => b.score - a.score);
@@ -87,9 +90,9 @@ export function solve(level: LevelSpec, o: SolveOptions = {}): { code: string; p
     let tries = 0;
     for (const n of nodes) {
       if (tries >= shotTries) break;
-      if (n.sim.ball.y > shotRange) continue;
+      if (n.sim.ball.y > shotRange || n.sim.ball.y < 60) continue;
       tries++;
-      const g = tryShot(n);
+      const g = tryShot(n) ?? (o.power ? tryShot(n, true) : null);
       if (g && (!best || g.sim.points > best.points)) best = { code: encodeSolution(g.actions), points: g.sim.points };
     }
     // after the first goal, look a little longer for one with more points

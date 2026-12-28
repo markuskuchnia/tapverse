@@ -1,5 +1,6 @@
 /** The goal with a net that bulges when the ball goes in. */
 import { KICK } from '../config';
+import { NEAR, kAt, project, thickSeg, type View } from './view';
 
 const HG = 58;
 const HB = 44;
@@ -135,6 +136,123 @@ export function drawGoalFront(ctx: CanvasRenderingContext2D, gx: number, gw: num
     ctx.lineTo(gl, fy - HG);
     ctx.lineTo(gr, fy - HG);
     ctx.lineTo(gr, fy);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- seen from the camera behind the ball
+
+/** Crossbar and back frame heights in the camera view (world px). */
+export const GOAL_H = 70;
+const BACK_H3 = 52;
+
+function line3(ctx: CanvasRenderingContext2D, v: View, pts: ReadonlyArray<readonly [number, number, number]>): void {
+  pts.forEach((p, i) => {
+    const q = project(v, p[0], p[1], p[2]);
+    if (i === 0) ctx.moveTo(q.x, q.y);
+    else ctx.lineTo(q.x, q.y);
+  });
+}
+
+/** Back net, back frame and the ground inside the goal (before the ball in the net). */
+export function drawGoalBack3D(ctx: CanvasRenderingContext2D, v: View, gx: number, gw: number, bulge: Bulge | null, world: number): void {
+  const gl = gx - gw / 2;
+  const gr = gx + gw / 2;
+  const by = -KICK.goalDepth;
+  if (v.y - by < NEAR) return;
+  ctx.save();
+  // ground shadow inside the goal
+  ctx.fillStyle = 'rgba(0,0,0,0.2)';
+  ctx.beginPath();
+  line3(ctx, v, [[gl, 0, 0], [gr, 0, 0], [gr, by, 0], [gl, by, 0]]);
+  ctx.fill();
+  const k = kAt(v, by);
+  ctx.strokeStyle = world === 5 ? 'rgba(160,240,255,0.6)' : 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = Math.max(0.5, 0.7 * k);
+  ctx.beginPath();
+  for (let x = gl; x <= gr + 0.1; x += 6) {
+    for (let h = 0; h <= BACK_H3; h += 4) {
+      const q = project(v, x, by + netOffset(bulge, x, h, BACK_H3), h);
+      if (h === 0) ctx.moveTo(q.x, q.y);
+      else ctx.lineTo(q.x, q.y);
+    }
+  }
+  for (let h = 0; h <= BACK_H3; h += 5) {
+    for (let x = gl; x <= gr + 0.1; x += 3) {
+      const q = project(v, x, by + netOffset(bulge, x, h, BACK_H3), h);
+      if (x === gl) ctx.moveTo(q.x, q.y);
+      else ctx.lineTo(q.x, q.y);
+    }
+  }
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(200,210,220,0.95)';
+  ctx.lineWidth = Math.max(1, 2.4 * k);
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  line3(ctx, v, [[gl, by, 0], [gl, by, BACK_H3], [gr, by, BACK_H3], [gr, by, 0]]);
+  // ground bars back to the posts
+  line3(ctx, v, [[gl, 0, 0], [gl, by, 0], [gr, by, 0], [gr, 0, 0]]);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Side nets, roof net, posts and crossbar (after the ball in the net). */
+export function drawGoalFront3D(ctx: CanvasRenderingContext2D, v: View, gx: number, gw: number, bulge: Bulge | null, world: number, t: number): void {
+  const gl = gx - gw / 2;
+  const gr = gx + gw / 2;
+  const by = -KICK.goalDepth;
+  if (v.y < NEAR) return;
+  const k = kAt(v, 0);
+  ctx.save();
+  ctx.strokeStyle = world === 5 ? 'rgba(160,240,255,0.5)' : 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = Math.max(0.5, 0.7 * k);
+  ctx.beginPath();
+  // roof net from the crossbar to the back frame
+  for (let x = gl; x <= gr + 0.1; x += 6) {
+    const o = netOffset(bulge, x, BACK_H3, BACK_H3) * 0.6;
+    line3(ctx, v, [[x, 0, GOAL_H], [x, by + o, BACK_H3]]);
+  }
+  for (let f = 0; f <= 1.001; f += 0.2) line3(ctx, v, [[gl, by * f, GOAL_H + (BACK_H3 - GOAL_H) * f], [gr, by * f, GOAL_H + (BACK_H3 - GOAL_H) * f]]);
+  // side nets
+  for (const x of [gl, gr]) {
+    for (let f = 0; f <= 1.001; f += 0.2) line3(ctx, v, [[x, by * f, 0], [x, by * f, GOAL_H + (BACK_H3 - GOAL_H) * f]]);
+    for (let f = 0; f <= 1.001; f += 0.125) line3(ctx, v, [[x, 0, GOAL_H * f], [x, by, BACK_H3 * f]]);
+  }
+  ctx.stroke();
+  // posts and crossbar: round white tubes with a shaded side
+  const col = frameColor(world);
+  const r = 3.2 * k;
+  const pl = project(v, gl, 0, 0);
+  const plt = project(v, gl, 0, GOAL_H);
+  const pr = project(v, gr, 0, 0);
+  const prt = project(v, gr, 0, GOAL_H);
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.ellipse(pl.x, pl.y, r * 1.6, r * 0.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(pr.x, pr.y, r * 1.6, r * 0.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = col;
+  thickSeg(ctx, pl.x, pl.y, plt.x, plt.y, r * 2, r * 2);
+  ctx.fill();
+  thickSeg(ctx, pr.x, pr.y, prt.x, prt.y, r * 2, r * 2);
+  ctx.fill();
+  thickSeg(ctx, plt.x, plt.y, prt.x, prt.y, r * 2, r * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,165,185,0.75)';
+  ctx.fillRect(pl.x + r * 0.2, plt.y, r * 0.8, pl.y - plt.y);
+  ctx.fillRect(pr.x + r * 0.2, prt.y, r * 0.8, pr.y - prt.y);
+  ctx.fillRect(plt.x, plt.y + r * 0.2, prt.x - plt.x, r * 0.8);
+  if (world === 5) {
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = `rgba(80,240,255,${0.35 + 0.15 * Math.sin(t * 4)})`;
+    ctx.lineWidth = r * 4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pl.x, pl.y);
+    ctx.lineTo(plt.x, plt.y);
+    ctx.lineTo(prt.x, prt.y);
+    ctx.lineTo(pr.x, pr.y);
     ctx.stroke();
   }
   ctx.restore();

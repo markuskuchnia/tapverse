@@ -1,5 +1,5 @@
 /** Rules of Kick Flick as pure functions (tested in logic.test.ts). */
-import { KICK, type Surface } from './config';
+import { KICK, WORLD_STARS, type Surface } from './config';
 import type { DefSpec, LevelSpec, Move, ZoneSpec } from './types';
 
 export interface Vec {
@@ -21,6 +21,8 @@ export interface Shot {
   dx: number;
   dy: number;
   power: number;
+  /** Power shot: flies in slow motion, a bit stronger and harder to save. */
+  super?: boolean;
 }
 
 /**
@@ -49,34 +51,66 @@ export function flickShot(samples: readonly PointerSample[], upT: number): Shot 
   return { dx: dx / dist, dy: dy / dist, power: KICK.shotMin + (KICK.shotMax - KICK.shotMin) * Math.sqrt(k) };
 }
 
-/** Adds a finger movement to the "finger ahead of the ball" vector (capped). */
-export function addPointerDelta(pending: Vec, dx: number, dy: number): Vec {
-  let x = pending.x + dx * KICK.pointerGain;
-  let y = pending.y + dy * KICK.pointerGain;
-  const len = Math.hypot(x, y);
-  if (len > KICK.pendingMax) {
-    x = (x / len) * KICK.pendingMax;
-    y = (y / len) * KICK.pendingMax;
+/**
+ * Length of the last fast finger stroke before letting go (px): walks back from the end while the
+ * finger moved at least strokeSpeed and kept its direction. A long stroke = power shot.
+ */
+export function strokeLength(samples: readonly PointerSample[], upT: number): number {
+  let len = 0;
+  let dirX = 0;
+  let dirY = 0;
+  for (let i = samples.length - 1; i > 0; i--) {
+    const a = samples[i - 1];
+    const b = samples[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-6) {
+      if (upT - a.t > 0.05 && len === 0) break;
+      continue;
+    }
+    const span = Math.max(b.t - a.t, 1 / 240);
+    if (d / span < KICK.strokeSpeed) break;
+    if (len > 0 && (dx * dirX + dy * dirY) / d < 0.6) break;
+    if (len === 0) {
+      dirX = dx / d;
+      dirY = dy / d;
+    }
+    len += d;
   }
-  return { x, y };
+  return len;
 }
 
-/** Wanted ball speed while the finger is down: catch up with the finger, at most the top speed. */
-export function pointerDesired(pending: Vec): Vec {
-  let x = pending.x / KICK.pointerTau;
-  let y = pending.y / KICK.pointerTau;
-  const len = Math.hypot(x, y);
-  if (len > KICK.maxDribble) {
-    x = (x / len) * KICK.maxDribble;
-    y = (y / len) * KICK.maxDribble;
-  }
-  return { x, y };
+/** A flick turned into a power shot when the stroke was long. */
+export function swipeShot(samples: readonly PointerSample[], upT: number): Shot | null {
+  const shot = flickShot(samples, upT);
+  if (!shot) return null;
+  if (strokeLength(samples, upT) >= KICK.superStroke) return superShot(shot);
+  return shot;
 }
 
-/** The finger lead shrinks as the ball catches up (one step). */
-export function decayPending(pending: Vec, dt: number): Vec {
-  const k = Math.max(0, 1 - dt / KICK.pointerTau);
-  return { x: pending.x * k, y: pending.y * k };
+export function superShot(s: Shot): Shot {
+  return { ...s, power: Math.min(KICK.shotMax * KICK.superPower, s.power * KICK.superPower), super: true };
+}
+
+/** The joystick anchor follows the finger on a leash. */
+export function followAnchor(anchor: Vec, finger: Vec): Vec {
+  const dx = finger.x - anchor.x;
+  const dy = finger.y - anchor.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= KICK.joyLeash) return anchor;
+  const k = (d - KICK.joyLeash) / d;
+  return { x: anchor.x + dx * k, y: anchor.y + dy * k };
+}
+
+/** Wanted ball speed for a finger pushed from its anchor; null inside the dead zone. */
+export function joystickDesired(anchor: Vec, finger: Vec): Vec | null {
+  const dx = finger.x - anchor.x;
+  const dy = finger.y - anchor.y;
+  const d = Math.hypot(dx, dy);
+  if (d <= KICK.joyDead) return null;
+  const k = clamp01((d - KICK.joyDead) / (KICK.joyLeash - KICK.joyDead)) ** KICK.joyCurve;
+  return { x: (dx / d) * KICK.maxDribble * k, y: (dy / d) * KICK.maxDribble * k };
 }
 
 /** Wanted ball speed from the arrow keys (dx, dy in -1..1). */
@@ -97,6 +131,12 @@ export function keyShot(ball: Vec, dirX: number, goalX: number, goalW: number): 
   const dy = ty - ball.y;
   const d = Math.hypot(dx, dy) || 1;
   return { dx: dx / d, dy: dy / d, power: KICK.keyShot };
+}
+
+/** Space bar: a short press shoots, holding it at least superHold seconds is a power shot. */
+export function keyShotFor(ball: Vec, dirX: number, goalX: number, goalW: number, held: number): Shot {
+  const s = keyShot(ball, dirX, goalX, goalW);
+  return held >= KICK.superHold ? superShot(s) : s;
 }
 
 // ---------------------------------------------------------------- movement
@@ -345,6 +385,19 @@ export function keeperStats(skill: number): KeeperStats {
   };
 }
 
+/**
+ * Does the keeper catch a shot (true, the level is lost) or only parry it back into play (false)?
+ * side = how far from his middle the ball reaches him, flight = seconds since the shot (long shots are
+ * always held). Power shots are harder to hold.
+ */
+export function keeperCatches(speed: number, side: number, superShot: boolean, skill: number, flight = 0): boolean {
+  if (flight > KICK.catchTime) return true;
+  const s = clamp01(skill);
+  const body = KICK.keeperR * 0.9;
+  const limit = side <= body ? KICK.catchSpeed + KICK.catchSkill * s : KICK.stretchCatch + KICK.stretchSkill * s;
+  return speed < limit * (superShot ? KICK.superCatch : 1);
+}
+
 // ---------------------------------------------------------------- progress
 
 export function starKey(n: number): string {
@@ -375,6 +428,65 @@ export function nextLevelToPlay(progress: Record<string, number>, unlocked: numb
   const top = Math.max(1, Math.min(unlocked, count));
   for (let n = 1; n <= top; n++) if ((progress[starKey(n)] ?? 0) === 0) return n;
   return top;
+}
+
+// ---------------------------------------------------------------- worlds
+
+/** First level of world w (0-based worlds, 10 levels each). */
+export function firstLevelOf(w: number): number {
+  return w * 10 + 1;
+}
+
+/** Stars still missing to open world w. */
+export function starsMissing(w: number, progress: Record<string, number>): number {
+  return Math.max(0, (WORLD_STARS[w] ?? 0) - totalStars(progress));
+}
+
+/**
+ * Is world w open? It needs the boss before it beaten (the level is unlocked) and enough stars.
+ * Once open it stays open ("open-w" in the progress), so old saves and lost stars never lock it again.
+ */
+export function worldOpen(w: number, progress: Record<string, number>, unlocked: number): boolean {
+  if (w <= 0) return true;
+  if (progress[`open-${w}`] === 1) return true;
+  return unlocked >= firstLevelOf(w) && starsMissing(w, progress) === 0;
+}
+
+/**
+ * Brings the world locks up to date and returns true if something changed. Saves from before the
+ * star locks (no "gates" mark) keep every world they had already reached.
+ */
+export function syncWorlds(progress: Record<string, number>, unlocked: number, worlds: number): boolean {
+  let changed = false;
+  if (progress.gates !== 1) {
+    for (let w = 1; w < worlds; w++) if (unlocked >= firstLevelOf(w)) progress[`open-${w}`] = 1;
+    progress.gates = 1;
+    changed = true;
+  }
+  for (let w = 1; w < worlds; w++) {
+    if (progress[`open-${w}`] !== 1 && worldOpen(w, progress, unlocked)) {
+      progress[`open-${w}`] = 1;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+/** Can level n be played? */
+export function levelPlayable(n: number, progress: Record<string, number>, unlocked: number): boolean {
+  return n <= unlocked && worldOpen(Math.floor((n - 1) / 10), progress, unlocked);
+}
+
+/** The next level to play that is open: the first open one without a clear, else the highest open one. */
+export function nextOpenLevel(progress: Record<string, number>, unlocked: number, count: number): number {
+  const top = Math.max(1, Math.min(unlocked, count));
+  let best = 1;
+  for (let n = 1; n <= top; n++) {
+    if (!levelPlayable(n, progress, unlocked)) break;
+    best = n;
+    if ((progress[starKey(n)] ?? 0) === 0) return n;
+  }
+  return best;
 }
 
 export function clamp01(v: number): number {

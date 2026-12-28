@@ -16,6 +16,8 @@ import { KickScene } from './scene';
 import { kickShop } from './shop';
 import type { Sim } from './sim';
 import { decodeSolution } from './solution';
+import { KICK, WORLD_STARS } from './config';
+import { drawKickPreview } from './preview';
 
 function fakeCtx(): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => undefined };
@@ -75,18 +77,29 @@ function playSolution(app: AppContext & { scene: Scene | null }, n: number, rend
     held[dir] = on;
   };
   scene.onAction(); // skip the intro
+  // power shots: Space goes down early enough to be held long
+  const charge = Math.ceil(KICK.superHold * 120) + 2;
+  const powerAt = steps.findIndex((k) => k.shoot && k.power);
   let shotAt = -1;
-  for (let i = 0; i < 120 * 120 && s.state === 'play'; i++) {
-    const idx = Math.round(s.sim.t * 120);
-    const k = steps[idx];
-    if (!k) break;
+  const keys = (k: { dx: number; dy: number }): void => {
     hold('left', k.dx < 0);
     hold('right', k.dx > 0);
     hold('up', k.dy < 0);
     hold('down', k.dy > 0);
+  };
+  for (let i = 0; i < 120 * 120 && s.state === 'play'; i++) {
+    const idx = Math.round(s.sim.t * 120);
+    const k = steps[idx];
+    if (!k) break;
+    keys(k);
+    if (powerAt >= 0 && idx === powerAt - charge) scene.onAction();
     if (k.shoot && shotAt !== idx) {
       shotAt = idx;
-      scene.onAction();
+      if (!k.power) scene.onAction();
+      // letting go of Space shoots (and lets go of all keys): press the arrows again
+      scene.onRelease();
+      for (const d of Object.keys(held) as Direction[]) held[d] = false;
+      keys(k);
     }
     scene.update(1 / 120);
     if (i % render === 0) scene.render(ctx);
@@ -115,6 +128,7 @@ function poke(scene: Scene, steps: number): void {
     if (phase === 260) scene.onKey?.('left', true);
     if (phase === 300) scene.onKey?.('left', false);
     if (phase === 320) scene.onAction?.();
+    if (phase === 380) scene.onRelease?.();
     if (phase === 330) scene.onKey?.('up', false);
     if (phase === 400) scene.onPointerDown?.(-30, 300);
     if (phase === 401) scene.onPointerUp?.(-30, 300);
@@ -190,6 +204,7 @@ describe('Kick Flick smoke test', () => {
     for (let i = 0; i < 60; i++) scene.update(1 / 120);
     // shoot, then pause while the ball flies
     scene.onAction();
+    scene.onRelease();
     scene.update(1 / 120);
     expect(s.sim.ball.shooting).toBe(true);
     scene.onBack();
@@ -298,6 +313,92 @@ describe('Kick Flick smoke test', () => {
     expect(app.scene).toBeInstanceOf(KickHubScene);
   });
 
+  it('a world needs enough stars: the map shows the lock and Space plays the last open level', () => {
+    const app = fakeApp();
+    app.save.kick.level = 11;
+    app.save.kick.progress = { gates: 1 };
+    for (let n = 1; n <= 10; n++) app.save.kick.progress[starKey(n)] = 1;
+    const map = new KickMapScene(app);
+    app.scene = map;
+    map.render(fakeCtx());
+    map.onKey('right', true);
+    map.render(fakeCtx());
+    map.onPointerDown(MAP_NODES[0][0], MAP_NODES[0][1]);
+    expect(app.scene).toBe(map);
+    map.onAction();
+    expect((app.scene as KickScene).level).toBe(10);
+    // the hub shows the lock too and starts level 10
+    const hub = new KickHubScene(app);
+    hub.render(fakeCtx());
+    hub.onAction();
+    expect((app.scene as KickScene).level).toBe(10);
+    // with enough stars world 2 opens and stays open
+    for (let n = 1; n <= 10; n++) app.save.kick.progress[starKey(n)] = 3;
+    expect(WORLD_STARS[1]).toBeLessThanOrEqual(30);
+    const map2 = new KickMapScene(app);
+    app.scene = map2;
+    map2.onAction();
+    expect((app.scene as KickScene).level).toBe(11);
+    expect(app.save.kick.progress['open-1']).toBe(1);
+  });
+
+  it('old saves keep the worlds they had already opened', () => {
+    const app = fakeApp();
+    app.save.kick.level = 25;
+    app.save.kick.progress = { [starKey(1)]: 1 };
+    const map = new KickMapScene(app);
+    app.scene = map;
+    map.onAction();
+    expect((app.scene as KickScene).level).toBe(2);
+    expect(app.save.kick.progress['open-2']).toBe(1);
+  });
+
+  it('a long swipe is a slow-motion power shot, a short flick a normal one', () => {
+    for (const long of [false, true]) {
+      const app = fakeApp(true);
+      const scene = new KickScene(app, 1);
+      app.scene = scene;
+      const s = inside(scene) as Inside & { superOn: boolean };
+      scene.onPointerDown(225, 700);
+      for (let i = 0; i < 30; i++) scene.update(1 / 120);
+      const len = long ? 300 : 90;
+      const n = 12;
+      for (let i = 1; i <= n; i++) {
+        scene.onPointerMove(225, 700 - (len * i) / n);
+        scene.update(1 / 120);
+      }
+      scene.onPointerUp(225, 700 - len);
+      scene.update(1 / 120);
+      expect(s.sim.ball.shooting).toBe(true);
+      expect(s.sim.ball.superShot).toBe(long);
+      expect(s.superOn).toBe(long);
+      const t0 = s.sim.t;
+      for (let i = 0; i < 60; i++) scene.update(1 / 120);
+      scene.render(fakeCtx());
+      // slow motion: the simulation runs slower than real time
+      if (long) expect(s.sim.t - t0).toBeLessThan(0.3);
+      else expect(s.sim.t - t0).toBeGreaterThan(0.45);
+    }
+  });
+
+  it('holding Space charges a power shot', () => {
+    const app = fakeApp();
+    const scene = new KickScene(app, 1);
+    app.scene = scene;
+    const s = inside(scene);
+    scene.onAction();
+    scene.onKey('up', true);
+    for (let i = 0; i < 30; i++) scene.update(1 / 120);
+    scene.onAction();
+    for (let i = 0; i < 60; i++) scene.update(1 / 120);
+    scene.render(fakeCtx());
+    expect(s.sim.ball.shooting).toBe(false);
+    scene.onRelease();
+    scene.update(1 / 120);
+    expect(s.sim.ball.shooting).toBe(true);
+    expect(s.sim.ball.superShot).toBe(true);
+  });
+
   it('the shop spends only türkis coins and every ball can be chosen', () => {
     const app = fakeApp();
     app.save.kick.coins = 100_000;
@@ -352,6 +453,7 @@ describe('Kick Flick smoke test', () => {
       kickCard.preview(ctx, save, { x: 30, y: 134, w: 181, h: 70 }, t);
       kickCard.preview(ctx, save, { x: 30, y: 200, w: 390, h: 300 }, t);
     }
+    for (let w = 0; w < 6; w++) drawKickPreview(ctx, { x: 0, y: 0, w: 390, h: 280 }, w * 0.7, 'classic', w);
     expect(kickCard.stat(save)).toBe('⭐ 0');
     expect(kickCard.isNew(save)).toBe(true);
   });

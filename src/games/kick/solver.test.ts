@@ -26,7 +26,7 @@ describe.skipIf(!env.KICK_SOLVE)('solver', () => {
       const l = LEVELS[n - 1];
       if (!l) continue;
       const t0 = Date.now();
-      const r = solve(l, { beam: Number(env.KICK_BEAM ?? 140), maxSeconds: Number(env.KICK_MAX ?? 70) });
+      const r = solve(l, { beam: Number(env.KICK_BEAM ?? 140), maxSeconds: Number(env.KICK_MAX ?? 70), power: env.KICK_POWER === '1' });
       const ok = r ? replay(l, r.code).status === 'goal' : false;
       console.log(r && ok ? `SOLUTION ${n} ${r.code} ${r.points}` : `UNSOLVED ${n}`, `${Date.now() - t0}ms`);
       expect(true).toBe(true);
