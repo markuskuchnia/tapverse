@@ -302,9 +302,10 @@ export function drawPanel(
 
 /**
  * Every game has its own coins: gold = Pixel Pilot, blue = Sky Stack, pink = Beat Rush,
- * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Daumen-Duell.
+ * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Daumen-Duell,
+ * cyan (türkis) = Kick Flick.
  */
-export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze';
+export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze' | 'cyan';
 
 const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; text: string }> = {
   gold: { rim: '#d98e00', face: '#ffd23f', mark: '#f0a800', text: '#ffe27a' },
@@ -315,6 +316,7 @@ const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; t
   red: { rim: '#b3122e', face: '#ff4d5e', mark: '#d9243d', text: '#ffb1b9' },
   silver: { rim: '#7d8ea3', face: '#e4edf7', mark: '#a9b9cc', text: '#e8f1fb' },
   bronze: { rim: '#8a4b1c', face: '#e0955a', mark: '#b86a32', text: '#f5c9a0' },
+  cyan: { rim: '#0e8f8a', face: '#4ff0e0', mark: '#14b8ac', text: '#a8fff5' },
 };
 
 /** Text color that matches a coin kind (for prices and counters). */
@@ -406,6 +408,26 @@ export function drawCoin(
       fillRoundRect(ctx, -r * 0.2, -r * 0.55, r * 0.24, r * 0.6, r * 0.12, mark);
       fillRoundRect(ctx, r * 0.2, -r * 0.02, r * 0.18, r * 0.46, r * 0.08, mark);
       break;
+    case 'cyan': {
+      // a football: a pentagon with five spokes
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        ctx.lineTo(Math.cos(a) * r * 0.24, Math.sin(a) * r * 0.24);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = mark;
+      ctx.lineWidth = r * 0.12;
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
+        ctx.moveTo(Math.cos(a) * r * 0.24, Math.sin(a) * r * 0.24);
+        ctx.lineTo(Math.cos(a) * r * 0.55, Math.sin(a) * r * 0.55);
+      }
+      ctx.stroke();
+      break;
+    }
   }
   drawCircle(ctx, -r * 0.35, -r * 0.35, r * 0.18, 'rgba(255,255,255,0.75)');
   ctx.restore();

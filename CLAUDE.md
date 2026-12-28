@@ -1,6 +1,6 @@
 # Tapverse – Hinweise für Claude
 
-- Browser-Spieleseite mit acht Spielen (Sky Stack, Pixel Pilot, Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell). Anforderungen in `docs/anforderungen.md`, Architektur in `docs/architektur.md`. Neue Entscheidungen dort festhalten.
+- Browser-Spieleseite mit neun Spielen (Sky Stack, Pixel Pilot, Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell, Kick Flick). Anforderungen in `docs/anforderungen.md`, Architektur in `docs/architektur.md`. Neue Entscheidungen dort festhalten.
 - Der Spieler ist 14 Jahre alt und hat das Spiel konzipiert. Kommunikation und UI-Texte auf Deutsch, verständlich und ohne Fachjargon. Code und Bezeichner auf Englisch.
 - Bewusst schlank: Vite + TypeScript + Canvas, keine Spiele-Engine, kein Framework, kein eigener Server. Einzige Laufzeit-Abhängigkeit: `peerjs` (vom Spieler am 2026-12-24 freigegeben) für das Online-Daumen-Duell, nur per dynamischem Import. Neue Abhängigkeiten nur nach Rückfrage.
 - Der Spieler wünscht sich oft Nachbauten bekannter Spiele. Spielweise ja, aber Namen, Figuren, Level, Grafik und Musik immer selbst erfinden.
@@ -12,3 +12,4 @@
 - Fairness-Tests grün halten: Wer die Physik in `games/beat/config.ts` ändert, muss `beat/levels.test.ts` grün halten; Spin Drop und Hop Town haben eigene Fairness-Tests.
 - Ein neues Spiel bekommt einen eigenen Ordner unter `games/`, eine `card.ts` und einen Eintrag in `games/registry.ts`; seinen Spielstand legt es als `GameSave` in `storage.ts` an.
 - Wer `PILOT` in `games/pilot/config.ts` ändert, muss `playability.test.ts` grün halten (Fairness).
+- Wer Level oder Physik von Kick Flick (`games/kick/config.ts`, `sim.ts`, `levels.ts`) ändert, muss `kick/levels.test.ts` grün halten; jedes Level hat eine gespeicherte Lösung in `solutions.ts`.

@@ -45,7 +45,18 @@ export type SfxName =
   | 'thumb'
   | 'pin'
   | 'beep'
-  | 'go';
+  | 'go'
+  // Kick Flick
+  | 'kick'
+  | 'whistle'
+  | 'net'
+  | 'cheer'
+  | 'tackle'
+  | 'ankle'
+  | 'save'
+  | 'zap'
+  | 'boing'
+  | 'post';
 
 export interface AudioApi {
   /** Must be called from a user gesture (browsers block sound before that). */

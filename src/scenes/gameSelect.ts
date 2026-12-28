@@ -21,19 +21,32 @@ import type { Box, GameCard } from '../games/types';
 import { audioButtons } from './common';
 import { DeviceSelectScene } from './deviceSelect';
 
-const TILE_W = 197;
-const TILE_H = 140;
-const TOP = 126;
-const GAP = 12;
+const COLS = 3;
+const TILE_W = 132;
+const TILE_H = 194;
+const TOP = 116;
+const GAP = 10;
+const LEFT = (450 - COLS * TILE_W - (COLS - 1) * GAP) / 2;
 
-/** Position of the n-th game tile (2 columns). */
+/** Position of the n-th game tile (3 x 3 grid). */
 export function tileBox(index: number): Box {
   return {
-    x: 22 + (index % 2) * (TILE_W + 12),
-    y: TOP + Math.floor(index / 2) * (TILE_H + GAP),
+    x: LEFT + (index % COLS) * (TILE_W + GAP),
+    y: TOP + Math.floor(index / COLS) * (TILE_H + GAP),
     w: TILE_W,
     h: TILE_H,
   };
+}
+
+/** Largest font size (down to min) at which text fits into width. */
+function fitSize(ctx: CanvasRenderingContext2D, text: string, width: number, size: number, min: number, weight = 900): number {
+  let s = size;
+  while (s > min) {
+    ctx.font = font(s, weight);
+    if (ctx.measureText(text).width <= width) break;
+    s -= 1;
+  }
+  return s;
 }
 
 /** Home screen: every game as a tile with a live preview; the last played one glows. */
@@ -109,25 +122,41 @@ export class GameSelectScene implements Scene {
     drawText(ctx, text, x + w / 2, y + 10, { size: 11, weight: 900, color: THEME.ink });
   }
 
-  /** Coin icon and amount, right-aligned at x. */
-  private coins(ctx: CanvasRenderingContext2D, game: GameCard, right: number, y: number): void {
-    const text = String(game.coins(this.app.save));
-    ctx.font = font(15);
-    const start = right - ctx.measureText(text).width - 20;
-    drawCoin(ctx, start + 7, y, 7, 0, game.coinKind);
-    drawText(ctx, text, start + 18, y + 1, { size: 15, align: 'left', color: coinTextColor(game.coinKind) });
+  /** Record on the left, coin icon and amount on the right, fitted into the tile. */
+  private statRow(ctx: CanvasRenderingContext2D, game: GameCard, b: Box, y: number): void {
+    const stat = game.stat(this.app.save);
+    const coins = String(game.coins(this.app.save));
+    const pad = 10;
+    ctx.font = font(13);
+    const coinW = ctx.measureText(coins).width + 17;
+    const statW = ctx.measureText(stat).width;
+    if (statW + coinW + 8 <= b.w - pad * 2) {
+      drawText(ctx, stat, b.x + pad, y, { size: 13, align: 'left', color: '#ffe9a8' });
+      const start = b.x + b.w - pad - coinW;
+      drawCoin(ctx, start + 6, y, 6.5, 0, game.coinKind);
+      drawText(ctx, coins, start + 16, y + 1, { size: 13, align: 'left', color: coinTextColor(game.coinKind) });
+      return;
+    }
+    drawText(ctx, stat, b.x + b.w / 2, y - 9, { size: 13, color: '#ffe9a8' });
+    const start = b.x + b.w / 2 - coinW / 2;
+    drawCoin(ctx, start + 6, y + 9, 6.5, 0, game.coinKind);
+    drawText(ctx, coins, start + 16, y + 10, { size: 13, align: 'left', color: coinTextColor(game.coinKind) });
   }
 
   private drawTile(ctx: CanvasRenderingContext2D, game: GameCard, b: Box): void {
     const isLast = game === this.last;
-    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 22, game.accent, isLast);
-    this.drawPreview(ctx, game, { x: b.x + 8, y: b.y + 8, w: b.w - 16, h: 70 }, 15);
-    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 14, b.y + 14, THEME.lime);
-    else if (isLast) this.badge(ctx, 'ZULETZT', b.x + 14, b.y + 14, 'rgba(255,255,255,0.9)');
-    const size = game.title.length > 10 ? 16 : 18;
-    drawText(ctx, game.title, b.x + 12, b.y + 97, { size, weight: 900, align: 'left' });
-    drawText(ctx, game.stat(this.app.save), b.x + 12, b.y + 122, { size: 14, align: 'left', color: '#ffe9a8' });
-    this.coins(ctx, game, b.x + b.w - 12, b.y + 123);
+    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 20, game.accent, isLast);
+    this.drawPreview(ctx, game, { x: b.x + 7, y: b.y + 7, w: b.w - 14, h: 112 }, 14);
+    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 12, b.y + 12, THEME.lime);
+    else if (isLast) this.badge(ctx, 'ZULETZT', b.x + 12, b.y + 12, 'rgba(255,255,255,0.9)');
+    const size = fitSize(ctx, game.title, b.w - 16, 17, 11);
+    drawText(ctx, game.title, b.x + b.w / 2, b.y + 137, { size, weight: 900 });
+    drawText(ctx, game.tagline, b.x + b.w / 2, b.y + 156, {
+      size: fitSize(ctx, game.tagline, b.w - 14, 11, 8, 700),
+      weight: 700,
+      color: THEME.textSoft,
+    });
+    this.statRow(ctx, game, b, b.y + 178);
   }
 
   update(dt: number): void {
@@ -136,8 +165,8 @@ export class GameSelectScene implements Scene {
 
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
-    drawLogo(ctx, 58, this.t, 46);
-    drawText(ctx, 'Acht Spiele. Ein Universum.', W / 2, 98, { size: 15, weight: 700, color: THEME.textSoft });
+    drawLogo(ctx, 52, this.t, 44);
+    drawText(ctx, 'Neun Spiele. Ein Universum.', W / 2, 92, { size: 15, weight: 700, color: THEME.textSoft });
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 

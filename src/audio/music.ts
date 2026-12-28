@@ -281,6 +281,15 @@ export const TRACKS: Record<string, Track> = {
   // Daumen-Duell: battle music
   'thumb-menu': t('chiptune', 128, 62, major, [0, 4, 5, 3], 101),
   'thumb-battle': t('electro', 140, 55, phrygianDominant, [0, 1, 6, 1], 102),
+
+  // Kick Flick: one track per world, plus boss music
+  'kick-1': t('house', 124, 62, major, [0, 5, 3, 4], 111),
+  'kick-2': t('world', 112, 60, dorian, [0, 3, 6, 4], 112),
+  'kick-3': t('chiptune', 136, 64, major, [0, 4, 5, 3], 113),
+  'kick-4': t('world', 104, 57, phrygianDominant, [0, 1, 0, 6], 114),
+  'kick-5': t('dnb', 170, 55, minor, [0, 5, 6, 4], 115),
+  'kick-6': t('synthwave', 118, 57, minor, [0, 5, 3, 6], 116),
+  'kick-boss': t('trap', 146, 53, phrygianDominant, [0, 1, 6, 5], 117),
 };
 
 export type MusicEvent =

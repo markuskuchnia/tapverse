@@ -198,5 +198,72 @@ export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, n
     case 'go':
       voice(ctx, out, t, 1320, 0.25, { wave: 'square', cutoff: 5000, gain: 0.12, release: 0.1 });
       break;
+    case 'kick': {
+      const p = Math.min(pitch, 10);
+      sweep(ctx, out, t, 180 + p * 12, 60, 0.09, 'sine', 0.55);
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 900 + p * 120, q: 1.2, dur: 0.06, gain: 0.35 });
+      break;
+    }
+    case 'whistle': {
+      const o = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = 2900;
+      lfo.frequency.value = 38;
+      depth.gain.value = 140;
+      lfo.connect(depth).connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      g.gain.setValueAtTime(0.12, t + 0.12);
+      g.gain.linearRampToValueAtTime(0.0001, t + 0.16);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.2);
+      g.gain.setValueAtTime(0.12, t + 0.5);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.62);
+      o.connect(g).connect(out);
+      o.start(t);
+      lfo.start(t);
+      o.stop(t + 0.65);
+      lfo.stop(t + 0.65);
+      break;
+    }
+    case 'net':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 600, dur: 0.25, gain: 0.45 });
+      noiseHit(ctx, out, noise, t + 0.02, { type: 'bandpass', freq: 2500, q: 0.6, dur: 0.18, gain: 0.18 });
+      break;
+    case 'cheer':
+      for (let i = 0; i < 5; i++) {
+        noiseHit(ctx, out, noise, t + i * 0.06, { type: 'bandpass', freq: 900 + i * 260, q: 0.9, dur: 1.3 - i * 0.12, gain: 0.12 });
+      }
+      arpeggio(ctx, out, t + 0.05, 523, [0, 4, 7, 12], 0.08, 'square', 0.06);
+      break;
+    case 'tackle':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1000, dur: 0.22, gain: 0.45 });
+      sweep(ctx, out, t, 220, 70, 0.18, 'triangle', 0.3);
+      break;
+    case 'ankle': {
+      // a comic slide whistle down, higher with a bigger combo
+      const p = Math.min(pitch, 5);
+      sweep(ctx, out, t, 1300 + p * 160, 380 + p * 40, 0.32, 'sine', 0.16);
+      voice(ctx, out, t + 0.3, 196, 0.06, { wave: 'triangle', cutoff: 2000, gain: 0.2, release: 0.1 });
+      noiseHit(ctx, out, noise, t + 0.3, { type: 'lowpass', freq: 500, dur: 0.12, gain: 0.3 });
+      break;
+    }
+    case 'save':
+      sweep(ctx, out, t, 260, 110, 0.12, 'sine', 0.45);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1500, dur: 0.1, gain: 0.35 });
+      break;
+    case 'zap':
+      sweep(ctx, out, t, 1800, 120, 0.25, 'sawtooth', 0.12);
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 3000, dur: 0.2, gain: 0.15 });
+      break;
+    case 'boing':
+      sweep(ctx, out, t, 220, 620, 0.16, 'square', 0.08);
+      sweep(ctx, out, t + 0.05, 620, 300, 0.14, 'sine', 0.12);
+      break;
+    case 'post':
+      [880, 1320, 1975].forEach((f, i) => voice(ctx, out, t, f, 0.02, { wave: 'sine', cutoff: 9000, gain: 0.16 / (i + 1), release: 0.55 }));
+      break;
   }
 }

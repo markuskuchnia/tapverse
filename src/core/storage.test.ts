@@ -90,4 +90,27 @@ describe('parseSave', () => {
     expect(parsed.lastGame).toBe('hop');
     expect(parseSave(JSON.stringify({ lastGame: 'tetris' })).lastGame).toBe('beat');
   });
+
+  it('keeps and repairs the Kick Flick save data', () => {
+    const parsed = parseSave(
+      JSON.stringify({
+        kick: { coins: 450, best: 7, level: 12, owned: ['beach', 3], selected: 'beach', progress: { 'stars-1': 3, 'points-1': 1200 } },
+        lastGame: 'kick',
+      }),
+    );
+    expect(parsed.kick).toEqual({
+      coins: 450,
+      best: 7,
+      level: 12,
+      owned: ['classic', 'beach'],
+      selected: 'beach',
+      progress: { 'stars-1': 3, 'points-1': 1200 },
+      picks: {},
+    });
+    expect(parsed.lastGame).toBe('kick');
+    const broken = parseSave(JSON.stringify({ kick: 'kaputt' }));
+    expect(broken.kick.coins).toBe(0);
+    expect(broken.kick.level).toBe(1);
+    expect(broken.kick.selected).toBe('classic');
+  });
 });

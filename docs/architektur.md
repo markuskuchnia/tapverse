@@ -2,7 +2,7 @@
 
 ## Grundsätze
 
-- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne eigenen Server. Einzige Laufzeit-Abhängigkeit ist PeerJS für das Online-Daumen-Duell; sie wird erst geladen, wenn man online spielt; das fertige Spiel ist mit allen acht Spielen und der Musik etwa 195 KB groß (gzip), PeerJS kommt bei Bedarf mit 23 KB dazu.
+- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne eigenen Server. Einzige Laufzeit-Abhängigkeit ist PeerJS für das Online-Daumen-Duell; sie wird erst geladen, wenn man online spielt; das fertige Spiel ist mit allen neun Spielen und der Musik etwa 290 KB groß (gzip), PeerJS kommt bei Bedarf mit 23 KB dazu.
 - **Design „Midnight Aurora":** Menüs haben einen dunklen Nachthimmel mit Polarlicht-Bändern, Glas-Karten und ein leuchtendes Logo. Farben stehen in `THEME` in `core/ui.ts`.
 - **Alles wird gezeichnet:** Auch die Menüs sind Canvas. Damit gibt es nur ein System für Bild und Eingabe.
 - **Logik und Zeichnen sind getrennt:** Die Spielregeln liegen in `logic.ts` als reine Funktionen und haben Tests.
@@ -32,7 +32,7 @@ src/
     sfx.ts                Soundeffekte
   scenes/
     deviceSelect.ts       Gerätewahl
-    gameSelect.ts         Startseite: acht Kacheln in zwei Spalten
+    gameSelect.ts         Startseite: neun Kacheln im 3×3-Raster
     shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von beiden Spielen
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack
@@ -85,6 +85,14 @@ src/
     draw.ts, scenery.ts, preview.ts  Perspektive, Häuser und Deko
     runners.ts, drones.ts, pets.ts  Läufer, Drohnen, Haustiere
     hub.ts, shop.ts, scene.ts, card.ts  (shop.ts mit eigenen Reitern, nicht die gemeinsame ShopScene)
+  games/kick/             Kick Flick
+    config.ts, types.ts, logic.ts  Spielwerte, Typen, Regeln (Dribbeln, Wisch-Erkennung, Punkte, Sterne)
+    sim.ts                deterministische Simulation eines Levels (Ball, Gegner, Torwart, Hindernisse)
+    worlds.ts, build.ts, levels.ts  6 Welten, Level-Baukasten, 60 Level
+    solution.ts, solutions.ts, solver.ts  gespeicherte Lösungen je Level, Suchhelfer (nur mit KICK_SOLVE=1)
+    balls.ts              18 Bälle
+    draw/                 Böden, Deko, Figuren, Tor, Hintergrund, Farben, Bild-Zwischenspeicher
+    hub.ts, levelSelect.ts, shop.ts, scene.ts, preview.ts, card.ts
   games/thumb/            Daumen-Duell
     config.ts, logic.ts   Regeln: Schlag, Pin, Gleichzeitig, Druck-Leiste
     bot.ts                Bot mit drei Stärken
@@ -99,7 +107,7 @@ src/
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
 - Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Escape löst `onBack()` aus.
 - **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
-- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash und Daumen-Duell speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`).
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`).
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio
@@ -123,6 +131,7 @@ src/
 - `spin/logic.test.ts`: Fairness der Spin-Drop-Level (kein rotes Feld unter einer Lücke) und ein Test-Bot über 60 Level
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
 - `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`
+- `kick/levels.test.ts`: spielt jedes der 60 Level mit seiner gespeicherten Lösung durch die echte Simulation und prüft, dass ab Welt 2 kein gerader Schuss vom Start trifft; `kick/solver.test.ts` hilft beim Level-Design und läuft nur mit `KICK_SOLVE=1`
 - `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg
 - `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
 - je Spiel ein `smoke.test.ts` im eigenen Ordner

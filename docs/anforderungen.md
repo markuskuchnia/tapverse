@@ -2,16 +2,16 @@
 
 Stand: 2026-12-24, Version 4
 
-Tapverse ist eine Spieleseite für den Browser mit acht Spielen. Man spielt allein, im Daumen-Duell auch zu zweit oder online gegen einen Freund.
+Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt allein, im Daumen-Duell auch zu zweit oder online gegen einen Freund.
 
 ## Allgemein
 
 - **Gerätewahl bei jedem Start:** „Computer" oder „Tablet / Handy". Die letzte Wahl ist markiert. Wer die Leertaste drückt, wählt „Computer".
-- **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle acht Spiele als Kacheln in zwei Spalten, mit animierter Vorschau, Rekord und Münzen. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
+- **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle neun Spiele als Kacheln in einem 3×3-Raster, mit animierter Vorschau, Rekord und Münzen. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
 - **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Menüs bedient man per Klick oder Touch. Escape führt zurück.
 - **Hochformat** mit fester Spielfläche (450 × 800). Sie wird auf jeden Bildschirm skaliert und nutzt die volle Pixeldichte (scharf auf Retina-Bildschirmen).
 - **Speichern:** Rekorde, Münzen, Käufe und Auswahl liegen im Browser (localStorage). Sie gelten **pro Gerät**.
-- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Daumen-Duell bronze. Münzen aus Version 1 wurden zu Goldmünzen.
+- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Daumen-Duell bronze, Kick Flick türkis. Münzen aus Version 1 wurden zu Goldmünzen.
 - **Eigene Ideen:** Die neuen Spiele sind von bekannten Spielarten inspiriert, aber Namen, Figuren, Level, Grafik und Musik sind eigene Erfindungen.
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
@@ -20,7 +20,7 @@ Tapverse ist eine Spieleseite für den Browser mit acht Spielen. Man spielt alle
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 42 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für das Daumen-Duell. Beim Wechsel wird übergeblendet.
+- 49 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für das Daumen-Duell. Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -195,6 +195,18 @@ Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 - **Modi:** gegen Bot (Leicht, Mittel, Schwer), zu zweit am selben Gerät (jeder seine Bildschirmhälfte; Leertaste gegen Pfeiltasten), gegen Freund online.
 - **Online:** „Spiel erstellen" zeigt einen 5-stelligen Code, der Freund tippt ihn ein. Die Verbindung vermittelt der kostenlose Dienst PeerJS; danach spielen die Geräte direkt miteinander. Hinweis im Spiel: „Teile den Code nur mit Freunden."
 - **Münzen (bronze)** für Siege, Shop: 16 Hand-Designs.
+
+## Spiel 9: Kick Flick (Dribbeln und Tore)
+
+- Spielweise inspiriert von „Crazy Kick" (Wunsch des Spielers); Name, Figuren, Level und Grafik sind eigen.
+- Man ist keine Figur, sondern lenkt nur den Ball. Finger oder Maus ziehen bewegt den Ball relativ (wie ein Touchpad, der Finger verdeckt ihn nie); ein schneller Wisch schießt. Am Computer auch Pfeiltasten/WASD und Leertaste (Schuss aufs Tor).
+- Rote Gegner: stehend, patrouillierend, Wächter mit Sichtkegel, Verfolger, Grätscher, dazu ein Torwart, der mit jeder Welt besser wird. Berührt ein Gegner den Ball, ist das Level verloren; ein gehaltener oder verfehlter Schuss auch.
+- **Knöchelbrecher:** Wer knapp an einem reagierenden Gegner vorbeidribbelt, lässt ihn umfallen: 100 Punkte (Boss 300) × Combo bis 5, +50 für sehr knapp, Tor 500 plus Weitschuss-Bonus. Tor = 1 Stern, 2 und 3 Sterne brauchen viele Knöchelbrecher.
+- Hindernisse: Hütchen, Felsen, Schneemänner, Kakteen, Wände mit Lücken, bewegte Wände, Wasser, Klippen und Löcher, Eis, Sand, Schlamm, Wind, Bumper, Laser, schwingende und drehende Stämme.
+- **60 Level in 6 Welten:** Sonnenpark, Möwenklippen, Frostgipfel, Kaktus-Canyon, Tempel-Dschungel, Neon-Arena. Jedes 10. Level ist ein **Bosslevel** mit 16–20 Gegnern und einem großen Boss mit Herzen (2–4 Knöchelbrecher nötig): Bulli Brummer, Kapitän Klippe, Frosti Fridolin, Sheriff Staubsturm, Wächter Tonko, Mega-Max 3000. Level werden der Reihe nach frei, die nächste Welt nach dem Boss.
+- **Fairness:** Jedes Level hat eine gespeicherte Lösung, die ein Test durch die echte Simulation abspielt. Ab Welt 2 trifft kein gerader Schuss vom Start.
+- **Münzen (türkis)** für Tore, Sterne und Knöchelbrecher. Shop: 18 Bälle (Klassik gratis, bis Regenbogen 15000), nur Aussehen und Spur.
+- Pause mit Escape oder ✕ ("Weiter"/"Aufgeben").
 
 ## Bewusst noch nicht umgesetzt
 
