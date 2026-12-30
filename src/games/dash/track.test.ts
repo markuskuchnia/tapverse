@@ -9,6 +9,7 @@ import {
   blockedSpan,
   bottomOf,
   cloneRunner,
+  coinZ,
   frontAt,
   newRunner,
   pushAction,
@@ -20,15 +21,15 @@ import {
   type Runner,
 } from './logic';
 import { DashSim } from './sim';
-import { TrackGen, type TrackOut } from './track';
+import { TrackGen, type Pattern, type TrackOut } from './track';
 
 const DT = 1 / 120;
 const DECISION_STEPS = 18;
 const ACTIONS: Array<Action | null> = [null, 'left', 'right', 'jump', 'roll'];
 
-function generate(seed: number, startZ: number, length: number): TrackOut {
+function generate(seed: number, startZ: number, length: number, only: Pattern | null = null): TrackOut {
   const out: TrackOut = { obstacles: [], coins: [], powers: [] };
-  new TrackGen(seed, startZ).fill(startZ + length, out);
+  new TrackGen(seed, startZ, only).fill(startZ + length, out);
   return out;
 }
 
@@ -46,8 +47,11 @@ function key(r: Runner): string {
   ].join(',');
 }
 
-/** Breadth-first search over all decision sequences. Returns where it got stuck, or null. */
-function findWay(obstacles: Obstacle[], startZ: number, length: number): number | null {
+/**
+ * Breadth-first search over all decision sequences. Returns where it got stuck, or null.
+ * reject: states that do not count as a way (e.g. "never touch the ground here").
+ */
+function findWay(obstacles: Obstacle[], startZ: number, length: number, reject?: (r: Runner) => boolean): number | null {
   let frontier: Runner[] = [newRunner(startZ, 0)];
   let z = startZ;
   while (z < startZ + length) {
@@ -65,7 +69,7 @@ function findWay(obstacles: Obstacle[], startZ: number, length: number): number 
         let ok = true;
         for (let i = 0; i < DECISION_STEPS && ok; i++) {
           const res = stepRunner(r, near, { speed: speedAt(r.z), superJump: false }, DT);
-          if (res.crashed || res.bumped || res.tripped) ok = false;
+          if (res.crashed || res.bumped || res.tripped || reject?.(r)) ok = false;
         }
         if (ok) {
           const k = key(r);
@@ -89,8 +93,8 @@ describe('Street Dash track', () => {
     expect(generate(43, 0, 800).obstacles).not.toEqual(a.obstacles);
   });
 
-  it('nothing pops up in view: everything appears beyond the view distance, also at top speed', () => {
-    for (const startZ of [0, 2500, 6000]) {
+  it('nothing pops up in view: everything appears beyond the view distance, also at high speed', () => {
+    for (const startZ of [0, 2500, 6000, 14000]) {
       const sim = new DashSim(31 + startZ, startZ);
       const seenObstacles = new Set(sim.obstacles);
       const seenCoins = new Set(sim.coins);
@@ -109,17 +113,18 @@ describe('Street Dash track', () => {
         for (const c of sim.coins) {
           if (seenCoins.has(c)) continue;
           seenCoins.add(c);
-          if (c.born !== undefined) continue; // jetpack coins fade in on purpose
-          expect(c.z - camZ).toBeGreaterThanOrEqual(DASH.far);
+          if (c.born !== undefined) continue; // jetpack and pogo coins fade in on purpose
+          expect(coinZ(c, sim.runner.z) - camZ).toBeGreaterThanOrEqual(DASH.far);
         }
         for (const p of sim.powers) {
           if (seenPowers.has(p)) continue;
           seenPowers.add(p);
+          if (p.born !== undefined) continue; // the gift after a pogo landing fades in on purpose
           expect(p.z - camZ).toBeGreaterThanOrEqual(DASH.far);
         }
       }
       expect(checked).toBeGreaterThan(20);
-      if (startZ >= 6000) expect(sim.speed).toBe(DASH.speedMax);
+      if (startZ >= 6000) expect(sim.speed).toBeGreaterThan(speedAt(startZ));
     }
   });
 
@@ -136,15 +141,25 @@ describe('Street Dash track', () => {
     for (const k of ['hurdle', 'barrier', 'bar', 'block', 'vehicle', 'ramp']) expect(kinds.has(k as Obstacle['kind']), k).toBe(true);
     expect(obstacles.some((o) => o.moving)).toBe(true);
     expect(coins.length).toBeGreaterThan(600);
-    expect(new Set(powers.map((p) => p.kind)).size).toBe(5);
+    // the five power-ups and the pogo stick (the hoverboard is bought, never on the track)
+    expect(new Set(powers.map((p) => p.kind))).toEqual(new Set(['magnet', 'jump', 'shield', 'double', 'jetpack', 'pogo']));
     expect(coins.some((c) => c.y > DASH.vehicleH)).toBe(true);
+    // obstacles on roofs and coins on moving trains
+    expect(obstacles.some((o) => o.base === DASH.vehicleH)).toBe(true);
+    expect(coins.some((c) => c.moving)).toBe(true);
   });
 
-  it('never puts two things into each other in one lane', () => {
+  it('never puts two things into each other in one lane; roof obstacles stand on a standing train', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const { obstacles } = generate(seed, 0, 4000);
+      for (const o of obstacles.filter((x) => x.base !== undefined)) {
+        const roof = obstacles.find((v) => v.kind === 'vehicle' && !v.moving && v.lane === o.lane && o.z >= v.z + 0.5 && o.z + o.len <= v.z + v.len - 0.5);
+        expect(roof, `seed ${seed} roof obstacle at ${o.z}`).toBeDefined();
+        expect(o.base).toBe(DASH.vehicleH);
+        expect(['hurdle', 'barrier', 'bar']).toContain(o.kind);
+      }
       for (const lane of [-1, 0, 1]) {
-        const list = obstacles.filter((o) => o.lane === lane).sort((a, b) => a.z - b.z);
+        const list = obstacles.filter((o) => o.lane === lane && o.base === undefined).sort((a, b) => a.z - b.z);
         for (let i = 1; i < list.length; i++) {
           const prev = blockedSpan(list[i - 1]);
           expect(list[i].z, `seed ${seed} lane ${lane} at ${list[i].z}`).toBeGreaterThanOrEqual(prev.to - 1e-6);
@@ -170,9 +185,10 @@ describe('Street Dash track', () => {
       for (const m of obstacles.filter((o) => o.moving)) {
         // everything the vehicle could drive through, seen from the runner
         const until = m.z + (DASH.far * DASH.movingRatio) / (1 + DASH.movingRatio) + m.len;
-        const inWay = obstacles.filter((o) => o !== m && o.lane === m.lane && o.z >= m.z && o.z < until);
+        // (other oncoming trains drive at the same speed and never touch it)
+        const inWay = obstacles.filter((o) => !o.moving && o.lane === m.lane && o.z >= m.z && o.z < until);
         expect(inWay, `seed ${seed} moving at ${m.z}`).toEqual([]);
-        expect(coins.filter((c) => c.lane === m.lane && c.z >= m.z && c.z < until)).toEqual([]);
+        expect(coins.filter((c) => !c.moving && c.lane === m.lane && c.z >= m.z && c.z < until)).toEqual([]);
         // and it never drives into something placed before it
         const before = obstacles.filter((o) => o !== m && o.lane === m.lane && o.z < m.z);
         for (const o of before) {
@@ -212,6 +228,59 @@ describe('Street Dash track', () => {
     expect(findWay([ob('vehicle', -1, 40, 40), moving, ob('vehicle', 1, 40, 40)], 0, 120)).not.toBeNull();
   });
 
+  it('roof hopping: a ramp, then short oncoming trains; one jump from anywhere on a roof reaches the next one', () => {
+    for (const start of [400, 4000, 13_000]) {
+      for (let seed = 1; seed <= 6; seed++) {
+        const { obstacles, coins } = generate(seed, start, 700, 'hop');
+        const ramps = obstacles.filter((o) => o.kind === 'ramp').sort((a, b) => a.z - b.z);
+        expect(ramps.length).toBeGreaterThan(0);
+        // the stretches where the way stays on the roofs: from the top of the ramp to the end of the last train
+        const regions = ramps.map((ramp, i) => {
+          const next = ramps[i + 1]?.z ?? Infinity;
+          const trains = obstacles.filter((o) => o.moving && o.z > ramp.z && o.z < next);
+          expect(trains.length).toBeGreaterThanOrEqual(3);
+          for (const t of trains) {
+            // short trains: one or two wagons
+            expect(t.len).toBeLessThanOrEqual(26.5);
+            expect(coins.some((c) => c.moving && c.lane === t.lane && c.z > t.z && c.z < blockedSpan(t).to)).toBe(true);
+          }
+          return { from: ramp.z + ramp.len + 1, to: Math.max(...trains.map((t) => blockedSpan(t).to)) - 1 };
+        });
+        const onGround = (r: Runner): boolean =>
+          r.y < DASH.vehicleH - 0.5 && regions.some((g) => r.z > g.from && r.z < g.to);
+        const end = regions[regions.length - 1].to + 5;
+        expect(findWay(obstacles, start, end - start, onGround), `seed ${seed} from ${start}`).toBeNull();
+        // and there is always a way on the ground, too
+        expect(findWay(obstacles, start, end - start), `ground, seed ${seed} from ${start}`).toBeNull();
+      }
+    }
+  }, 120_000);
+
+  it('long empty roofs are gone: standing trains are short, roofs carry obstacles', () => {
+    const { obstacles } = generate(9, 0, 12_000);
+    const standing = obstacles.filter((o) => o.kind === 'vehicle' && !o.moving);
+    expect(Math.max(...standing.map((o) => o.len))).toBeLessThanOrEqual(21);
+    expect(obstacles.filter((o) => o.base !== undefined).length).toBeGreaterThan(20);
+  });
+
+  it('gets denser with the distance', () => {
+    const count = (from: number, to: number): number => {
+      let n = 0;
+      for (let seed = 1; seed <= 10; seed++) {
+        const { obstacles } = generate(seed, 0, to + 50);
+        n += obstacles.filter((o) => o.z >= from && o.z < to && o.kind !== 'ramp').length;
+      }
+      return n;
+    };
+    // obstacles per second at the speed of that stretch
+    const perSecond = (from: number, to: number): number => (count(from, to) / (to - from)) * speedAt((from + to) / 2);
+    const start = perSecond(100, 1000);
+    const mid = perSecond(3000, 4500);
+    const late = perSecond(10_000, 11_500);
+    expect(mid).toBeGreaterThan(start * 1.35);
+    expect(late).toBeGreaterThan(mid * 1.2);
+  });
+
   it('a bot always finds a way through at the start', () => {
     for (let seed = 1; seed <= 12; seed++) {
       const { obstacles } = generate(seed, 0, 1600);
@@ -219,12 +288,20 @@ describe('Street Dash track', () => {
     }
   }, 60_000);
 
-  it('a bot always finds a way through at top speed', () => {
+  it('a bot always finds a way through at full difficulty', () => {
     for (let seed = 100; seed <= 111; seed++) {
       const start = 5000;
-      expect(speedAt(start)).toBe(DASH.speedMax);
       const { obstacles } = generate(seed, start, 1800);
       expect(findWay(obstacles, start, 1600), `seed ${seed}`).toBeNull();
     }
-  }, 60_000);
+  }, 120_000);
+
+  it('a bot always finds a way through at very high speed (endless world)', () => {
+    for (const start of [12_000, 20_000]) {
+      for (let seed = 200; seed <= 207; seed++) {
+        const { obstacles } = generate(seed, start, 1500);
+        expect(findWay(obstacles, start, 1300), `seed ${seed} from ${start}`).toBeNull();
+      }
+    }
+  }, 120_000);
 });

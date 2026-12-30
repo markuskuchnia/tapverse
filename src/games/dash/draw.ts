@@ -322,13 +322,16 @@ export function drawShadow(ctx: CanvasRenderingContext2D, v: View, x: number, gr
 export function obstacleBox(o: Obstacle, front: number): { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number } {
   const cx = laneX(o.lane);
   const top = o.kind === 'vehicle' || o.kind === 'ramp' ? DASH.vehicleH + 0.2 : o.kind === 'bar' ? DASH.barTop : o.kind === 'block' ? DASH.blockH + 0.15 : o.kind === 'hurdle' ? DASH.hurdleH + 0.1 : DASH.barrierH + 0.2;
-  return { x0: cx - 1, x1: cx + 1, y0: 0, y1: top, z0: front, z1: front + o.len };
+  const base = o.base ?? 0;
+  return { x0: cx - 1, x1: cx + 1, y0: base, y1: base + top, z0: front, z1: front + o.len };
 }
 
 /** Draws one obstacle. brokenAge: seconds since it was knocked over or smashed (or undefined). */
-export function drawObstacle(ctx: CanvasRenderingContext2D, v: View, o: Obstacle, front: number, t: number, brokenAge?: number): void {
+export function drawObstacle(ctx: CanvasRenderingContext2D, view: View, o: Obstacle, front: number, t: number, brokenAge?: number): void {
   const L = ZONES[lookIndex(o.z)];
   if (brokenAge !== undefined && o.kind !== 'hurdle') return; // smashed
+  // something on a roof: drawn like on the ground, with the camera that much lower
+  const v = o.base ? { ...view, y: view.y - o.base } : view;
   switch (o.kind) {
     case 'vehicle':
       drawVehicle(ctx, v, o, front, L, t);
@@ -1144,6 +1147,8 @@ export const POWER_COLORS: Record<PowerKind, string> = {
   shield: '#5ec8ff',
   double: '#ffc21a',
   jetpack: '#ff6a3a',
+  pogo: '#ff4fa3',
+  hover: '#3df5ff',
 };
 
 export const POWER_NAMES: Record<PowerKind, string> = {
@@ -1152,6 +1157,8 @@ export const POWER_NAMES: Record<PowerKind, string> = {
   shield: 'Schutzblase',
   double: 'Doppelpunkte',
   jetpack: 'Jetpack',
+  pogo: 'Sprungstab',
+  hover: 'Hoverboard',
 };
 
 /** The symbol of a power-up, centered at x/y with radius r. */
@@ -1245,6 +1252,45 @@ export function drawPowerIcon(ctx: CanvasRenderingContext2D, kind: PowerKind, x:
         ctx.fillRect(sx * r * 0.3 - r * 0.14, -r * 0.5, r * 0.08, r * 0.8);
       }
       fillRoundRect(ctx, -r * 0.12, -r * 0.4, r * 0.24, r * 0.6, r * 0.06, '#3a3f4c');
+      break;
+    }
+    case 'pogo': {
+      // a pogo stick: handlebar, pole, foot pegs and a bouncing spring
+      const squash = 1 + Math.sin(t * 9) * 0.15;
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#d9dde6';
+      ctx.lineWidth = r * 0.16;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.7);
+      ctx.lineTo(0, r * 0.25);
+      ctx.stroke();
+      ctx.strokeStyle = c;
+      ctx.lineWidth = r * 0.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, -r * 0.7);
+      ctx.lineTo(r * 0.45, -r * 0.7);
+      ctx.moveTo(-r * 0.38, r * 0.12);
+      ctx.lineTo(r * 0.38, r * 0.12);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = r * 0.09;
+      ctx.beginPath();
+      for (let i = 0; i <= 6; i++) ctx.lineTo(i % 2 === 0 ? -r * 0.16 : r * 0.16, r * 0.25 + i * r * 0.08 * squash);
+      ctx.stroke();
+      drawCircle(ctx, 0, r * 0.3 + r * 0.5 * squash, r * 0.12, '#2a2e36');
+      break;
+    }
+    case 'hover': {
+      // a glowing board seen from the side, floating
+      const bob = Math.sin(t * 4) * r * 0.06;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, 0, r * 0.35 + bob, r * 0.9, 'rgba(61,245,255,0.55)');
+      ctx.restore();
+      fillRoundRect(ctx, -r * 0.85, -r * 0.12 + bob, r * 1.7, r * 0.32, r * 0.16, '#1b2440');
+      fillRoundRect(ctx, -r * 0.78, -r * 0.08 + bob, r * 1.56, r * 0.12, r * 0.06, c);
+      fillRoundRect(ctx, -r * 0.5, r * 0.2 + bob, r * 0.25, r * 0.12, r * 0.05, '#ff4fd8');
+      fillRoundRect(ctx, r * 0.25, r * 0.2 + bob, r * 0.25, r * 0.12, r * 0.05, '#ff4fd8');
       break;
     }
   }

@@ -439,8 +439,9 @@ export function drawCoinCounter(
   right: number,
   y: number,
   kind: CoinKind = 'gold',
+  format: (n: number) => string = String,
 ): void {
-  const text = String(coins);
+  const text = format(coins);
   ctx.font = font(22);
   const w = ctx.measureText(text).width + 56;
   const x = right - w;

@@ -79,7 +79,8 @@ src/
     levelSelect.ts, hub.ts, shop.ts, scene.ts, card.ts
   games/dash/             Street Dash
     config.ts, logic.ts, sim.ts  Spielwerte, Regeln, Ablauf eines Laufs
-    track.ts, zones.ts    Streckenerzeugung, 10 Welten und Endlos-Welt
+    track.ts, zones.ts    Streckenerzeugung (Muster row, gauntlet, vehicles, hop, combo, zigzag, breather), 10 Welten und Endlos-Welt
+    extras.ts             Extras zum Kaufen (Hoverboard)
     paint.ts              Zeichenreihenfolge nach 3D-Regeln (Verdeckung)
     quests.ts             Aufgaben, Freischaltungen
     draw.ts, scenery.ts, preview.ts  Perspektive, Häuser und Deko
@@ -105,9 +106,9 @@ src/
 ## Ablauf
 
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
-- Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Escape löst `onBack()` aus.
+- Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Andere Tasten (ohne Wiederholung und ohne Strg/Alt/Cmd) kommen als `onKeyCode(code)`, z. B. `'KeyH'` für das Hoverboard in Street Dash. Escape löst `onBack()` aus.
 - **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
-- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`).
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`, `'extra:hoverboard'`). Einmalige Umzüge laufen beim Laden über eine Marke in `progress` (Street Dash: `record-cut-v6` kürzt den alten Rekord einmal um 20.000).
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio
@@ -132,7 +133,8 @@ src/
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
 - `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`
 - `kick/levels.test.ts`: spielt jedes der 60 Level mit seiner gespeicherten Lösung durch die echte Simulation prüft die Sterne-Sperre gegen die Sterne des Bots und dass reines Schießen ab Welt 2 höchstens 2 Level gewinnt; `kick/solver.test.ts` hilft beim Level-Design und läuft nur mit `KICK_SOLVE=1`
-- `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg
+- `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg, auch bei 12000 und 20000 m; Dach-Hüpfen ist oben und unten schaffbar; die Hindernisdichte steigt mit der Strecke
+- `dash/logic.test.ts`: Tempo steigt ohne Grenze, kein Durchtunneln bei 60 und 80 Einheiten/s, Sprungstab und Hoverboard
 - `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
 - je Spiel ein `smoke.test.ts` im eigenen Ordner
 - `smoke.test.ts`: lässt alle Bildschirme, Blöcke, Figuren und Landschaften mit einem Fake-Canvas laufen. Prüft auch, dass jeder Shop nur die eigene Münzsorte ausgibt.

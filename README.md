@@ -10,7 +10,7 @@ Live: https://markuskuchnia.github.io/tapverse/
 - **Spin Drop**: Dreh den Turm, damit der Ball durch die Lücken fällt und nicht auf roten Feldern landet.
 - **Hop Town**: Hüpf über Straßen, Gleise und Flüsse, bevor dich der Pixelsturm einholt.
 - **Rico Shot**: Ziel mit dem Laser, lass Kugeln abprallen und erledige alle Ninjas mit möglichst wenig Schüssen.
-- **Street Dash**: Renn über drei Spuren, spring, rutsch und entkomm der Wach-Drohne.
+- **Street Dash**: Renn über drei Spuren, spring, rutsch, hüpf über fahrende Züge und entkomm der Wach-Drohne. Wird immer schneller; mit Jetpack, Sprungstab und Hoverboard.
 - **Kick Flick**: Lenk den Ball mit dem Finger an roten Gegnern vorbei, lass sie umfallen und schieß ein Tor. 60 Level in 6 Welten mit Bossen.
 - **Daumen-Duell**: Daumenhakeln gegen den Bot, zu zweit oder online mit Code gegen einen Freund.
 
@@ -32,7 +32,7 @@ Dann im Browser `http://localhost:5173` öffnen.
 ## Steuerung
 
 - Computer: **Leertaste** (oder Klick), in mehreren Spielen auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
-- Tablet/Handy: **Tippen**, in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen**
+- Tablet/Handy: **Tippen**, in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen** (Street Dash: doppelt tippen für das Hoverboard, am Computer Taste H)
 
 ## Online stellen (GitHub Pages)
 

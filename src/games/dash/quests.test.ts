@@ -11,7 +11,7 @@ function run(over: Partial<RunResult> = {}): RunResult {
     coins: 50,
     score: 2000,
     world: 2,
-    stats: { jumps: 20, rolls: 10, powers: 2, jetpacks: 0, roofs: 3, shields: 0, clean: 800 },
+    stats: { jumps: 20, rolls: 10, powers: 2, jetpacks: 0, roofs: 3, shields: 0, pogos: 0, clean: 800 },
     ...over,
   };
 }

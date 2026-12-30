@@ -14,7 +14,8 @@ import { PETS } from './pets';
 import { QUESTS, questDone } from './quests';
 import { RUNNERS, drawRunner } from './runners';
 import { DashScene } from './scene';
-import { DashShopScene, chooseItem, dashShop, isOwned, shopItems } from './shop';
+import { HOVERBOARD, ownsHoverboard } from './extras';
+import { DashShopScene, chooseItem, dashShop, formatCoins, isOwned, shopItems } from './shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => undefined };
@@ -86,7 +87,7 @@ function buyEverything(shop: DashShopScene, pages: number): void {
   }
 }
 
-const TAB_X = { runner: 60, drone: 170, pet: 280, quests: 390 };
+const TAB_X = { runner: 55, drone: 140, pet: 225, extra: 310, quests: 395 };
 
 describe('Street Dash smoke test', () => {
   it('opens from its tile on the home screen', () => {
@@ -279,7 +280,7 @@ describe('Street Dash smoke test', () => {
 
   it('the shop spends only silver coins, in all three tabs; quest items cannot be bought', () => {
     const app = fakeApp();
-    app.save.dash.coins = 1_000_000;
+    app.save.dash.coins = 10_000_000;
     app.save.pilotCoins = 50;
     app.save.beat.coins = 7;
     app.save.hop.coins = 8;
@@ -299,7 +300,7 @@ describe('Street Dash smoke test', () => {
     }
     shop.onPointerDown(TAB_X.quests, 119);
     shop.render(fakeCtx());
-    expect(app.save.dash.coins).toBe(1_000_000 - spent);
+    expect(app.save.dash.coins).toBe(10_000_000 - spent);
     expect(app.save.dash.picks.drone).toBeDefined();
     expect(app.save.dash.picks.pet).toBeDefined();
     expect(app.save.pilotCoins).toBe(50);
@@ -307,6 +308,103 @@ describe('Street Dash smoke test', () => {
     expect(app.save.hop.coins).toBe(8);
     const questRunner = shopItems('runner').find((i) => i.quest)!;
     expect(chooseItem(app.save.dash, 'runner', questRunner)).toBe('quest');
+  });
+
+  it('the hoverboard is bought once in the extras tab for 800 coins', () => {
+    const app = fakeApp();
+    app.save.dash.coins = 700;
+    const shop = dashShop(app);
+    shop.onPointerDown(TAB_X.extra, 119);
+    shop.render(fakeCtx());
+    shop.onPointerDown(225, 300);
+    expect(ownsHoverboard(app.save.dash)).toBe(false);
+    expect(app.sounds).toContain('denied');
+    app.save.dash.coins = 1000;
+    shop.onPointerDown(225, 300);
+    expect(ownsHoverboard(app.save.dash)).toBe(true);
+    expect(HOVERBOARD.price).toBe(800);
+    expect(app.save.dash.coins).toBe(200);
+    shop.onPointerDown(225, 300);
+    expect(app.save.dash.coins).toBe(200);
+    shop.update(0.5);
+    shop.render(fakeCtx());
+    expect(app.save.dash.owned.filter((o) => o === HOVERBOARD.owned).length).toBe(1);
+  });
+
+  it('double tap starts the hoverboard; a swipe never counts as a tap; key H works too', () => {
+    const tap = (scene: DashScene): void => {
+      scene.onPointerDown(225, 450);
+      scene.onPointerUp(226, 451);
+    };
+    const app = fakeApp();
+    app.save.dash.owned.push(HOVERBOARD.owned);
+    const scene = new DashScene(app, 41);
+    // the tap that starts the run does not count
+    tap(scene);
+    expect(scene.state).toBe('playing');
+    step(scene, 2);
+    tap(scene);
+    step(scene, 60);
+    expect(scene.sim.active.hover).toBe(0);
+    // swipe, then a tap: no hoverboard
+    swipe(scene, 0, -60);
+    step(scene, 4);
+    tap(scene);
+    step(scene, 60);
+    expect(scene.sim.active.hover).toBe(0);
+    // two quick taps: hoverboard
+    tap(scene);
+    step(scene, 10);
+    tap(scene);
+    expect(scene.sim.active.hover).toBeGreaterThan(0);
+    expect(scene.sim.hoverUsed).toBe(true);
+    step(scene, 120);
+    // once per run
+    scene.sim.active.hover = 0;
+    tap(scene);
+    step(scene, 10);
+    tap(scene);
+    expect(scene.sim.active.hover).toBe(0);
+    // key H in a new run
+    const scene2 = new DashScene(app, 42);
+    scene2.onAction();
+    step(scene2, 30);
+    scene2.onKeyCode('KeyH');
+    expect(scene2.sim.active.hover).toBeGreaterThan(0);
+    // without the hoverboard nothing happens
+    const poor = fakeApp();
+    const scene3 = new DashScene(poor, 43);
+    scene3.onAction();
+    step(scene3, 30);
+    tap(scene3);
+    step(scene3, 10);
+    tap(scene3);
+    scene3.onKeyCode('KeyH');
+    expect(scene3.sim.active.hover).toBe(0);
+    step(scene3, 30);
+  });
+
+  it('renders the pogo stick ride, the hoverboard and the jetpack pose', () => {
+    const app = fakeApp();
+    app.save.dash.owned.push(HOVERBOARD.owned);
+    const scene = new DashScene(app, 44, 1500);
+    scene.onAction();
+    const ctx = fakeCtx();
+    scene.onKeyCode('KeyH');
+    scene.sim.powers.push({ kind: 'pogo', lane: 0, z: scene.sim.runner.z + 6, y: 1, taken: false });
+    for (let f = 0; f < 120 * 12; f++) {
+      if (f === 120 * 10) scene.sim.active.jetpack = 3;
+      scene.update(1 / 120);
+      if (f % 6 === 0) scene.render(ctx);
+      if (scene.state !== 'playing') break;
+    }
+    expect(scene.sim.stats.pogos).toBe(1);
+  });
+
+  it('formats big prices with dots', () => {
+    expect(formatCoins(800)).toBe('800');
+    expect(formatCoins(20000)).toBe('20.000');
+    expect(formatCoins(1_000_000)).toBe('1.000.000');
   });
 
   it('old saves without picks still work and get the defaults', () => {
@@ -325,11 +423,15 @@ describe('Street Dash smoke test', () => {
   });
 
   it('has many runners, drones and pets with expensive late items and quest unlocks', () => {
-    expect(RUNNERS.length).toBeGreaterThanOrEqual(30);
+    expect(RUNNERS.length).toBeGreaterThanOrEqual(41);
     expect(DRONES.length).toBeGreaterThanOrEqual(15);
     expect(PETS.length).toBeGreaterThanOrEqual(15);
     expect(RUNNERS.filter((r) => r.quest).length).toBeGreaterThanOrEqual(6);
-    expect(Math.max(...RUNNERS.map((r) => r.price))).toBeGreaterThanOrEqual(15000);
+    expect(Math.max(...RUNNERS.map((r) => r.price))).toBe(1_000_000);
+    // a price ladder up to the most expensive runner
+    const prices = RUNNERS.map((r) => r.price).filter((p) => p >= 20_000);
+    expect(prices.length).toBeGreaterThanOrEqual(11);
+    expect([...prices].sort((a, b) => a - b)).toEqual(prices);
     for (const list of [RUNNERS, DRONES, PETS]) {
       for (const item of list) if (item.quest) expect(QUESTS.some((q) => q.id === item.quest)).toBe(true);
     }
@@ -341,7 +443,7 @@ describe('Street Dash smoke test', () => {
     expect(new Set(RUNNERS.map((r) => r.id)).size).toBe(RUNNERS.length);
     const ctx = fakeCtx();
     for (const r of RUNNERS) {
-      for (const pose of ['run', 'jump', 'roll', 'idle'] as const) {
+      for (const pose of ['run', 'jump', 'roll', 'idle', 'fly', 'pogo', 'board'] as const) {
         for (const facing of ['back', 'front'] as const) drawRunner(ctx, r.id, 100, 100, 120, { phase: 1, pose, facing, t: 1, lean: 0.5 });
       }
     }

@@ -17,6 +17,7 @@ import {
   runnerLane,
   speedAt,
   stepRunner,
+  switchDuration,
   zoneCount,
   type Obstacle,
   type Runner,
@@ -47,10 +48,41 @@ const tripped = (list: StepResult[]) => list.some((r) => r.tripped);
 const bumped = (list: StepResult[]) => list.some((r) => r.bumped);
 
 describe('speed, zones and music', () => {
-  it('speeds up with the distance up to a limit', () => {
+  it('keeps getting faster forever: no top speed', () => {
     expect(speedAt(0)).toBe(DASH.speedStart);
-    expect(speedAt(1000)).toBeGreaterThan(speedAt(100));
-    expect(speedAt(1e6)).toBe(DASH.speedMax);
+    expect(speedAt(-50)).toBe(DASH.speedStart);
+    // the start is the same as before: 14 -> 26 in the first 3000 m
+    expect(speedAt(1000)).toBeCloseTo(18);
+    expect(speedAt(3000)).toBeCloseTo(26);
+    // strictly increasing everywhere, also very far
+    let last = speedAt(0);
+    for (let z = 50; z <= 100_000; z += 50) {
+      const v = speedAt(z);
+      expect(v, `at ${z}`).toBeGreaterThan(last);
+      last = v;
+    }
+    // clearly faster from world to world, also in the late worlds and the endless world
+    const w = DASH.worldStarts;
+    for (const [a, b] of [
+      [w[5], w[7]],
+      [w[7], w[9]],
+      [w[9], w[10]],
+      [w[10], w[10] + 5000],
+    ]) {
+      expect(speedAt(b) - speedAt(a), `${a} -> ${b}`).toBeGreaterThan(1.5);
+    }
+    // no plateau: still at least +1 per 2000 m at 20000 m
+    expect(speedAt(22_000) - speedAt(20_000)).toBeGreaterThan(1);
+    // and no jump in the curve where the late growth starts
+    expect(speedAt(DASH.speedBend + 1) - speedAt(DASH.speedBend)).toBeCloseTo(DASH.speedGain, 4);
+  });
+
+  it('switches lanes a little quicker at high speed, never too quick', () => {
+    expect(switchDuration(14)).toBe(DASH.switchTime);
+    expect(switchDuration(29)).toBe(DASH.switchTime);
+    expect(switchDuration(45)).toBeLessThan(DASH.switchTime);
+    expect(switchDuration(45)).toBeGreaterThan(DASH.switchMin);
+    expect(switchDuration(500)).toBe(DASH.switchMin);
   });
 
   it('has ten worlds and then the endless world, never the first world again', () => {
@@ -373,6 +405,84 @@ describe('obstacles', () => {
   });
 });
 
+describe('high speed and new obstacles', () => {
+  it('never tunnels through thin obstacles, even at 60 units per second', () => {
+    // the hurdle is only 0.35 deep; one step at 60/s is 0.5 long. Try many starting offsets.
+    for (let k = 0; k < 40; k++) {
+      const r = newRunner(k * 0.0137);
+      expect(tripped(runTo(r, [ob('hurdle', 0, 20)], 30, 60)), `hurdle, offset ${k}`).toBe(true);
+      const r2 = newRunner(k * 0.0137);
+      expect(crashed(runTo(r2, [ob('bar', 0, 20)], 30, 60)), `bar, offset ${k}`).toBe(true);
+      const r3 = newRunner(k * 0.0137);
+      expect(crashed(runTo(r3, [ob('barrier', 0, 20)], 30, 80)), `barrier at 80/s, offset ${k}`).toBe(true);
+    }
+    // and an oncoming train at 60/s (it comes even faster) is hit, not skipped
+    const m = ob('vehicle', 0, 50, 8, true);
+    expect(crashed(runTo(newRunner(), [m], 60, 60))).toBe(true);
+    // jumping and rolling still work at that speed
+    const j = newRunner();
+    runTo(j, [], 10, 60);
+    pushAction(j, 'jump');
+    expect(crashed(runTo(j, [ob('barrier', 0, 20)], 30, 60))).toBe(false);
+    const rl = newRunner();
+    runTo(rl, [], 15, 60);
+    pushAction(rl, 'roll');
+    expect(crashed(runTo(rl, [ob('bar', 0, 25)], 35, 60))).toBe(false);
+  });
+
+  it('a hurdle on a roof: jump over it or roll under it', () => {
+    const roofHurdle = (): Obstacle => ({ ...ob('hurdle', 0, 30), base: DASH.vehicleH });
+    const track = (): Obstacle[] => [ob('ramp', 0, 5, DASH.rampLen), ob('vehicle', 0, 10, 30), roofHurdle()];
+    // running into it: stumble
+    expect(tripped(runTo(newRunner(), track(), 38))).toBe(true);
+    // jumping
+    const a = newRunner();
+    const list = track();
+    runTo(a, list, 25);
+    pushAction(a, 'jump');
+    expect(tripped(runTo(a, list, 38))).toBe(false);
+    // rolling
+    const b = newRunner();
+    runTo(b, list, 27);
+    pushAction(b, 'roll');
+    expect(tripped(runTo(b, list, 38))).toBe(false);
+    expect(b.y).toBeCloseTo(DASH.vehicleH);
+    // on the ground it does not matter: it is up on the roof
+    const roofBar: Obstacle = { ...ob('bar', 1, 30), base: DASH.vehicleH };
+    const c = newRunner(0, 1);
+    expect(crashed(runTo(c, [roofBar], 40)) || tripped(runTo(c, [roofBar], 40))).toBe(false);
+  });
+
+  it('roof hopping: jump from a moving train to the next; missing it is not instant death when you switch', () => {
+    const v = 20;
+    const s = 12 / (1 + DASH.movingRatio);
+    const gap = 0.62 * v - s;
+    const a = ob('vehicle', 0, 20, 12, true);
+    const b = ob('vehicle', 0, 20 + s + gap, 12, true);
+    const c = ob('vehicle', 0, 20 + 2 * (s + gap), 12, true);
+    const start = (): Runner => ({ ...newRunner(20.5, 0), y: DASH.vehicleH });
+    // jumping on every roof (whenever possible) keeps the runner up
+    const r = start();
+    let lowest = Infinity;
+    for (let i = 0; i < 400 && r.z < blockedSpan(c).to - 1; i++) {
+      if (r.grounded) pushAction(r, 'jump');
+      const res = stepRunner(r, [a, b, c], { speed: v, superJump: false }, DT);
+      expect(res.crashed).toBeNull();
+      if (r.z > 22) lowest = Math.min(lowest, r.y);
+    }
+    expect(lowest).toBeGreaterThan(DASH.vehicleH - 0.36);
+    // not jumping: off the roof, and the next train comes. Switching right away saves the runner,
+    // who drops down to the ground next to it.
+    const f = start();
+    runTo(f, [a, b, c], blockedSpan(a).to - 0.2, v);
+    pushAction(f, 'left');
+    const res = runTo(f, [a, b, c], blockedSpan(c).to + 5, v);
+    expect(crashed(res) || bumped(res)).toBe(false);
+    expect(f.y).toBe(0);
+    expect(runnerLane(f)).toBe(-1);
+  });
+});
+
 describe('fog', () => {
   it('fades in with the distance instead of popping up', () => {
     expect(fogAlpha(10)).toBe(1);
@@ -492,6 +602,99 @@ describe('a run', () => {
     for (let i = 0; i < 120 * 8 && !sim.over; i++) sim.step(DT);
     expect(sim.over).toBeNull();
     expect(sim.runner.lane).toBe(1);
+  });
+
+  it('the pogo stick: about 7 s high in the air, coins up there, safe landing and a gift ahead', () => {
+    const sim = new DashSim(21, 2000);
+    sim.obstacles.length = 0;
+    sim.coins.length = 0;
+    sim.powers.length = 0;
+    sim.powers.push({ kind: 'pogo', lane: 0, z: 2010, y: 1, taken: false });
+    for (let i = 0; i < 120 && !sim.pogo; i++) sim.step(DT);
+    expect(sim.pogo).toBe(true);
+    const airCoins = sim.coins.filter((c) => c.y > 4).length;
+    expect(airCoins).toBeGreaterThan(30);
+    // a wall of blocks and trains everywhere below: no harm up there
+    const z = sim.runner.z;
+    for (let k = 0; k < 12; k++) for (const lane of [-1, 0, 1]) sim.obstacles.push(ob('block', lane, z + 15 + k * 14));
+    let high = 0;
+    let top = 0;
+    let steps = 0;
+    while (sim.pogo && steps < 120 * 9) {
+      const next = sim.coins.find((c) => !c.taken && c.z > sim.runner.z + 1);
+      const r = sim.runner;
+      if (next && r.switchT >= 1 && next.lane !== r.lane) sim.input(next.lane < r.lane ? 'left' : 'right');
+      sim.step(DT);
+      steps++;
+      if (sim.runner.y > 4) high += DT;
+      top = Math.max(top, sim.runner.y);
+      expect(sim.over).toBeNull();
+    }
+    expect(steps * DT).toBeGreaterThan(DASH.powerTime.pogo - 0.1);
+    expect(high).toBeGreaterThan(6);
+    // higher than a jump with the spring shoes
+    expect(top).toBeGreaterThan(4.5);
+    expect(sim.coinsRun).toBeGreaterThan(airCoins * 0.5);
+    // the landing: obstacles where it comes down do no harm, then a power-up appears right ahead
+    sim.obstacles.length = 0;
+    const land = sim.runner.z + sim.speed * 0.8;
+    for (const lane of [-1, 0, 1]) sim.obstacles.push(ob('bar', lane, land));
+    let gift = null as null | { kind: string };
+    for (let i = 0; i < 120 * 5 && !sim.over; i++) {
+      sim.step(DT);
+      for (const e of sim.events) if (e.type === 'gift') gift = e.item;
+      sim.events = [];
+    }
+    expect(sim.over).toBeNull();
+    expect(sim.runner.y).toBe(0);
+    expect(gift).not.toBeNull();
+    expect(['magnet', 'jump', 'shield', 'double']).toContain(gift!.kind);
+    expect(sim.active[gift!.kind as 'magnet']).toBeGreaterThan(0);
+    expect(sim.stats.pogos).toBe(1);
+  });
+
+  it('no jetpack in the middle of a pogo ride and no pogo stick during a jetpack flight', () => {
+    const sim = new DashSim(22);
+    sim.obstacles.length = 0;
+    sim.powers.length = 0;
+    sim.powers.push({ kind: 'pogo', lane: 0, z: 10, y: 1, taken: false });
+    for (let i = 0; i < 120; i++) sim.step(DT);
+    expect(sim.pogo).toBe(true);
+    const r = sim.runner;
+    sim.powers.push({ kind: 'jetpack', lane: 0, z: r.z + 5, y: r.y + 0.5, taken: false });
+    for (let i = 0; i < 60; i++) sim.step(DT);
+    expect(sim.flying).toBe(false);
+  });
+
+  it('the hoverboard takes one crash, then breaks; only once per run', () => {
+    const sim = new DashSim(23);
+    sim.obstacles.length = 0;
+    expect(sim.activateHover()).toBe(true);
+    expect(sim.active.hover).toBe(DASH.powerTime.hover);
+    expect(sim.activateHover()).toBe(false);
+    sim.obstacles.push(ob('block', 0, 20), ob('block', 0, 70));
+    const events: string[] = [];
+    for (let i = 0; i < 120 * 2 && !sim.over; i++) {
+      sim.step(DT);
+      events.push(...sim.events.map((e) => e.type));
+      sim.events = [];
+    }
+    expect(events).toContain('hoverBreak');
+    expect(sim.over).toBeNull();
+    expect(sim.active.hover).toBe(0);
+    for (let i = 0; i < 120 * 4 && !sim.over; i++) sim.step(DT);
+    expect(sim.over).toBe('crash');
+  });
+
+  it('the hoverboard runs out after its time', () => {
+    const sim = new DashSim(24);
+    sim.activateHover();
+    for (let i = 0; i < 120 * (DASH.powerTime.hover + 0.5); i++) {
+      sim.obstacles.length = 0;
+      sim.step(DT);
+    }
+    expect(sim.active.hover).toBe(0);
+    expect(sim.over).toBeNull();
   });
 
   it('counts jumps, rolls and roof landings for the quests', () => {

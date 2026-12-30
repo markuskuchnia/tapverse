@@ -66,6 +66,27 @@ export function defaultGameSave(): GameSave {
   return { coins: 0, best: 0, level: 1, owned: [DEFAULT_ITEM], selected: DEFAULT_ITEM, progress: {}, picks: {} };
 }
 
+/**
+ * Street Dash version 6 is much harder (always faster, more obstacles). Records from before are
+ * kept but cut once by this much, per device. The flag in progress makes sure it happens only once.
+ */
+export const DASH_RECORD_CUT = 20_000;
+export const DASH_CUT_FLAG = 'record-cut-v6';
+
+function defaultDashSave(): GameSave {
+  const dash = defaultGameSave();
+  dash.progress[DASH_CUT_FLAG] = 1; // a new save has nothing to cut
+  return dash;
+}
+
+/** Cuts an old Street Dash record once (coins and items stay). */
+function migrateDash(dash: GameSave): GameSave {
+  if ((dash.progress[DASH_CUT_FLAG] ?? 0) >= 1) return dash;
+  dash.best = Math.max(0, dash.best - DASH_RECORD_CUT);
+  dash.progress[DASH_CUT_FLAG] = 1;
+  return dash;
+}
+
 export function defaultSave(): SaveData {
   return {
     device: null,
@@ -82,7 +103,7 @@ export function defaultSave(): SaveData {
     spin: defaultGameSave(),
     hop: defaultGameSave(),
     rico: defaultGameSave(),
-    dash: defaultGameSave(),
+    dash: defaultDashSave(),
     thumb: defaultGameSave(),
     kick: defaultGameSave(),
     lastGame: 'beat',
@@ -151,7 +172,7 @@ export function parseSave(raw: string | null): SaveData {
       spin: parseGameSave(o.spin),
       hop: parseGameSave(o.hop),
       rico: parseGameSave(o.rico),
-      dash: parseGameSave(o.dash),
+      dash: migrateDash(parseGameSave(o.dash)),
       thumb: parseGameSave(o.thumb),
       kick: parseGameSave(o.kick),
       lastGame: GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,

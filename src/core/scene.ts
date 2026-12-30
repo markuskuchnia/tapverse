@@ -19,6 +19,8 @@ export interface Scene {
   onPointerUp?(x: number, y: number): void;
   /** Arrow keys and W/A/S/D. down = pressed (no key repeat), false = released. */
   onKey?(dir: Direction, down: boolean): void;
+  /** Any other key pressed (no key repeat), as KeyboardEvent.code, e.g. 'KeyH'. */
+  onKeyCode?(code: string): void;
   /** A start/menu screen: a new version may be loaded here (never in the middle of a game). */
   readonly isMenu?: boolean;
 }

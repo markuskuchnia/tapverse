@@ -1,6 +1,6 @@
 /** The runners of Street Dash: data and drawing. Looks only, never changes the rules. */
 import { shade } from '../../core/color';
-import { drawCircle, fillRoundRect } from '../../core/ui';
+import { drawCircle, drawGlow, fillRoundRect } from '../../core/ui';
 
 export type HairStyle = 'short' | 'spiky' | 'ponytail' | 'long' | 'bun' | 'flame' | 'none';
 export type Hat =
@@ -20,8 +20,9 @@ export type Hat =
   | 'mask'
   | 'visor'
   | 'ears'
-  | 'hardhat';
-export type Extra = 'none' | 'backpack' | 'tail' | 'glow' | 'scarf' | 'chain' | 'spikes' | 'wings' | 'sparkle' | 'cape' | 'board';
+  | 'hardhat'
+  | 'halo';
+export type Extra = 'none' | 'backpack' | 'tail' | 'glow' | 'scarf' | 'chain' | 'spikes' | 'wings' | 'sparkle' | 'cape' | 'board' | 'orbit';
 
 export interface RunnerDef {
   id: string;
@@ -564,9 +565,179 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#9d0208',
   },
   {
+    id: 'bea',
+    name: 'Blitz-Bea',
+    price: 20000,
+    skin: '#f3c9a6',
+    hair: '#fff176',
+    hairStyle: 'spiky',
+    hat: 'visor',
+    hatColor: '#1e88e5',
+    top: '#fdd835',
+    accent: '#1e88e5',
+    pants: '#0d47a1',
+    shoes: '#fdd835',
+    sole: '#1e88e5',
+    extra: 'glow',
+    extraColor: '#ffee58',
+  },
+  {
+    id: 'kai',
+    name: 'Korallen-Kai',
+    price: 30000,
+    skin: '#c98b62',
+    hair: '#ff7f6e',
+    hairStyle: 'long',
+    hat: 'headphones',
+    hatColor: '#00bfa5',
+    top: '#00897b',
+    accent: '#ffab91',
+    pants: '#004d40',
+    shoes: '#ff7f6e',
+    sole: '#ffffff',
+    extra: 'board',
+    extraColor: '#ff7f6e',
+  },
+  {
+    id: 'sami',
+    name: 'Sandsturm-Sami',
+    price: 45000,
+    skin: '#b07850',
+    hair: '#3e2a1c',
+    hairStyle: 'short',
+    hat: 'hood',
+    hatColor: '#d7b98e',
+    top: '#c8a26e',
+    accent: '#8d5a2b',
+    pants: '#7a5a3a',
+    shoes: '#5d4030',
+    sole: '#e0c090',
+    extra: 'scarf',
+    extraColor: '#e65100',
+  },
+  {
+    id: 'frostbyte',
+    name: 'Frostbyte',
+    price: 65000,
+    skin: '#cfe8f5',
+    hair: '#9fd3ee',
+    hairStyle: 'none',
+    hat: 'antenna',
+    hatColor: '#4fc3f7',
+    top: '#e3f2fd',
+    accent: '#29b6f6',
+    pants: '#90caf9',
+    shoes: '#ffffff',
+    sole: '#29b6f6',
+    extra: 'glow',
+    extraColor: '#80deea',
+  },
+  {
+    id: 'magma',
+    name: 'Magma-Mo',
+    price: 90000,
+    skin: '#5d4037',
+    hair: '#3e2723',
+    hairStyle: 'none',
+    hat: 'horns',
+    hatColor: '#ff6d00',
+    top: '#3e2723',
+    accent: '#ff9100',
+    pants: '#212121',
+    shoes: '#ff3d00',
+    sole: '#ffea00',
+    extra: 'spikes',
+    extraColor: '#ff9100',
+  },
+  {
+    id: 'nebula',
+    name: 'Nebula',
+    price: 125000,
+    skin: '#e7c4f5',
+    hair: '#7c4dff',
+    hairStyle: 'long',
+    hat: 'halo',
+    hatColor: '#b388ff',
+    top: '#1a0f3c',
+    accent: '#b388ff',
+    pants: '#120a2a',
+    shoes: '#7c4dff',
+    sole: '#ea80fc',
+    extra: 'sparkle',
+    extraColor: '#ea80fc',
+  },
+  {
+    id: 'pia',
+    name: 'Phönix-Pia',
+    price: 175000,
+    skin: '#f6cba4',
+    hair: '#ff3d00',
+    hairStyle: 'flame',
+    hat: 'none',
+    hatColor: '#ffc400',
+    top: '#d84315',
+    accent: '#ffc400',
+    pants: '#4e1504',
+    shoes: '#ffc400',
+    sole: '#ff3d00',
+    extra: 'wings',
+    extraColor: '#ff7043',
+  },
+  {
+    id: 'jade',
+    name: 'Jade-Drache',
+    price: 250000,
+    skin: '#4caf50',
+    hair: '#1b5e20',
+    hairStyle: 'spiky',
+    hat: 'horns',
+    hatColor: '#ffe082',
+    top: '#1b5e20',
+    accent: '#ffd54f',
+    pants: '#0b3d0f',
+    shoes: '#ffd54f',
+    sole: '#1b5e20',
+    extra: 'tail',
+    extraColor: '#ffd54f',
+  },
+  {
+    id: 'prisma',
+    name: 'Prisma',
+    price: 400000,
+    skin: '#f8dcc4',
+    hair: '#ffffff',
+    hairStyle: 'bun',
+    hat: 'halo',
+    hatColor: '#80ffea',
+    top: '#ffffff',
+    accent: '#ff4fd8',
+    pants: '#3d5afe',
+    shoes: '#00e5ff',
+    sole: '#ff4fd8',
+    extra: 'orbit',
+    extraColor: '#80ffea',
+  },
+  {
+    id: 'kosmo',
+    name: 'Kosmo-Kaiser',
+    price: 600000,
+    skin: '#d9a77c',
+    hair: '#111111',
+    hairStyle: 'short',
+    hat: 'crown',
+    hatColor: '#ffd700',
+    top: '#101018',
+    accent: '#ffd700',
+    pants: '#1c1c2a',
+    shoes: '#ffd700',
+    sole: '#101018',
+    extra: 'orbit',
+    extraColor: '#ffd700',
+  },
+  {
     id: 'stella',
     name: 'Stella',
-    price: 18000,
+    price: 1_000_000,
     skin: '#ffd6a5',
     hair: '#b5179e',
     hairStyle: 'flame',
@@ -586,7 +757,11 @@ export function findRunner(id: string): RunnerDef {
   return RUNNERS.find((r) => r.id === id) ?? RUNNERS[0];
 }
 
-export type Pose = 'run' | 'jump' | 'roll' | 'idle' | 'fall';
+/**
+ * 'fly': jetpack flight, leaning far forward (body almost flat, arms ahead), so the coins ahead stay visible.
+ * 'pogo': standing on the pegs of a pogo stick, hands on the grips. 'board': riding the hoverboard.
+ */
+export type Pose = 'run' | 'jump' | 'roll' | 'idle' | 'fall' | 'fly' | 'pogo' | 'board';
 
 export interface RunnerPose {
   /** Run cycle in radians. */
@@ -636,11 +811,25 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
     ctx.restore();
     return;
   }
+  if (p.pose === 'fly') {
+    drawFly(ctx, d, p);
+    ctx.restore();
+    return;
+  }
   const front = p.facing === 'front';
+  const stance = p.pose === 'pogo' || p.pose === 'board';
   const run = p.pose === 'run' || p.pose === 'idle';
   const speed = p.pose === 'idle' ? 0.35 : 1;
-  const a = Math.sin(p.phase);
-  const bob = run ? -Math.abs(Math.cos(p.phase)) * 4 * speed : p.pose === 'jump' ? -6 : 0;
+  const a = stance ? 0 : Math.sin(p.phase);
+  const bob = run
+    ? -Math.abs(Math.cos(p.phase)) * 4 * speed
+    : p.pose === 'jump'
+      ? -6
+      : p.pose === 'board'
+        ? 3 + Math.sin(p.t * 3) * 1.5
+        : p.pose === 'pogo'
+          ? 2
+          : 0;
   ctx.translate(0, bob);
 
   // behind everything
@@ -657,10 +846,11 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
   ];
   for (const leg of legs) {
     const hx = leg.side * 8;
-    const kx = hx + leg.side * (tucked ? 6 : 2 + leg.lift * 2);
-    const ky = -24 - leg.lift * (tucked ? 10 : 6);
-    const fx = hx + leg.side * (tucked ? 1 : 0);
-    const fy = -leg.lift * (tucked ? 16 : 20) - 3;
+    // standing on a board or on pegs: knees a little bent and apart
+    const kx = hx + leg.side * (stance ? 6 : tucked ? 6 : 2 + leg.lift * 2);
+    const ky = -24 - leg.lift * (tucked ? 10 : 6) + (stance ? 2 : 0);
+    const fx = hx + leg.side * (tucked ? 1 : stance ? 2 : 0);
+    const fy = -leg.lift * (tucked ? 16 : 20) - 3 - bob * (stance ? 1 : 0);
     limb(ctx, d.pants, 12, [
       [hx, -46],
       [kx, ky],
@@ -670,6 +860,24 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
     ellipse(ctx, fx, fy + 2, 7.5, 5, d.shoes);
     if (!front && leg.lift > 0.25) ellipse(ctx, fx, fy + 3.5, 6, 3, d.sole);
     else fillRoundRect(ctx, fx - 7, fy + 4, 14, 3, 1.5, d.sole);
+  }
+
+  if (stance) {
+    // torso, then the arms: on the grips of the pogo stick, or out to the sides for balance on the board
+    drawTorso(ctx, d, p, front);
+    if (!front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
+    for (const side of [-1, 1]) {
+      if (p.pose === 'pogo') drawArmAt(ctx, d, side * 16, -73, side * 23, -63, side * 21, -55);
+      else {
+        const sway = Math.sin(p.t * 3 + side) * 3;
+        drawArmAt(ctx, d, side * 16, -73, side * 27, -71 + sway, side * 37, -64 + sway);
+      }
+    }
+    drawHead(ctx, d, p, front);
+    if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
+  if (d.extra === 'orbit') drawOrbit(ctx, d, p);
+    ctx.restore();
+    return;
   }
 
   // arms behind the body
@@ -689,6 +897,7 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
   // head
   drawHead(ctx, d, p, front);
   if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
+  if (d.extra === 'orbit') drawOrbit(ctx, d, p);
   ctx.restore();
 }
 
@@ -711,6 +920,11 @@ function drawArm(ctx: CanvasRenderingContext2D, d: RunnerDef, side: number, fwd:
     hx = ex - side * (Math.max(0, -toward) * 5) + side * Math.max(0, toward) * 3;
     hy = ey + 12 - Math.max(0, -toward) * 9 + Math.max(0, toward) * 2;
   }
+  drawArmAt(ctx, d, sx, sy, ex, ey, hx, hy);
+}
+
+/** An arm from the shoulder over the elbow to the hand. */
+function drawArmAt(ctx: CanvasRenderingContext2D, d: RunnerDef, sx: number, sy: number, ex: number, ey: number, hx: number, hy: number): void {
   const sleeve = d.extra === 'glow' ? shade(d.top, 0.1) : d.top;
   limb(ctx, sleeve, 10, [
     [sx, sy],
@@ -1132,6 +1346,23 @@ function drawHat(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, fro
       fillRoundRect(ctx, r - 2, hy - 5, 7, 12, 3, c);
       return;
     }
+    case 'halo': {
+      // a glowing ring floating above the head
+      const bob = Math.sin(p.t * 3) * 1.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, 0, hy - r - 8 + bob, 20, `${c}55`);
+      ctx.strokeStyle = c;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.ellipse(0, hy - r - 8 + bob, 12, 3.6, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
     case 'crown': {
       ctx.fillStyle = c;
       ctx.beginPath();
@@ -1337,6 +1568,22 @@ function drawTail(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, fr
   drawCircle(ctx, sway * 1.6, -21, 5.5, d.extraColor);
 }
 
+/** Three glowing balls circling around the body. */
+function drawOrbit(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < 3; i++) {
+    const a = p.t * 2.6 + (i * Math.PI * 2) / 3;
+    const x = Math.cos(a) * 30;
+    const y = -52 + Math.sin(a) * 9 + Math.sin(p.t * 1.7 + i) * 6;
+    const size = 3.4 + Math.sin(a) * 1.2;
+    drawGlow(ctx, x, y, size * 4, `${d.extraColor}66`);
+    drawCircle(ctx, x, y, size, d.extraColor);
+    drawCircle(ctx, x - size * 0.3, y - size * 0.3, size * 0.4, '#ffffff');
+  }
+  ctx.restore();
+}
+
 function drawSparkles(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -1350,6 +1597,132 @@ function drawSparkles(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose
     ctx.fillRect(x - 0.6, y - s, 1.2, s * 2);
   }
   ctx.restore();
+}
+
+/**
+ * Jetpack flight seen from behind and a little above: the body lies almost flat, head and arms point
+ * forward down the track (up on the screen), the legs trail back towards the camera and show the soles.
+ * The figure covers much less of the screen than standing, so the coins ahead stay visible.
+ */
+function drawFly(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {
+  const flutter = Math.sin(p.t * 7);
+  // wings spread wide
+  if (d.extra === 'wings') {
+    ctx.save();
+    ctx.translate(0, 34);
+    ctx.scale(1, 0.8);
+    drawWings(ctx, d, p, false);
+    ctx.restore();
+  }
+  // arms stretched forward, fists far ahead (higher on the screen than the head)
+  for (const side of [-1, 1]) {
+    const reach = side < 0 ? 0 : 3;
+    drawArmAt(ctx, d, side * 13, -37, side * 15, -54 - reach, side * 8, -70 - reach);
+  }
+  // head, seen from behind and above; the shoulders hide its lower part
+  ctx.save();
+  ctx.translate(0, 42);
+  drawHead(ctx, d, p, false);
+  ctx.restore();
+  // the back, short because we look along it
+  const g = ctx.createLinearGradient(-18, 0, 18, 0);
+  g.addColorStop(0, shade(d.top, 0.14));
+  g.addColorStop(1, shade(d.top, -0.2));
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(-17, -40);
+  ctx.quadraticCurveTo(0, -45, 17, -40);
+  ctx.quadraticCurveTo(17.5, -30, 14, -21);
+  ctx.quadraticCurveTo(0, -17, -14, -21);
+  ctx.quadraticCurveTo(-17.5, -30, -17, -40);
+  ctx.closePath();
+  ctx.fill();
+  if (d.extra !== 'glow') fillRoundRect(ctx, -16.5, -35, 33, 4, 2, d.accent);
+  else {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    limb(ctx, d.extraColor, 2.2, [
+      [-14, -39],
+      [-11, -23],
+    ]);
+    limb(ctx, d.extraColor, 2.2, [
+      [14, -39],
+      [11, -23],
+    ]);
+    ctx.restore();
+  }
+  fillRoundRect(ctx, -14, -24, 28, 4.5, 2.2, shade(d.pants, -0.15));
+  if (d.extra === 'backpack') {
+    fillRoundRect(ctx, -11, -40, 22, 14, 6, d.extraColor);
+    fillRoundRect(ctx, -8, -33, 16, 5, 2.5, shade(d.extraColor, -0.18));
+  }
+  if (d.extra === 'scarf') {
+    fillRoundRect(ctx, -11, -44, 22, 5, 2.5, d.extraColor);
+    ctx.fillStyle = shade(d.extraColor, -0.1);
+    ctx.beginPath();
+    ctx.moveTo(-3, -41);
+    ctx.quadraticCurveTo(-6 + flutter * 5, -28, -4 + flutter * 7, -14);
+    ctx.lineTo(2 + flutter * 7, -15);
+    ctx.quadraticCurveTo(0 + flutter * 5, -29, 3, -41);
+    ctx.closePath();
+    ctx.fill();
+  }
+  if (d.extra === 'spikes') {
+    ctx.fillStyle = d.extraColor;
+    for (let i = 0; i < 6; i++) ctx.fillRect(-11 + (i % 3) * 11 - 0.8, -38 + Math.floor(i / 3) * 8, 1.6, 4);
+  }
+  // legs trailing back towards the camera, slightly kicking; the soles face us
+  for (const side of [-1, 1]) {
+    const kick = side * flutter * 2;
+    limb(ctx, d.pants, 13, [
+      [side * 7, -22],
+      [side * 9.5, -14 + kick],
+      [side * 9.5, -8 - kick],
+    ]);
+    ellipse(ctx, side * 9.5, -5 - kick, 8.5, 6.5, d.shoes);
+    ellipse(ctx, side * 9.5, -3.5 - kick, 7, 4.5, d.sole);
+  }
+  if (d.extra === 'tail') {
+    ctx.strokeStyle = d.top;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.quadraticCurveTo(flutter * 6, -12, flutter * 9, -4);
+    ctx.stroke();
+    drawCircle(ctx, flutter * 9, -3, 5, d.extraColor);
+  }
+  // a cape blows back over the legs
+  if (d.extra === 'cape') {
+    const c = d.extraColor;
+    const cg = ctx.createLinearGradient(0, -44, 0, 0);
+    cg.addColorStop(0, shade(c, 0.1));
+    cg.addColorStop(1, shade(c, -0.3));
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.moveTo(-14, -43);
+    ctx.lineTo(14, -43);
+    ctx.quadraticCurveTo(22 + flutter * 3, -22, 20 + flutter * 5, -2);
+    ctx.lineTo(7 + flutter * 3, -7);
+    ctx.lineTo(flutter * 4, 0);
+    ctx.lineTo(-7 + flutter * 3, -7);
+    ctx.lineTo(-20 + flutter * 5, -2);
+    ctx.quadraticCurveTo(-22 + flutter * 3, -22, -14, -43);
+    ctx.closePath();
+    ctx.fill();
+    fillRoundRect(ctx, -15, -45, 30, 4, 2, d.accent);
+  }
+  if (d.extra === 'board') {
+    ctx.save();
+    ctx.translate(0, -31);
+    ctx.rotate(0.3);
+    ellipse(ctx, 0, 0, 6, 15, d.extraColor);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-1, -13, 2, 26);
+    ctx.restore();
+  }
+  if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
+  if (d.extra === 'orbit') drawOrbit(ctx, d, p);
 }
 
 function drawRoll(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {

@@ -18,9 +18,22 @@ export function makeRng(seed: number): () => number {
 
 // ---------------------------------------------------------------- distance based values
 
-/** Running speed at a distance. Only depends on the distance, so the track can plan for it. */
+/**
+ * Running speed at a distance. Only depends on the distance, so the track can plan for it.
+ * Grows evenly at the start (14 -> 26 until 3000 m), then keeps growing forever: a little slower
+ * the further you get, but it never stops (about 29 at 4000 m, 38 at 8000 m, 43 at 12000 m, 49 at 20000 m).
+ */
 export function speedAt(z: number): number {
-  return Math.min(DASH.speedMax, DASH.speedStart + Math.max(0, z) * DASH.speedGain);
+  const d = Math.max(0, z);
+  if (d <= DASH.speedBend) return DASH.speedStart + d * DASH.speedGain;
+  const bend = DASH.speedStart + DASH.speedBend * DASH.speedGain;
+  return bend + DASH.speedGain * DASH.speedLate * Math.log(1 + (d - DASH.speedBend) / DASH.speedLate);
+}
+
+/** Time of one lane switch: a little quicker at high speed, so dodging stays possible. */
+export function switchDuration(speed: number): number {
+  if (speed <= DASH.switchRefSpeed) return DASH.switchTime;
+  return Math.max(DASH.switchMin, DASH.switchTime * Math.sqrt(DASH.switchRefSpeed / speed));
 }
 
 export const WORLD_COUNT = DASH.worldStarts.length; // 11: ten worlds and the endless world
@@ -97,6 +110,8 @@ export interface Obstacle {
   moving: boolean;
   /** Looks only (paint job, variant). Never changes the rules. */
   style: number;
+  /** Stands on a roof: height of its lowest point (undefined = on the ground). */
+  base?: number;
 }
 
 /** Front z of an obstacle while the runner is at playerZ (oncoming vehicles move with the runner's progress). */
@@ -109,8 +124,12 @@ export function blockedSpan(o: Obstacle): { from: number; to: number } {
   return { from: o.z, to: o.z + (o.moving ? o.len / (1 + DASH.movingRatio) : o.len) };
 }
 
-/** Top height at a depth inside the obstacle (0..len). */
+/** Top height at a depth inside the obstacle (0..len), including the roof it may stand on. */
 export function topAt(o: Obstacle, depth: number): number {
+  return (o.base ?? 0) + ownTop(o, depth);
+}
+
+function ownTop(o: Obstacle, depth: number): number {
   switch (o.kind) {
     case 'hurdle':
       return DASH.hurdleH;
@@ -129,7 +148,7 @@ export function topAt(o: Obstacle, depth: number): number {
 
 /** Lower edge: bars and hurdles are raised and leave a gap to roll through. */
 export function bottomOf(o: Obstacle): number {
-  return o.kind === 'bar' ? DASH.barBottom : o.kind === 'hurdle' ? DASH.hurdleBottom : 0;
+  return (o.base ?? 0) + (o.kind === 'bar' ? DASH.barBottom : o.kind === 'hurdle' ? DASH.hurdleBottom : 0);
 }
 
 /** Can be stood on. */
@@ -175,10 +194,23 @@ export interface Coin {
   pull: number;
   /** Coins of a jetpack trail appear with a short fade (seconds since they appeared); undefined = always there. */
   born?: number;
+  /** Lies on the roof of an oncoming train and moves with it (z is where the runner meets it). */
+  moving?: boolean;
 }
 
-export type PowerKind = 'magnet' | 'jump' | 'shield' | 'double' | 'jetpack';
-export const POWER_KINDS: readonly PowerKind[] = ['magnet', 'jump', 'shield', 'double', 'jetpack'];
+/** Where a coin is in the world while the runner is at playerZ (coins on oncoming trains move with them). */
+export function coinZ(c: Coin, playerZ: number): number {
+  return c.moving ? c.z + (c.z - playerZ) * DASH.movingRatio : c.z;
+}
+
+/**
+ * Power-ups. Most lie on the track; 'pogo' is the pogo stick (Sprungstab, also on the track) and
+ * 'hover' is the bought hoverboard (double tap). Both show their timer like the others.
+ */
+export type PowerKind = 'magnet' | 'jump' | 'shield' | 'double' | 'jetpack' | 'pogo' | 'hover';
+export const POWER_KINDS: readonly PowerKind[] = ['magnet', 'jump', 'shield', 'double', 'jetpack', 'pogo', 'hover'];
+/** Power-ups that can appear as a gift after a pogo stick landing. */
+export const GIFT_KINDS: readonly PowerKind[] = ['magnet', 'jump', 'shield', 'double'];
 
 export interface PowerItem {
   kind: PowerKind;
@@ -186,6 +218,21 @@ export interface PowerItem {
   z: number;
   y: number;
   taken: boolean;
+  /** Gift after a pogo landing: fades in (seconds since it appeared); undefined = part of the track. */
+  born?: number;
+}
+
+/** Height of the feet on the pogo stick, t seconds after the start (y0 = where it started). */
+export function pogoHeight(t: number, y0: number): number {
+  const top = DASH.pogoTop;
+  if (t <= DASH.pogoRise) {
+    const k = clamp01(t / DASH.pogoRise);
+    return y0 + (top - y0) * (1 - (1 - k) * (1 - k));
+  }
+  // bounces up there: each one a small parabola from top down to low and up again
+  const p = ((t - DASH.pogoRise) / DASH.pogoBounce) % 1;
+  const arc = (2 * p - 1) * (2 * p - 1);
+  return DASH.pogoLow + (top - DASH.pogoLow) * arc;
 }
 
 /** Can the runner at lane/z/y pick up a thing at lane/z/y? */
@@ -263,6 +310,8 @@ export interface StepOptions {
   superJump: boolean;
   /** Flying with the jetpack: high above the track, no jumping or rolling. */
   fly?: boolean;
+  /** On the pogo stick: the feet are at exactly this height at the end of the step (also no jumping or rolling). */
+  rideY?: number;
 }
 
 export interface StepResult {
@@ -332,7 +381,7 @@ function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult): boole
       return true;
     }
     case 'jump': {
-      if (o.fly || r.glide) return true; // nothing to do in the air with the jetpack
+      if (o.fly || o.rideY !== undefined || r.glide) return true; // nothing to do in the air with the jetpack or the pogo stick
       if (!r.grounded && r.airTime > DASH.coyote) return false;
       r.vy = jumpSpeed(r, o.superJump);
       r.grounded = false;
@@ -344,7 +393,7 @@ function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult): boole
       return true;
     }
     case 'roll': {
-      if (o.fly) return true;
+      if (o.fly || o.rideY !== undefined) return true;
       // one roll at a time: a new one only after the last one ended and a short pause
       if (r.roll > 0 || r.rollCool > 0) return false;
       r.roll = DASH.rollTime;
@@ -367,16 +416,44 @@ function easeSwitch(t: number): number {
 /**
  * Advances the runner by dt. Does not change the obstacles: the caller reacts to
  * tripped / bumped / crashed (e.g. knocks the hurdle over).
+ * At high speed one step is split into smaller moves, so even the thinnest hurdle is never skipped.
  */
 export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt: number): StepResult {
+  const n = Math.max(1, Math.ceil((o.speed * dt) / DASH.maxStepDist - 1e-9));
+  if (n === 1) return stepOnce(r, obstacles, o, dt, dt);
   const res = emptyResult();
+  const y0 = r.y;
+  for (let i = 0; i < n; i++) {
+    const sub = o.rideY === undefined ? o : { ...o, rideY: y0 + ((o.rideY - y0) * (i + 1)) / n };
+    const part = stepOnce(r, obstacles, sub, dt / n, i === 0 ? dt : 0);
+    res.jumped ||= part.jumped;
+    res.rolled ||= part.rolled;
+    res.switched ||= part.switched;
+    res.edge ||= part.edge;
+    if (part.landed && !res.landed) {
+      res.landed = true;
+      res.landSpeed = part.landSpeed;
+      res.landY = part.landY;
+    }
+    res.tripped ??= part.tripped;
+    res.bumped ??= part.bumped;
+    res.crashed ??= part.crashed;
+    if (res.crashed || res.bumped) break;
+  }
+  return res;
+}
+
+/** One move. inputDt: time for the input buffer (0 = no input handling in this move). */
+function stepOnce(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt: number, inputDt: number): StepResult {
+  const res = emptyResult();
+  const riding = o.fly || o.rideY !== undefined;
 
   // input
-  if (r.buffered) {
+  if (r.buffered && inputDt > 0) {
     if (tryAction(r, r.buffered, o, res)) {
       r.buffered = null;
     } else {
-      r.bufferAge += dt;
+      r.bufferAge += inputDt;
       if (r.bufferAge > DASH.bufferTime) r.buffered = null;
     }
   }
@@ -384,14 +461,24 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
   const prevLane = runnerLane(r);
 
   // sideways
-  if (r.switchT < 1) r.switchT = Math.min(1, r.switchT + dt / DASH.switchTime);
+  if (r.switchT < 1) r.switchT = Math.min(1, r.switchT + dt / switchDuration(o.speed));
   r.x = (r.fromLane + (r.lane - r.fromLane) * easeSwitch(r.switchT)) * DASH.laneW;
 
   // forward
   r.z += o.speed * dt;
 
   // up and down
-  if (o.fly) {
+  if (o.rideY !== undefined) {
+    // pogo stick: the bounces follow a fixed curve
+    r.grounded = false;
+    r.slope = 0;
+    r.roll = 0;
+    r.rollHold = false;
+    r.glide = true;
+    r.airTime = DASH.coyote + 1;
+    r.vy = dt > 0 ? (o.rideY - r.y) / dt : 0;
+    r.y = o.rideY;
+  } else if (o.fly) {
     // jetpack: rise smoothly to the flight height and stay there
     r.grounded = false;
     r.slope = 0;
@@ -467,7 +554,7 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
 
   // standing, stepping up, falling, landing
   const rise = onRamp ? rampRise(o.speed) : 0;
-  if (o.fly) {
+  if (riding) {
     // flying: nothing to stand on
   } else if (r.grounded) {
     if (support < r.y - 0.02) {

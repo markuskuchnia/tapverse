@@ -16,13 +16,14 @@ import {
 import { audioButtons } from '../../scenes/common';
 import { GameSelectScene } from '../../scenes/gameSelect';
 import { drawDrone, findDrone } from './drones';
+import { ownsHoverboard } from './extras';
 import { musicAt } from './logic';
 import { drawPet, findPet } from './pets';
 import { drawStreetPreview } from './preview';
 import { QUESTS, questDone } from './quests';
 import { findRunner } from './runners';
 import { DashScene } from './scene';
-import { dashShop } from './shop';
+import { dashShop, formatCoins } from './shop';
 
 const ACCENT = '#ffc21a';
 
@@ -140,14 +141,25 @@ export class DashHubScene implements Scene {
       color: '#9fe8ff',
     });
 
-    drawCoinCounter(ctx, this.app.save.dash.coins, W - 16, 44, 'silver');
+    drawCoinCounter(ctx, this.app.save.dash.coins, W - 16, 44, 'silver', formatCoins);
     for (const b of this.buttons()) drawButton(ctx, b);
     drawText(
       ctx,
       this.app.isTouch ? 'Wischen: ← → Spur · ↑ Springen · ↓ Rollen' : 'Pfeiltasten: ← → Spur · ↑ Springen · ↓ Rollen',
       W / 2,
-      766,
+      760,
       { size: 14, weight: 700, color: THEME.textSoft },
+    );
+    drawText(
+      ctx,
+      ownsHoverboard(save)
+        ? this.app.isTouch
+          ? '🛹 Hoverboard: doppelt tippen (1× pro Lauf)'
+          : '🛹 Hoverboard: Taste H oder Doppelklick (1× pro Lauf)'
+        : '🛹 Hoverboard im Shop unter „Extras"',
+      W / 2,
+      782,
+      { size: 13, weight: 700, color: '#9fe8ff' },
     );
   }
 

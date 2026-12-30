@@ -7,6 +7,7 @@ import {
   backButton,
   clickButtons,
   drawButton,
+  drawCircle,
   drawCoin,
   drawCoinCounter,
   drawGlow,
@@ -34,9 +35,11 @@ import {
   type View,
 } from './draw';
 import { drawDrone } from './drones';
+import { ownsHoverboard } from './extras';
 import { DashHubScene } from './hub';
 import {
   POWER_KINDS,
+  coinZ,
   fogAlpha,
   frontAt,
   hasSurface,
@@ -60,6 +63,11 @@ type State = 'ready' | 'playing' | 'paused' | 'dying' | 'over';
 
 /** Finger movement that counts as a swipe (logical pixels). */
 const SWIPE_DIST = 25;
+/** A tap: the finger moved less than this and was down for a short moment only. */
+const TAP_DIST = 14;
+const TAP_TIME = 0.3;
+/** The hoverboard floats this high above the ground (looks only). */
+const HOVER_LIFT = 0.22;
 /** How long the pet lags behind the runner's moves (seconds). */
 const PET_DELAY = 0.13;
 /** Countdown after a pause. */
@@ -115,7 +123,11 @@ export class DashScene implements Scene {
   private coinStreak = 0;
   private coinStreakTimer = 0;
   private toasts: Toast[] = [];
-  private swipe: { x: number; y: number; done: boolean } | null = null;
+  private swipe: { x: number; y: number; done: boolean; t: number; moved: number; playing: boolean } | null = null;
+  /** Time of the last tap (for the double tap that starts the hoverboard). */
+  private lastTap = -Infinity;
+  /** When the hoverboard broke (for the shards), -1 = not broken. */
+  private boardBroke = -1;
   private bestBefore = 0;
   private bestWorldBefore = 0;
   private newBest = false;
@@ -166,6 +178,8 @@ export class DashScene implements Scene {
     this.petGroundY = 0;
     this.toasts = [];
     this.swipe = null;
+    this.lastTap = -Infinity;
+    this.boardBroke = -1;
     const save = this.app.save.dash;
     this.bestBefore = save.best;
     this.bestWorldBefore = save.progress['best-world'] ?? 1;
@@ -219,8 +233,10 @@ export class DashScene implements Scene {
   onPointerDown(x: number, y: number): void {
     if (clickButtons(this.buttons(), x, y, this.app.audio)) return;
     if (this.state === 'over' || this.state === 'paused') return;
+    // the tap that starts the run does not count for a double tap
+    const playing = this.state === 'playing';
     if (this.state === 'ready') this.start();
-    this.swipe = { x, y, done: false };
+    this.swipe = { x, y, done: false, t: this.t, moved: 0, playing };
   }
 
   onPointerMove(x: number, y: number): void {
@@ -228,6 +244,7 @@ export class DashScene implements Scene {
     if (!s || s.done) return;
     const dx = x - s.x;
     const dy = y - s.y;
+    s.moved = Math.max(s.moved, Math.abs(dx), Math.abs(dy));
     if (Math.max(Math.abs(dx), Math.abs(dy)) < SWIPE_DIST) return;
     s.done = true;
     if (Math.abs(dx) > Math.abs(dy)) this.act(dx < 0 ? 'left' : 'right');
@@ -235,8 +252,38 @@ export class DashScene implements Scene {
   }
 
   onPointerUp(x: number, y: number): void {
-    if (this.swipe && !this.swipe.done) this.onPointerMove(x, y);
+    const s = this.swipe;
+    if (s && !s.done) this.onPointerMove(x, y);
+    // a tap: (almost) no movement, short, never part of a swipe. Two taps quickly = hoverboard.
+    if (s && !s.done && s.playing && s.moved < TAP_DIST && this.t - s.t < TAP_TIME) {
+      if (this.t - this.lastTap < DASH.doubleTap) {
+        this.lastTap = -Infinity;
+        this.useHoverboard(false);
+      } else {
+        this.lastTap = this.t;
+      }
+    }
     this.swipe = null;
+  }
+
+  /** H key: hoverboard. */
+  onKeyCode(code: string): void {
+    if (code === 'KeyH') this.useHoverboard(true);
+  }
+
+  /** Starts the bought hoverboard (once per run). byKey: the player asked on purpose, so explain why not. */
+  private useHoverboard(byKey: boolean): void {
+    if (this.state !== 'playing' || this.resume > 0) return;
+    const save = this.app.save.dash;
+    if (!ownsHoverboard(save)) {
+      if (byKey) this.say('Das Hoverboard gibt es im Shop', POWER_COLORS.hover);
+      return;
+    }
+    if (this.sim.hoverUsed) {
+      if (byKey || this.sim.active.hover <= 0) this.say('Hoverboard schon benutzt', POWER_COLORS.hover);
+      return;
+    }
+    this.sim.activateHover();
   }
 
   /** Escape / back: pauses a running game; in the pause it continues. */
@@ -387,13 +434,13 @@ export class DashScene implements Scene {
     const nx = this.drone.x + (dx - this.drone.x) * Math.min(1, dt * (caught > 0 ? 6 : 2.4));
     this.drone.vx = dt > 0 ? (nx - this.drone.x) / dt : 0;
     this.drone.x = nx;
-    const dy = lerp(r.y * 0.9 + 2.5 + (1 - this.chase) * 1.6 + Math.sin(this.t * 2.1) * 0.12, r.y + 2.05, caught);
+    const dy = lerp(Math.min(7.2, r.y * 0.9 + 2.5 + (1 - this.chase) * 1.6) + Math.sin(this.t * 2.1) * 0.12, r.y + 2.05, caught);
     this.drone.y += (dy - this.drone.y) * Math.min(1, dt * 3);
 
     // pet: follows the runner's moves a moment later
     // a walking pet cannot follow a jetpack flight: it stays on the ground, falls back and fades
     const walker = !findPet(this.app.save.dash.picks.pet ?? 'none').fly;
-    const airborne = sim.active.jetpack > 0 || r.glide;
+    const airborne = sim.airRide || r.glide;
     const stayBehind = walker && airborne;
     if (!airborne) this.petGroundY = r.grounded ? r.y : this.petGroundY;
     this.petAway += ((stayBehind ? 1 : 0) - this.petAway) * Math.min(1, dt * (stayBehind ? 2.5 : 1.5));
@@ -413,7 +460,8 @@ export class DashScene implements Scene {
     this.camY += (ty - this.camY) * Math.min(1, dt * (r.y > DASH.vehicleH + 0.5 ? 3 : 6));
 
     // effects of the power-ups
-    if (this.state === 'playing' && (sim.active.jetpack > 0 || r.glide)) this.jetpackFlames(dt);
+    if (this.state === 'playing' && (sim.active.jetpack > 0 || (r.glide && sim.lastRide === 'jetpack'))) this.jetpackFlames(dt);
+    if (this.state === 'playing' && sim.active.hover > 0 && Math.random() < 0.35) this.hoverSparks();
 
     // scenery
     this.scenery.fill(r.z + DASH.far + 30, this.props);
@@ -437,29 +485,78 @@ export class DashScene implements Scene {
     }
   }
 
+  /** Exhaust of the jetpack: fire, sparks and smoke out of both nozzles. */
   private jetpackFlames(dt: number): void {
     this.flameTimer -= dt;
     if (this.flameTimer > 0) return;
-    this.flameTimer = 0.035;
+    this.flameTimer = 0.02;
     const v = this.view();
     const r = this.sim.runner;
     if (r.z < nearZ(v)) return;
     const k = kAt(v, r.z);
-    const sx = px(v, r.x, r.z);
-    const sy = py(v, r.y + DASH.runnerH * 0.42, r.z);
+    const s = (DASH.runnerH * k) / 100;
     const on = this.sim.active.jetpack > 0;
+    const sx = px(v, r.x, r.z);
+    // flying: the nozzles are at the hips of the flat body; gliding down: on the back of the upright body
+    const ny = py(v, r.y, r.z) + (on ? -20 : -46) * s;
     for (const side of [-1, 1]) {
+      const nx = sx + side * (on ? 8 : 9) * s;
+      for (let i = 0; i < (on ? 2 : 1); i++) {
+        this.particles.emit({
+          x: nx + rand(-2, 2) * s,
+          y: ny,
+          vx: rand(-45, 45),
+          vy: rand(260, 420) * (on ? 1 : 0.6),
+          life: rand(0.16, 0.3),
+          size: rand(7, 12) * s * (on ? 1 : 0.6),
+          color: Math.random() < 0.5 ? 'rgba(255,150,50,0.85)' : 'rgba(255,214,90,0.9)',
+          glow: true,
+        });
+      }
       this.particles.emit({
-        x: sx + side * k * 0.17,
-        y: sy + k * 0.35,
-        vx: rand(-25, 25),
-        vy: rand(160, 260),
-        life: rand(0.35, 0.6),
-        size: rand(5, 9) * (on ? 1 : 0.6),
-        color: on ? 'rgba(225,225,235,0.6)' : 'rgba(220,220,230,0.4)',
-        drag: 2.5,
+        x: nx,
+        y: ny + 30 * s,
+        vx: rand(-70, 70),
+        vy: rand(120, 220),
+        life: rand(0.5, 0.9),
+        size: rand(8, 14) * s * (on ? 1 : 0.7),
+        color: on ? 'rgba(205,205,215,0.32)' : 'rgba(205,205,215,0.22)',
+        drag: 2.2,
       });
+      if (on && Math.random() < 0.35) {
+        this.particles.emit({
+          x: nx,
+          y: ny + 10 * s,
+          vx: rand(-170, 170),
+          vy: rand(160, 360),
+          life: rand(0.3, 0.5),
+          size: rand(2, 3.2),
+          color: '#fff3b0',
+          shape: 'spark',
+          glow: true,
+          drag: 1.5,
+        });
+      }
     }
+  }
+
+  /** The hoverboard leaves a trail of small glowing sparks. */
+  private hoverSparks(): void {
+    const v = this.view();
+    const r = this.sim.runner;
+    if (r.z < nearZ(v)) return;
+    const k = kAt(v, r.z);
+    this.particles.emit({
+      x: px(v, r.x, r.z) + rand(-0.3, 0.3) * k,
+      y: py(v, r.y + 0.05, r.z),
+      vx: rand(-40, 40),
+      vy: rand(60, 160),
+      life: rand(0.25, 0.45),
+      size: rand(2, 3.5),
+      color: Math.random() < 0.6 ? POWER_COLORS.hover : '#ff4fd8',
+      shape: 'spark',
+      glow: true,
+    });
   }
 
   private emitAt(x: number, y: number, z: number, count: number, color: string, opts: { up?: number; spread?: number; size?: number } = {}): void {
@@ -568,18 +665,49 @@ export class DashScene implements Scene {
             this.app.persist();
           }
           const c = e.coin;
-          this.emitAt(laneX(c.lane), c.y, Math.max(c.z, r.z), 5, '#e8f1fb', { up: 160, spread: 120, size: 3 });
+          this.emitAt(laneX(c.lane), c.y, Math.max(coinZ(c, r.z), r.z), 5, '#e8f1fb', { up: 160, spread: 120, size: 3 });
           break;
         }
         case 'power':
           audio.sfx('powerup');
           this.say(`${POWER_NAMES[e.kind]}!`, POWER_COLORS[e.kind]);
           this.emitAt(r.x, r.y + 1, r.z + 0.5, 24, POWER_COLORS[e.kind], { up: 260, spread: 220, size: 4 });
-          if (e.kind === 'jetpack') audio.sfx('whoosh');
+          if (e.kind === 'jetpack' || e.kind === 'pogo') audio.sfx('whoosh');
+          if (e.kind === 'pogo') audio.sfx('jump');
           break;
         case 'jetpackEnd':
           this.say('Landeanflug …', POWER_COLORS.jetpack);
           break;
+        case 'pogoEnd':
+          this.say('Landeanflug …', POWER_COLORS.pogo);
+          break;
+        case 'gift': {
+          audio.sfx('unlock');
+          const it = e.item;
+          this.say(`Geschenk: ${POWER_NAMES[it.kind]}!`, POWER_COLORS[it.kind]);
+          this.emitAt(laneX(it.lane), it.y, it.z, 26, POWER_COLORS[it.kind], { up: 260, spread: 200, size: 4 });
+          break;
+        }
+        case 'hover':
+          audio.sfx('powerup');
+          audio.sfx('whoosh');
+          this.say('Hoverboard!', POWER_COLORS.hover);
+          this.emitAt(r.x, r.y + 0.1, r.z + 0.3, 30, POWER_COLORS.hover, { up: 220, spread: 240, size: 4 });
+          break;
+        case 'hoverBreak': {
+          audio.sfx('crash');
+          audio.sfx('hit');
+          this.flash = 0.6;
+          this.flashColor = '61,245,255';
+          this.shake = Math.max(this.shake, 0.4);
+          this.boardBroke = this.t;
+          const o = e.obstacle;
+          this.emitAt(laneX(o.lane), 1, Math.max(frontAt(o, r.z), r.z + 0.5), 20, '#ffd27a', { up: 300, spread: 240, size: 4 });
+          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 26, POWER_COLORS.hover, { up: 340, spread: 300, size: 5 });
+          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 16, '#ff4fd8', { up: 300, spread: 260, size: 4 });
+          this.say('Hoverboard zerbrochen!', POWER_COLORS.hover);
+          break;
+        }
         case 'zone': {
           audio.sfx('unlock');
           audio.playMusic(musicAt(r.z));
@@ -718,7 +846,8 @@ export class DashScene implements Scene {
       const k = c.pull > 0 ? c.pull * c.pull : 0;
       const x = lerp(laneX(c.lane), r.x, k);
       const y = lerp(c.y, r.y + 1, k);
-      const z = k > 0 ? lerp(c.z, r.z + 0.3, k) : c.z;
+      const cz = coinZ(c, r.z);
+      const z = k > 0 ? lerp(cz, r.z + 0.3, k) : cz;
       if (z < n + 0.2) continue;
       const fade = c.born !== undefined ? clamp01(c.born * 3) : 1;
       add(x - 0.35, x + 0.35, y - 0.35, y + 0.35, z - 0.05, z + 0.05, () => {
@@ -729,7 +858,11 @@ export class DashScene implements Scene {
     for (const p of sim.powers) {
       if (p.taken) continue;
       const x = laneX(p.lane);
-      add(x - 0.5, x + 0.5, p.y - 0.5, p.y + 0.5, p.z - 0.1, p.z + 0.1, () => drawPowerAt(ctx, v, p.kind, x, p.y, p.z, this.t), true);
+      const fade = p.born !== undefined ? clamp01(p.born * 4) : 1;
+      add(x - 0.5, x + 0.5, p.y - 0.5, p.y + 0.5, p.z - 0.1, p.z + 0.1, () => {
+        if (fade < 1) ctx.globalAlpha *= fade;
+        drawPowerAt(ctx, v, p.kind, x, p.y, p.z, this.t);
+      }, true);
     }
     add(r.x - 0.42, r.x + 0.42, r.y, r.y + DASH.runnerH, r.z - 0.25, r.z + 0.25, () => this.drawRunner(ctx, v), true);
 
@@ -821,20 +954,39 @@ export class DashScene implements Scene {
     const id = this.app.save.dash.selected;
     const k = kAt(v, r.z);
     const sx = px(v, r.x, r.z);
-    const sy = py(v, r.y, r.z);
     const ground = this.groundBelow();
+    const board = sim.active.hover > 0;
+    const jet = sim.active.jetpack > 0;
+    const jetGlide = !jet && r.glide && sim.lastRide === 'jetpack';
+    const pogo = sim.pogo || (r.glide && sim.lastRide === 'pogo');
+    // the hoverboard floats a little above the ground (looks only)
+    const floatY = board && !jet && !pogo ? HOVER_LIFT : 0;
+    const sy = py(v, r.y + floatY, r.z);
     drawShadow(ctx, v, r.x, ground, r.z, 1.1, 1 - clamp01((r.y - ground) / 5));
     const height = DASH.runnerH * k;
     const dir = r.lane - r.fromLane;
     const lean = dir * Math.sin(r.switchT * Math.PI) * 0.9;
-    const flying = sim.active.jetpack > 0 || r.glide;
-    const pose = this.state === 'ready' ? 'idle' : r.roll > 0 ? 'roll' : !r.grounded ? 'jump' : 'run';
-    const springs = sim.active.jump > 0 && pose !== 'roll';
+    const flying = jet || jetGlide;
+    const pose =
+      this.state === 'ready'
+        ? 'idle'
+        : jet
+          ? 'fly'
+          : pogo
+            ? 'pogo'
+            : r.roll > 0
+              ? 'roll'
+              : !r.grounded
+                ? 'jump'
+                : board
+                  ? 'board'
+                  : 'run';
+    const springs = sim.active.jump > 0 && (pose === 'run' || pose === 'jump' || pose === 'idle');
     const lift = springs ? height * 0.1 : 0;
     const phase = this.state === 'ready' ? this.t * 4 : r.z * 1.15;
     const dead = sim.over !== null;
     // a short blink while protected after a landing
-    const blink = sim.safe > 0 && !flying && !dead && Math.sin(this.t * 30) > 0.3;
+    const blink = sim.safe > 0 && !flying && !pogo && !dead && Math.sin(this.t * 30) > 0.3;
     ctx.save();
     if (blink) ctx.globalAlpha *= 0.55;
     if (dead && sim.over === 'crash') {
@@ -847,6 +999,9 @@ export class DashScene implements Scene {
       const pulse = 0.75 + 0.25 * Math.sin(this.t * 6);
       drawGlow(ctx, sx, sy - height * 0.5, height * 0.75 * pulse, 'rgba(255,194,26,0.35)');
     }
+    if (board && pose !== 'fly' && pose !== 'pogo') this.drawHoverboard(ctx, v, r.x, r.y + floatY, r.z);
+    if (this.boardBroke >= 0 && this.t - this.boardBroke < 0.6) this.drawBoardShards(ctx, sx, sy, height, this.t - this.boardBroke);
+    if (pose === 'pogo') this.drawPogoStick(ctx, sx, sy, height, lean, r.vy);
     if (springs) this.drawSprings(ctx, sx, sy, height, pose, phase, lean);
     drawRunner(ctx, id, sx, sy - lift, height, {
       phase,
@@ -856,7 +1011,9 @@ export class DashScene implements Scene {
       spin: r.z * 1.3,
       t: this.t,
     });
-    if (flying) this.drawJetpack(ctx, sx, sy - lift, height, lean);
+    if (pose === 'pogo') this.drawPogoPegs(ctx, sx, sy, height, lean);
+    if (jet) this.drawJetpackFly(ctx, sx, sy, height, lean);
+    else if (jetGlide) this.drawJetpack(ctx, sx, sy - lift, height, lean);
     if (sim.active.magnet > 0) this.drawMagnetHands(ctx, sx, sy - lift, height, pose, phase, lean);
     ctx.restore();
     const cy = sy - lift - height * (pose === 'roll' ? 0.25 : 0.5);
@@ -962,7 +1119,16 @@ export class DashScene implements Scene {
     for (const side of [-1, 1]) {
       let hx: number;
       let hy: number;
-      if (pose === 'roll') {
+      if (pose === 'fly') {
+        hx = side * 10;
+        hy = -72 - (side > 0 ? 2 : 0);
+      } else if (pose === 'pogo') {
+        hx = side * 21;
+        hy = -53;
+      } else if (pose === 'board') {
+        hx = side * 37;
+        hy = -61 + Math.sin(this.t * 3 + side) * 3;
+      } else if (pose === 'roll') {
         hx = side * 14;
         hy = -22;
       } else if (tucked) {
@@ -1029,7 +1195,7 @@ export class DashScene implements Scene {
     ctx.fillRect(-1.5, -74, 3, 3);
     // flames out of the nozzles
     const f = 0.8 + Math.sin(this.t * 40) * 0.2;
-    const len = (on ? 38 : 16) * f;
+    const len = (on ? 52 : 24) * f;
     for (const side of [-1, 1]) {
       const x = side * 9;
       ctx.save();
@@ -1052,11 +1218,214 @@ export class DashScene implements Scene {
     ctx.restore();
   }
 
+  /**
+   * Jetpack in the flight pose: the tanks lie on the flat back, the nozzles point back to the camera.
+   * Two big flickering exhaust plumes with a white-hot core.
+   */
+  private drawJetpackFly(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, lean: number): void {
+    const s = height / 100;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    // plumes first (they come towards us, below the hips on the screen), then the tanks over them
+    for (const side of [-1, 1]) {
+      const x = side * 8;
+      const f = 0.85 + Math.sin(this.t * 37 + side * 1.9) * 0.1 + Math.sin(this.t * 61 + side) * 0.07;
+      const len = 62 * f;
+      const w = 8.5 + Math.sin(this.t * 23 + side) * 1.2;
+      const y0 = -22;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, x, y0 + len * 0.4, 40, 'rgba(255,110,30,0.55)');
+      drawGlow(ctx, x, y0 + 6, 18, 'rgba(255,230,160,0.8)');
+      ctx.restore();
+      const layers: Array<[string, number, number]> = [
+        ['rgba(255,80,20,0.9)', 1, 1],
+        ['#ffb02e', 0.66, 0.78],
+        ['#fff3c4', 0.34, 0.5],
+      ];
+      for (const [color, wk, lk] of layers) {
+        const ww = w * wk;
+        const ll = len * lk;
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(x - ww * 0.65, y0);
+        ctx.bezierCurveTo(x - ww * 1.25, y0 + ll * 0.35, x - ww * 0.7, y0 + ll * 0.75, x + Math.sin(this.t * 29 + side) * 2, y0 + ll);
+        ctx.bezierCurveTo(x + ww * 0.7, y0 + ll * 0.75, x + ww * 1.25, y0 + ll * 0.35, x + ww * 0.65, y0);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // tanks on the back (seen from above: short and rounded), with a frame and the status light
+    for (const side of [-1, 1]) {
+      const x = side * 8;
+      const g = ctx.createLinearGradient(x - 6, 0, x + 6, 0);
+      g.addColorStop(0, '#ff8a5a');
+      g.addColorStop(0.5, '#ffb08a');
+      g.addColorStop(1, '#c2401e');
+      fillRoundRect(ctx, x - 6, -42, 12, 17, 6, g);
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillRect(x - 4, -39, 2, 10);
+      fillRoundRect(ctx, x - 5, -27, 10, 5, 2, '#3a3f4a');
+      drawCircle(ctx, x, -23, 3.2, '#1b1e24');
+    }
+    fillRoundRect(ctx, -3.5, -41, 7, 14, 3, '#3a3f4a');
+    ctx.fillStyle = Math.sin(this.t * 8) > 0 ? '#7cff4d' : '#2f6b1a';
+    ctx.fillRect(-1.5, -38, 3, 3);
+    ctx.restore();
+  }
+
+  /** The hoverboard under the feet: a glowing deck with thrusters, drawn in the world. */
+  private drawHoverboard(ctx: CanvasRenderingContext2D, v: View, x: number, y: number, z: number): void {
+    const z0 = z - 0.6;
+    const z1 = z + 0.8;
+    if (z0 < nearZ(v)) return;
+    const hw = 0.34;
+    const left = this.sim.active.hover;
+    const fading = left < 3 && Math.sin(this.t * 16) > 0;
+    const bob = Math.sin(this.t * 5) * 0.03;
+    const yy = y - 0.08 + bob;
+    const P = (dx: number, dz: number, dy = 0): [number, number] => [px(v, x + dx, z + dz), py(v, yy + dy, z + dz)];
+    ctx.save();
+    // glow on the ground below
+    ctx.globalCompositeOperation = 'lighter';
+    const [gx, gy] = P(0, 0.1, -(yy - this.groundBelow()));
+    drawGlow(ctx, gx, gy, kAt(v, z) * 0.9, fading ? 'rgba(61,245,255,0.18)' : 'rgba(61,245,255,0.38)');
+    ctx.globalCompositeOperation = 'source-over';
+    // deck: a rounded board, the nose points forward
+    const outline = (inset: number, dy: number): void => {
+      const w = hw - inset;
+      const a = P(-w, z0 - z + inset, dy);
+      const b = P(w, z0 - z + inset, dy);
+      const c = P(w * 0.8, z1 - z - 0.25 - inset, dy);
+      const tip = P(0, z1 - z - inset, dy);
+      const d = P(-w * 0.8, z1 - z - 0.25 - inset, dy);
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.quadraticCurveTo(P(w, z1 - z - 0.5, dy)[0], P(w, z1 - z - 0.5, dy)[1], c[0], c[1]);
+      ctx.quadraticCurveTo(P(w * 0.4, z1 - z, dy)[0], P(w * 0.4, z1 - z, dy)[1], tip[0], tip[1]);
+      ctx.quadraticCurveTo(P(-w * 0.4, z1 - z, dy)[0], P(-w * 0.4, z1 - z, dy)[1], d[0], d[1]);
+      ctx.quadraticCurveTo(P(-w, z1 - z - 0.5, dy)[0], P(-w, z1 - z - 0.5, dy)[1], a[0], a[1]);
+      ctx.closePath();
+    };
+    // underside edge (thickness) and the deck
+    outline(0, -0.07);
+    ctx.fillStyle = '#0d1226';
+    ctx.fill();
+    outline(0, 0);
+    const [ax, ay] = P(0, z0 - z);
+    const [bx2, by2] = P(0, z1 - z);
+    const g = ctx.createLinearGradient(ax, ay, bx2, by2);
+    g.addColorStop(0, '#1b2440');
+    g.addColorStop(1, '#2c3a6a');
+    ctx.fillStyle = g;
+    ctx.fill();
+    // glowing rails and stripe
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = fading ? 'rgba(61,245,255,0.4)' : POWER_COLORS.hover;
+    ctx.lineWidth = Math.max(1.5, kAt(v, z) * 0.035);
+    outline(0.03, 0.005);
+    ctx.stroke();
+    const [s0x, s0y] = P(0, z0 - z + 0.15, 0.01);
+    const [s1x, s1y] = P(0, z1 - z - 0.2, 0.01);
+    ctx.strokeStyle = '#ff4fd8';
+    ctx.lineWidth = Math.max(1.5, kAt(v, z) * 0.05);
+    ctx.beginPath();
+    ctx.moveTo(s0x, s0y);
+    ctx.lineTo(s1x, s1y);
+    ctx.stroke();
+    // thrusters at the back
+    for (const side of [-1, 1]) {
+      const [tx, ty] = P(side * hw * 0.6, z0 - z + 0.05, -0.08);
+      const flick = 0.8 + Math.sin(this.t * 40 + side) * 0.2;
+      drawGlow(ctx, tx, ty, kAt(v, z0) * 0.22 * flick, 'rgba(255,79,216,0.8)');
+    }
+    ctx.restore();
+    ctx.restore();
+  }
+
+  /** Pieces of the broken hoverboard flying away. */
+  private drawBoardShards(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, age: number): void {
+    const s = height / 100;
+    const a = 1 - age / 0.6;
+    ctx.save();
+    ctx.globalAlpha *= a;
+    for (let i = 0; i < 6; i++) {
+      const dir = (i / 6) * Math.PI * 2 + 0.4;
+      const d = age * (90 + i * 14);
+      const x = sx + Math.cos(dir) * d * s * 1.4;
+      const y = sy + Math.sin(dir) * d * s * 0.5 - age * 60 * s + age * age * 300 * s;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(age * (8 + i));
+      fillRoundRect(ctx, -9 * s, -2.5 * s, 18 * s, 5 * s, 2 * s, i % 2 === 0 ? '#2c3a6a' : POWER_COLORS.hover);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  /** The pogo stick behind the runner: handlebar, pole, spring and rubber foot. */
+  private drawPogoStick(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, lean: number, vy: number): void {
+    const s = height / 100;
+    // the spring squashes when the stick comes down and stretches on the way up
+    const squash = clamp(1 - vy * 0.035, 0.6, 1.35);
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    ctx.lineCap = 'round';
+    // handlebar with grips (the hands hold them)
+    ctx.strokeStyle = '#c9ced8';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-23, -56);
+    ctx.lineTo(23, -56);
+    ctx.moveTo(0, -56);
+    ctx.lineTo(0, 4);
+    ctx.stroke();
+    for (const side of [-1, 1]) fillRoundRect(ctx, side * 21 - 4, -60, 8, 8, 3, POWER_COLORS.pogo);
+    // spring and foot
+    const top = 4;
+    const len = 18 * squash;
+    ctx.strokeStyle = POWER_COLORS.pogo;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) ctx.lineTo(i % 2 === 0 ? -5 : 5, top + (len * i) / 8);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.strokeStyle = '#c9ced8';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(0, top + len);
+    ctx.lineTo(0, top + len + 8);
+    ctx.stroke();
+    fillRoundRect(ctx, -5, top + len + 7, 10, 6, 3, '#2a2e36');
+    ctx.restore();
+  }
+
+  /** Foot pegs of the pogo stick, drawn over the shoes' edges. */
+  private drawPogoPegs(ctx: CanvasRenderingContext2D, sx: number, sy: number, height: number, lean: number): void {
+    const s = height / 100;
+    ctx.save();
+    ctx.translate(sx, sy);
+    ctx.scale(s, s);
+    if (lean) ctx.rotate(lean * 0.22);
+    fillRoundRect(ctx, -19, 1, 38, 4.5, 2, '#3a3f4a');
+    fillRoundRect(ctx, -19, 1, 38, 1.6, 0.8, '#9aa3b2');
+    ctx.restore();
+  }
+
   private drawSpeedLines(ctx: CanvasRenderingContext2D): void {
     const speed = this.sim.speed;
-    const flying = this.sim.active.jetpack > 0;
+    const flying = this.sim.airRide;
     if (this.state !== 'playing' || (speed < 19 && !flying)) return;
-    const a = flying ? 0.4 : clamp01((speed - 19) / 10) * 0.35;
+    // the faster, the more visible (keeps growing a little beyond the old top speed)
+    const a = flying ? 0.4 : clamp01((speed - 19) / 10) * 0.35 + clamp01((speed - 29) / 25) * 0.25;
     ctx.strokeStyle = `rgba(255,255,255,${a})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1168,7 +1537,8 @@ export class DashScene implements Scene {
     fillRoundRect(ctx, 95, 150, W - 190, 56, 18, 'rgba(6,16,28,0.62)');
     drawText(ctx, `🏆 Rekord: ${save.best}`, W / 2, 179, { size: 26, weight: 900, color: '#ffe27a' });
     const pulse = 1 + Math.sin(this.t * 5) * 0.05;
-    fillRoundRect(ctx, 40, 218, W - 80, 168, 24, 'rgba(6,16,28,0.62)');
+    const board = ownsHoverboard(save);
+    fillRoundRect(ctx, 40, 218, W - 80, board ? 198 : 168, 24, 'rgba(6,16,28,0.62)');
     drawText(ctx, this.app.isTouch ? 'Wischen zum Loslaufen' : 'Taste drücken zum Loslaufen', W / 2, 248, {
       size: 22 * pulse,
       weight: 900,
@@ -1185,11 +1555,12 @@ export class DashScene implements Scene {
           ['↑ / W / Leertaste', 'Springen'],
           ['↓ / S', 'Rollen (kurz, auch in der Luft)'],
         ];
+    if (board) rows.push(this.app.isTouch ? ['2× tippen', 'Hoverboard (1× pro Lauf)'] : ['H', 'Hoverboard (1× pro Lauf)']);
     rows.forEach(([key, what], i) => {
       drawText(ctx, key, 150, 288 + i * 30, { size: 16, weight: 900, align: 'right', color: '#9fe8ff' });
       drawText(ctx, what, 164, 288 + i * 30, { size: 16, weight: 700, align: 'left' });
     });
-    drawText(ctx, 'Hinter dir: die Wach-Drohne!', W / 2, 372, { size: 14, weight: 700, color: '#ffb4a8' });
+    drawText(ctx, 'Hinter dir: die Wach-Drohne!', W / 2, board ? 402 : 372, { size: 14, weight: 700, color: '#ffb4a8' });
   }
 
   private drawPause(ctx: CanvasRenderingContext2D): void {

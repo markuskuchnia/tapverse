@@ -126,6 +126,8 @@ export class App implements AppContext {
         e.preventDefault();
         this.audio.unlock();
         if (!e.repeat) this.scene?.onKey?.(dir, true);
+      } else if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        this.scene?.onKeyCode?.(e.code);
       }
     });
     window.addEventListener('keyup', (e) => {

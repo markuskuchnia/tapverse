@@ -4,10 +4,12 @@
  */
 import { DASH } from './config';
 import {
+  GIFT_KINDS,
   POWER_KINDS,
   frontAt,
   hasSurface,
   newRunner,
+  pogoHeight,
   pushAction,
   runnerLane,
   speedAt,
@@ -40,6 +42,12 @@ export type SimEvent =
   | { type: 'coin'; coin: Coin }
   | { type: 'power'; kind: PowerKind; item: PowerItem }
   | { type: 'jetpackEnd' }
+  | { type: 'pogoEnd' }
+  /** A power-up appeared as a gift after a pogo stick landing. */
+  | { type: 'gift'; item: PowerItem }
+  | { type: 'hover' }
+  /** The hoverboard took a crash and broke. */
+  | { type: 'hoverBreak'; obstacle: Obstacle }
   | { type: 'zone'; zone: number };
 
 export type EndReason = 'crash' | 'caught';
@@ -52,11 +60,14 @@ export interface RunStats {
   jetpacks: number;
   roofs: number;
   shields: number;
+  pogos: number;
   /** Longest distance without a stumble. */
   clean: number;
 }
 
 const COIN_FLY_Y = DASH.flyY + 0.9;
+/** Coins along the pogo stick bounces: a little above the feet. */
+const COIN_POGO_Y = 0.75;
 
 export class DashSim {
   readonly runner: Runner;
@@ -65,8 +76,8 @@ export class DashSim {
   readonly powers: PowerItem[] = [];
   /** Knocked-over hurdles and smashed obstacles, with the time it happened. */
   readonly broken = new Map<Obstacle, number>();
-  readonly active: Record<PowerKind, number> = { magnet: 0, jump: 0, shield: 0, double: 0, jetpack: 0 };
-  readonly stats: RunStats = { jumps: 0, rolls: 0, powers: 0, jetpacks: 0, roofs: 0, shields: 0, clean: 0 };
+  readonly active: Record<PowerKind, number> = { magnet: 0, jump: 0, shield: 0, double: 0, jetpack: 0, pogo: 0, hover: 0 };
+  readonly stats: RunStats = { jumps: 0, rolls: 0, powers: 0, jetpacks: 0, roofs: 0, shields: 0, pogos: 0, clean: 0 };
   events: SimEvent[] = [];
   score = 0;
   coinsRun = 0;
@@ -83,6 +94,15 @@ export class DashSim {
   private cleanFrom: number;
   /** Lane chosen for a safe landing after a jetpack flight (null = no landing going on). */
   private landLane: number | null = null;
+  /** Pogo stick: time since the start and the height it started from. */
+  private pogoT = 0;
+  private pogoY0 = 0;
+  /** After a pogo landing a power-up appears right ahead. */
+  private giftDue = false;
+  /** The hoverboard can be used once per run. */
+  hoverUsed = false;
+  /** The last ride in the air (the glide down afterwards belongs to it; for the looks). */
+  lastRide: 'jetpack' | 'pogo' | null = null;
 
   constructor(seed: number, startZ = 0) {
     this.runner = newRunner(startZ, 0);
@@ -113,6 +133,25 @@ export class DashSim {
     return this.active.jetpack > 0;
   }
 
+  /** On the pogo stick (in the air, high above everything). */
+  get pogo(): boolean {
+    return this.active.pogo > 0;
+  }
+
+  /** Jetpack or pogo stick: up in the air, nothing can be hit. */
+  get airRide(): boolean {
+    return this.flying || this.pogo;
+  }
+
+  /** Activates the bought hoverboard (once per run). Returns false if that is not possible now. */
+  activateHover(): boolean {
+    if (this.over || this.hoverUsed) return false;
+    this.hoverUsed = true;
+    this.active.hover = DASH.powerTime.hover;
+    this.events.push({ type: 'hover' });
+    return true;
+  }
+
   /** The drone is close behind: at the start and after a stumble. */
   get chaserClose(): boolean {
     return this.time < DASH.introChase || this.sinceStumble < DASH.stumbleWindow;
@@ -129,8 +168,14 @@ export class DashSim {
     this.sinceStumble += dt;
     this.safe = Math.max(0, this.safe - dt);
     const wasFlying = this.active.jetpack > 0;
+    const wasPogo = this.active.pogo > 0;
     for (const k of POWER_KINDS) this.active[k] = Math.max(0, this.active[k] - dt);
-    if (wasFlying && this.active.jetpack === 0) this.startLanding();
+    if (wasFlying && this.active.jetpack === 0) this.startLanding('jetpackEnd');
+    if (wasPogo && this.active.pogo === 0) {
+      this.startLanding('pogoEnd');
+      this.giftDue = true;
+    }
+    if (this.pogo) this.pogoT += dt;
 
     this.gen.fill(this.genTarget(), this);
 
@@ -147,7 +192,17 @@ export class DashSim {
 
     const prevZ = r.z;
     const wasGliding = r.glide;
-    const res = stepRunner(r, this.solid, { speed: this.speed, superJump: this.active.jump > 0, fly: this.flying }, dt);
+    const res = stepRunner(
+      r,
+      this.solid,
+      {
+        speed: this.speed,
+        superJump: this.active.jump > 0,
+        fly: this.flying,
+        rideY: this.pogo ? pogoHeight(this.pogoT, this.pogoY0) : undefined,
+      },
+      dt,
+    );
     this.score += (r.z - prevZ) * this.multiplier;
 
     if (res.jumped) {
@@ -167,8 +222,9 @@ export class DashSim {
         this.landLane = null;
       }
       this.events.push({ type: 'land', speed: res.landSpeed, y: res.landY });
+      if (this.giftDue) this.spawnGift(res.landY);
     }
-    const protectedNow = this.safe > 0 || this.flying || wasGliding;
+    const protectedNow = this.safe > 0 || this.airRide || wasGliding;
     if (res.tripped) {
       this.broken.set(res.tripped, this.time);
       if (protectedNow) this.events.push({ type: 'smash', obstacle: res.tripped });
@@ -179,14 +235,19 @@ export class DashSim {
       if (!protectedNow) this.stumble();
     }
     if (res.crashed) {
-      if (this.active.shield > 0 || protectedNow) {
+      if (this.active.shield > 0 || this.active.hover > 0 || protectedNow) {
         if (protectedNow) {
           this.events.push({ type: 'smash', obstacle: res.crashed });
-        } else {
+        } else if (this.active.shield > 0) {
           this.events.push({ type: 'shield', obstacle: res.crashed });
           this.stats.shields++;
           this.active.shield = 0;
           this.safe = 0.8;
+        } else {
+          // the hoverboard takes the crash and breaks, the runner keeps running
+          this.events.push({ type: 'hoverBreak', obstacle: res.crashed });
+          this.active.hover = 0;
+          this.safe = DASH.hoverSafe;
         }
         this.broken.set(res.crashed, this.time);
         this.dropCoins(res.crashed);
@@ -232,6 +293,7 @@ export class DashSim {
   private startFlight(): void {
     const r = this.runner;
     this.stats.jetpacks++;
+    this.lastRide = 'jetpack';
     this.landLane = null;
     r.roll = 0;
     r.rollHold = false;
@@ -253,6 +315,50 @@ export class DashSim {
     }
   }
 
+  // ------------------------------------------------------------ pogo stick
+
+  private startPogo(): void {
+    const r = this.runner;
+    this.stats.pogos++;
+    this.lastRide = 'pogo';
+    this.landLane = null;
+    this.giftDue = false;
+    this.pogoT = 0;
+    this.pogoY0 = r.y;
+    r.roll = 0;
+    r.rollHold = false;
+    r.buffered = null;
+    // a coin trail along the bounces, snaking between the lanes
+    const v = this.speed;
+    let lane = runnerLane(r);
+    let hold = 0;
+    for (let t = DASH.pogoRise * 0.7; t < DASH.powerTime.pogo - 0.4; t += 2.2 / v) {
+      const z = r.z + v * t;
+      this.coins.push({ lane, z, y: pogoHeight(t, r.y) + COIN_POGO_Y, taken: false, pull: 0, born: 0 });
+      if (++hold > 8 && Math.random() < 0.16) {
+        const next = lane + (lane === 0 ? (Math.random() < 0.5 ? -1 : 1) : -Math.sign(lane));
+        lane = Math.max(-1, Math.min(1, next));
+        hold = 0;
+      }
+    }
+  }
+
+  /** After a pogo landing: a random power-up appears right ahead in the runner's lane. */
+  private spawnGift(groundY: number): void {
+    this.giftDue = false;
+    const r = this.runner;
+    const item: PowerItem = {
+      kind: GIFT_KINDS[Math.floor(Math.random() * GIFT_KINDS.length)],
+      lane: runnerLane(r),
+      z: r.z + Math.max(7, this.speed * 0.5),
+      y: groundY + 1,
+      taken: false,
+      born: 0,
+    };
+    this.powers.push(item);
+    this.events.push({ type: 'gift', item });
+  }
+
   /** Is a lane free for landing around z? Small things or bars there, or an oncoming vehicle, make it unsafe. */
   laneSafeAt(lane: number, z: number): boolean {
     for (const o of this.obstacles) {
@@ -268,13 +374,13 @@ export class DashSim {
     return true;
   }
 
-  private startLanding(): void {
+  private startLanding(event: 'jetpackEnd' | 'pogoEnd'): void {
     const r = this.runner;
     const landZ = r.z + this.speed * DASH.flyDescend;
     const here = r.lane;
     const order = [here, here - 1, here + 1, here - 2, here + 2].filter((l) => l >= -1 && l <= 1);
     this.landLane = order.find((l) => this.laneSafeAt(l, landZ)) ?? here;
-    this.events.push({ type: 'jetpackEnd' });
+    this.events.push({ type: event });
   }
 
   private steerToLanding(): void {
@@ -305,12 +411,14 @@ export class DashSim {
       }
     }
     for (const p of this.powers) {
+      if (p.born !== undefined) p.born += dt;
       if (p.taken || !touches(r, p.lane, p.z, p.y)) continue;
-      if (p.kind === 'jetpack' && this.flying) continue;
+      if ((p.kind === 'jetpack' || p.kind === 'pogo') && (this.airRide || this.landLane !== null)) continue;
       p.taken = true;
       this.stats.powers++;
       this.active[p.kind] = DASH.powerTime[p.kind];
       if (p.kind === 'jetpack') this.startFlight();
+      if (p.kind === 'pogo') this.startPogo();
       this.events.push({ type: 'power', kind: p.kind, item: p });
     }
   }

@@ -101,6 +101,7 @@ export function recordRun(save: GameSave, run: RunResult): void {
   addTo(save, 'stat-jetpacks', run.stats.jetpacks);
   addTo(save, 'stat-roofs', run.stats.roofs);
   addTo(save, 'stat-shields', run.stats.shields);
+  addTo(save, 'stat-pogos', run.stats.pogos);
   if (run.score > save.best) save.best = Math.floor(run.score);
 }
 

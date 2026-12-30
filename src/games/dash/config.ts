@@ -29,9 +29,14 @@ export const DASH = {
 
   // ---------------------------------------------------------------- speed
   speedStart: 14,
-  speedMax: 29,
-  /** Speed gain per unit of distance. Reaches the maximum after about 3750 units. */
+  /** Speed gain per unit of distance at the start (until speedBend: 14 -> 26). */
   speedGain: 0.004,
+  /** From here on the speed keeps growing without a limit, a little slower the further you get. */
+  speedBend: 3000,
+  /** Length scale of the late growth: speed = 26 + 0.004 * speedLate * ln(1 + (z - speedBend) / speedLate). */
+  speedLate: 3000,
+  /** Longest move per collision check: thinner than the thinnest obstacle, so nothing is skipped at high speed. */
+  maxStepDist: 0.2,
 
   // ---------------------------------------------------------------- runner
   runnerH: 1.7,
@@ -44,6 +49,9 @@ export const DASH = {
   /** Swipe down in the air: drop fast. */
   fastDrop: 26,
   switchTime: 0.14,
+  /** Above this speed the lane switch gets a little quicker (but never quicker than switchMin). */
+  switchRefSpeed: 29,
+  switchMin: 0.1,
   /** A roll (dive) lasts this long, then the runner stands up by itself. */
   rollTime: 0.65,
   /** After a roll the next roll can start only after this pause. */
@@ -66,6 +74,24 @@ export const DASH = {
   flyDescend: 0.9,
   /** No crash for this long after landing with the jetpack. */
   landSafe: 1.6,
+
+  // ---------------------------------------------------------------- pogo stick (Sprungstab)
+  /** Highest point of the feet on the pogo stick (higher than spring shoes, below tunnel ceilings). */
+  pogoTop: 5.9,
+  /** Lowest point of the bounces up there. */
+  pogoLow: 4.7,
+  /** Rising from the ground to the first top takes this long. */
+  pogoRise: 0.9,
+  /** One bounce up there takes this long. */
+  pogoBounce: 1.15,
+
+  // ---------------------------------------------------------------- hoverboard
+  /** Price in the shop (silver coins, bought once). */
+  hoverPrice: 800,
+  /** Two taps within this time activate the hoverboard. */
+  doubleTap: 0.32,
+  /** No crash for this long after the hoverboard broke. */
+  hoverSafe: 1.2,
 
   // ---------------------------------------------------------------- obstacles
   vehicleH: 2.6,
@@ -95,7 +121,7 @@ export const DASH = {
   coinReachZ: 0.9,
   coinReachY: 1.3,
   magnetRange: 16,
-  powerTime: { magnet: 10, jump: 10, shield: 20, double: 15, jetpack: 7.5 },
+  powerTime: { magnet: 10, jump: 10, shield: 20, double: 15, jetpack: 7.5, pogo: 7, hover: 30 },
   /** Extra points per coin (times the multiplier). */
   coinScore: 5,
   /** Calm stretch at the start of a run. */
