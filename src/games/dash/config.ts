@@ -41,11 +41,18 @@ export const DASH = {
   // ---------------------------------------------------------------- runner
   runnerH: 1.7,
   rollH: 0.75,
-  gravity: 34,
-  /** Jump: about 1.55 units high, 0.6 s in the air. */
-  jumpV: 10.3,
-  /** Spring shoes: about 4 units high, almost 1 s in the air. */
-  superJumpV: 16.5,
+  gravity: 30,
+  /** Jump: about 2.1 units high, 0.75 s in the air (long enough for the wide gaps between the mini trains). */
+  jumpV: 11.2,
+  /** Spring shoes: about 4 units high, about 1 s in the air. */
+  superJumpV: 15.5,
+  /**
+   * Double jump: only while in the air above an obstacle (or just off its top), once per jump.
+   * About 1.5 units higher from where it starts. Never needed: the track can always be done without it.
+   */
+  doubleJumpV: 9.5,
+  /** The double jump counts as "above an obstacle" from this far before its front to this far after its end. */
+  doubleJumpReach: 0.8,
   /** Swipe down in the air: drop fast. */
   fastDrop: 26,
   switchTime: 0.14,
@@ -86,12 +93,16 @@ export const DASH = {
   pogoBounce: 1.15,
 
   // ---------------------------------------------------------------- hoverboard
-  /** Price in the shop (silver coins, bought once). */
+  /** Price of one hoverboard in the shop (silver coins). Boards are used up: buy as many as you like. */
   hoverPrice: 800,
+  /** Players who owned the old hoverboard (bought once, then once per run) get this many boards once. */
+  hoverCompensation: 3,
   /** Two taps within this time activate the hoverboard. */
   doubleTap: 0.32,
   /** No crash for this long after the hoverboard broke. */
   hoverSafe: 1.2,
+  /** After a hoverboard broke, the next one can be started only after this pause. */
+  hoverLock: 1,
 
   // ---------------------------------------------------------------- special abilities of the hero runners
   /** No crash for this long after an extra life was used. */
@@ -122,10 +133,13 @@ export const DASH = {
       { kind: 'score', charges: 3, first: 15, every: 40, duration: 10, mult: 5 },
       { kind: 'life', charges: 1, first: 0, every: 0 },
     ],
-    stella: [
+    // Stella is the cheapest hero (18.000): one short double points boost per run
+    stella: [{ kind: 'score', charges: 1, first: 20, every: 0, duration: 8, mult: 2 }],
+    papafrita: [
       { kind: 'shield', charges: 1, first: 0.5, every: 0 },
       { kind: 'score', charges: 4, first: 12, every: 35, duration: 12, mult: 6 },
       { kind: 'life', charges: 2, first: 0, every: 0 },
+      { kind: 'jump', charges: 2, first: 30, every: 60, duration: 10 },
     ],
   },
 

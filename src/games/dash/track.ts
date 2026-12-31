@@ -33,6 +33,15 @@ const LATE_DIFFICULTY = 12000;
 const HOP_FROM = 350;
 /** Pogo sticks start after this distance. */
 const POGO_FROM = 700;
+/** Air time of a normal jump (seconds). */
+const AIR_TIME = (2 * DASH.jumpV) / DASH.gravity;
+/** Roof hopping: one roof plus the gap before the next one take this long to run (a little more than a jump). */
+const HOP_CYCLE = AIR_TIME * 1.03;
+/** Gap between two mini trains, in seconds of running (times 1.5 in the world: 0.45 to 0.7 s). */
+const HOP_GAP_MIN = 0.3;
+const HOP_GAP_MAX = 0.47;
+/** Length of a mini train in the world, in seconds of running. */
+const MINI_LEN = 0.55;
 /** The forced climb onto the trains starts after this distance ... */
 const CLIMB_FROM = 400;
 /** ... and comes back at the latest after this many other patterns. */
@@ -119,6 +128,14 @@ export class TrackGen {
   /** A coin on an oncoming train: it moves with the train (z = where the runner meets it). */
   private movingCoin(lane: number, z: number, y: number): void {
     this.out.coins.push({ lane, z, y, taken: false, pull: 0, moving: true });
+  }
+
+  /** Three coins in an arc over the gap before a mini train (moving with the trains): they show the jump. */
+  private gapCoins(lane: number, meet: number, gap: number, v: number): void {
+    for (const k of [-0.32, 0, 0.32]) {
+      const dt = (k * gap) / v;
+      this.movingCoin(lane, meet - gap * 0.5 + k * gap, DASH.vehicleH + COIN_Y + 1.3 - (DASH.gravity * dt * dt) / 2);
+    }
   }
 
   private coinLine(lane: number, z0: number, z1: number, y = COIN_Y, step = 2): void {
@@ -418,6 +435,19 @@ export class TrackGen {
   }
 
   /**
+   * One oncoming mini train for roof hopping: its length in the world, the stretch of runner positions on
+   * its roof (s) and the gap before it (in runner positions). Roof plus gap take about one jump's time in
+   * the air, so one jump from the roof reaches the next one. The gap in the world is 1.5 times the gap in
+   * runner positions (both trains drive towards the runner): about 0.6 s of running, clearly visible.
+   */
+  private miniTrain(v: number): { worldLen: number; s: number; gap: number } {
+    const worldLen = clamp(v * MINI_LEN, 7, 24) * this.r(0.85, 1.05);
+    const s = worldLen / (1 + DASH.movingRatio);
+    const gap = clamp(HOP_CYCLE * v - s, HOP_GAP_MIN * v, HOP_GAP_MAX * v);
+    return { worldLen, s, gap };
+  }
+
+  /**
    * Roof hopping: a ramp onto a short train, then many short oncoming trains, one behind the other.
    * Jump from roof to roof (sometimes into the next lane); coins lie on the roofs. The gap between two
    * trains is planned so that one jump from anywhere on a roof lands on the next one. Missing a jump
@@ -446,16 +476,14 @@ export class TrackGen {
     let usedB = false;
     const count = 3 + Math.floor(d * 2.5 + this.rng() * 2);
     for (let i = 0; i < count; i++) {
-      const worldLen = clamp(v * 0.6, 7, 24) * this.r(0.85, 1.1);
-      const s = worldLen / (1 + DASH.movingRatio); // stretch of runner positions on this roof
-      const gap = clamp(0.62 * v - s, 0.17 * v, 0.36 * v);
+      const { worldLen, s, gap } = this.miniTrain(v);
       if (i > 0 && this.rng() < 0.3 + 0.25 * d) lane = lane === a ? b : a; // jump and switch
       if (lane === b) usedB = true;
       const meet = z + gap;
       this.add('vehicle', lane, meet, worldLen, true);
       this.reserve(lane, meet, worldLen);
-      // a coin high over the gap shows the jump, coins along the roof
-      this.movingCoin(lane, meet - gap * 0.5, DASH.vehicleH + COIN_Y + 1.3);
+      // coins high over the gap show the jump, coins along the roof
+      this.gapCoins(lane, meet, gap, v);
       for (let cz = meet + 0.8; cz < meet + s - 0.4; cz += 2) this.movingCoin(lane, cz, DASH.vehicleH + COIN_Y);
       z = meet + s;
     }
@@ -470,7 +498,7 @@ export class TrackGen {
           const kind = this.pick<ObstacleKind>(['hurdle', 'barrier', 'bar']);
           this.add(kind, g, hz);
           if (this.rng() < 0.4) this.coinsFor(kind, g, hz, v);
-          hz += v * this.r(0.95, 1.3);
+          hz += v * this.r(0.85, 1.15);
         }
       }
     }
@@ -523,9 +551,7 @@ export class TrackGen {
     const used = new Set<number>();
     const count = 3 + Math.floor(d * 2.5 + this.rng() * 2);
     for (let i = 0; i < count; i++) {
-      const worldLen = clamp(v * 0.6, 7, 24) * this.r(0.85, 1.1);
-      const s = worldLen / (1 + DASH.movingRatio);
-      const gap = clamp(0.62 * v - s, 0.17 * v, 0.36 * v);
+      const { worldLen, s, gap } = this.miniTrain(v);
       if (i > 0 && this.rng() < 0.35 + 0.25 * d) {
         // jump and switch: into a neighbouring lane
         lane = lane === 0 ? this.pick([-1, 1]) : 0;
@@ -534,7 +560,7 @@ export class TrackGen {
       const meet = z + gap;
       this.add('vehicle', lane, meet, worldLen, true);
       this.reserve(lane, meet, worldLen);
-      this.movingCoin(lane, meet - gap * 0.5, DASH.vehicleH + COIN_Y + 1.3);
+      this.gapCoins(lane, meet, gap, v);
       for (let cz = meet + 0.8; cz < meet + s - 0.4; cz += 2) this.movingCoin(lane, cz, DASH.vehicleH + COIN_Y);
       z = meet + s;
     }

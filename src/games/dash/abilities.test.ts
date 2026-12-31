@@ -26,7 +26,7 @@ function runEmpty(sim: DashSim, seconds: number, keep: Obstacle[] = []): void {
 
 describe('hero abilities', () => {
   it('every hero has a look, texts and an ability; normal runners have none', () => {
-    expect(HERO_IDS.length).toBe(11);
+    expect(HERO_IDS.length).toBe(12);
     for (const id of HERO_IDS) {
       expect(HEROES[id], id).toBeDefined();
       expect(abilityInfo(id), id).toBeDefined();
@@ -40,8 +40,27 @@ describe('hero abilities', () => {
     const heroes = RUNNERS.filter((r) => r.hero);
     for (let i = 1; i < heroes.length; i++) expect(heroes[i].price).toBeGreaterThan(heroes[i - 1].price);
     const power = (id: string) => abilitiesOf(id).reduce((n, p) => n + Math.min(p.charges, 5) * (p.mult ?? 1.5), 0);
-    expect(power('stella')).toBeGreaterThanOrEqual(power('kosmo'));
+    expect(power('papafrita')).toBeGreaterThan(power('kosmo'));
     expect(power('kosmo')).toBeGreaterThan(power('sami'));
+    // Stella (18.000, the cheapest hero) is weaker than Blitz-Bea (20.000): a short x2 boost is worth less
+    // than a protective bubble (which saves a whole run)
+    const worth = (id: string) =>
+      abilitiesOf(id).reduce((n, p) => n + p.charges * (p.kind === 'score' ? ((p.mult ?? 2) - 1) * (p.duration ?? 10) / 10 : p.kind === 'life' ? 3 : 1.5), 0);
+    expect(worth('stella')).toBeLessThan(worth('bea'));
+    expect(worth('papafrita')).toBeGreaterThan(worth('kosmo'));
+  });
+
+  it('Stella: 18.000, one short x2 boost; Papafrita: 1.000.000, the strongest ability (at least the old top one)', () => {
+    const heroes = RUNNERS.filter((r) => r.hero);
+    expect(heroes[0]).toMatchObject({ id: 'stella', price: 18_000 });
+    expect(heroes.at(-1)).toMatchObject({ id: 'papafrita', price: 1_000_000 });
+    expect(abilitiesOf('stella')).toEqual([{ kind: 'score', charges: 1, first: 20, every: 0, duration: 8, mult: 2 }]);
+    const pf = abilitiesOf('papafrita');
+    expect(pf.find((p) => p.kind === 'score')).toMatchObject({ charges: 4, mult: 6, duration: 12 });
+    expect(livesOf(pf)).toBe(2);
+    expect(pf.find((p) => p.kind === 'shield')).toMatchObject({ charges: 1, first: 0.5 });
+    expect(HEROES.papafrita.tier).toBe(4);
+    expect(HEROES.stella.tier).toBe(1);
   });
 
   it('only shields, spring shoes, points and lives: never anything with coins', () => {
@@ -61,7 +80,7 @@ describe('hero abilities', () => {
     expect(abilityDue(p, 1, 40)).toBe(true);
     expect(abilityDue(p, 2, 1000)).toBe(false);
     expect(abilityDue({ kind: 'life', charges: 1, first: 0, every: 0 }, 0, 50)).toBe(false);
-    expect(livesOf(abilitiesOf('stella'))).toBe(2);
+    expect(livesOf(abilitiesOf('stella'))).toBe(0);
     expect(livesOf(abilitiesOf('bea'))).toBe(0);
   });
 
@@ -128,13 +147,14 @@ describe('hero abilities', () => {
     runEmpty(sim, 2, [block(0, sim.runner.z + 6)]);
     expect(sim.over).toBe('crash');
 
+    // three bumps into the side of a train, close together
     const caught = new DashSim(9, 0, abilitiesOf('magma'));
-    caught.obstacles.length = 0;
-    const z = caught.runner.z;
-    const hurdles: Obstacle[] = [20, 40, 60].map((d) => ({ kind: 'hurdle', lane: 0, z: z + d, len: DASH.hurdleD, moving: false, style: 0 }));
+    const train: Obstacle = { kind: 'vehicle', lane: 1, z: 0, len: 100_000, moving: false, style: 0 };
     for (let i = 0; i < 120 * 6 && !caught.over; i++) {
       caught.obstacles.length = 0;
-      caught.obstacles.push(...hurdles);
+      caught.obstacles.push(train);
+      caught.powers.length = 0;
+      if ([1, 2.5, 4].some((t) => Math.abs(caught.time - t) < DT / 2)) caught.input('right');
       caught.step(DT);
     }
     // stumble, then the life lets the drone go, then a fresh stumble is only a stumble

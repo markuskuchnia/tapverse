@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultSave } from '../../core/storage';
 import { BOARD_SKINS, drawBoardSkin, findBoardSkin, ownsBoardSkin, pickedBoardSkin, sideProjector } from './boards';
-import { HOVERBOARD } from './extras';
+import { hoverStock } from './extras';
 import { chooseBoardSkin } from './shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -28,13 +28,11 @@ describe('hoverboard skins', () => {
     expect(BOARD_SKINS.map((b) => b.id)).toContain('cloud');
   });
 
-  it('can only be bought with a hoverboard, costs coins once, and is remembered as the pick', () => {
+  it('can be bought without owning a hoverboard, costs coins once, and is remembered as the pick', () => {
     const save = defaultSave().dash;
     const cloud = findBoardSkin('cloud');
     save.coins = 100_000;
-    expect(chooseBoardSkin(save, cloud)).toBe('needBoard');
-    expect(save.coins).toBe(100_000);
-    save.owned.push(HOVERBOARD.owned);
+    expect(hoverStock(save)).toBe(0);
     expect(chooseBoardSkin(save, findBoardSkin('galaxy'))).toBe('poor');
     expect(chooseBoardSkin(save, cloud)).toBe('bought');
     expect(save.coins).toBe(100_000 - cloud.price);

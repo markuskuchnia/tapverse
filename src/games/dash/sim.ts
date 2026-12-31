@@ -30,6 +30,8 @@ import { TrackGen } from './track';
 
 export type SimEvent =
   | { type: 'jump' }
+  /** A double jump above an obstacle. */
+  | { type: 'doubleJump' }
   | { type: 'land'; speed: number; y: number }
   | { type: 'roll' }
   | { type: 'switch' }
@@ -60,6 +62,9 @@ export type EndReason = 'crash' | 'caught';
 /** Counters of one run (for the quests). */
 export interface RunStats {
   jumps: number;
+  doubleJumps: number;
+  /** Hoverboards used in this run. */
+  hovers: number;
   rolls: number;
   powers: number;
   jetpacks: number;
@@ -79,10 +84,10 @@ export class DashSim {
   readonly obstacles: Obstacle[] = [];
   readonly coins: Coin[] = [];
   readonly powers: PowerItem[] = [];
-  /** Knocked-over hurdles and smashed obstacles, with the time it happened. */
+  /** Obstacles smashed while protected (shield, hoverboard, extra life, jetpack landing), with the time it happened. */
   readonly broken = new Map<Obstacle, number>();
   readonly active: Record<PowerKind, number> = { magnet: 0, jump: 0, shield: 0, double: 0, jetpack: 0, pogo: 0, hover: 0 };
-  readonly stats: RunStats = { jumps: 0, rolls: 0, powers: 0, jetpacks: 0, roofs: 0, shields: 0, pogos: 0, clean: 0 };
+  readonly stats: RunStats = { jumps: 0, doubleJumps: 0, hovers: 0, rolls: 0, powers: 0, jetpacks: 0, roofs: 0, shields: 0, pogos: 0, clean: 0 };
   events: SimEvent[] = [];
   score = 0;
   coinsRun = 0;
@@ -104,8 +109,8 @@ export class DashSim {
   private pogoY0 = 0;
   /** After a pogo landing a power-up appears right ahead. */
   private giftDue = false;
-  /** The hoverboard can be used once per run. */
-  hoverUsed = false;
+  /** After a hoverboard broke, the next one can start only when this is 0 again. */
+  hoverLock = 0;
   /** The last ride in the air (the glide down afterwards belongs to it; for the looks). */
   lastRide: 'jetpack' | 'pogo' | null = null;
   /** Special abilities of the runner and how often each part was used in this run. */
@@ -161,10 +166,18 @@ export class DashSim {
     return this.flying || this.pogo;
   }
 
-  /** Activates the bought hoverboard (once per run). Returns false if that is not possible now. */
+  /**
+   * Can a hoverboard start now? Not while one is still running, not right after one broke and not
+   * high up with the jetpack or the pogo stick. (Whether there is one in stock is the scene's business.)
+   */
+  get canHover(): boolean {
+    return !this.over && this.active.hover <= 0 && this.hoverLock <= 0 && !this.airRide;
+  }
+
+  /** Starts a hoverboard (one from the stock; several per run). Returns false if that is not possible now. */
   activateHover(): boolean {
-    if (this.over || this.hoverUsed) return false;
-    this.hoverUsed = true;
+    if (!this.canHover) return false;
+    this.stats.hovers++;
     this.active.hover = DASH.powerTime.hover;
     this.events.push({ type: 'hover' });
     return true;
@@ -185,6 +198,7 @@ export class DashSim {
     this.time += dt;
     this.sinceStumble += dt;
     this.safe = Math.max(0, this.safe - dt);
+    this.hoverLock = Math.max(0, this.hoverLock - dt);
     const wasFlying = this.active.jetpack > 0;
     const wasPogo = this.active.pogo > 0;
     for (const k of POWER_KINDS) this.active[k] = Math.max(0, this.active[k] - dt);
@@ -227,7 +241,8 @@ export class DashSim {
 
     if (res.jumped) {
       this.stats.jumps++;
-      this.events.push({ type: 'jump' });
+      if (res.doubled) this.stats.doubleJumps++;
+      this.events.push({ type: res.doubled ? 'doubleJump' : 'jump' });
     }
     if (res.rolled) {
       this.stats.rolls++;
@@ -245,11 +260,6 @@ export class DashSim {
       if (this.giftDue) this.spawnGift(res.landY);
     }
     const protectedNow = this.safe > 0 || this.airRide || wasGliding;
-    if (res.tripped) {
-      this.broken.set(res.tripped, this.time);
-      if (protectedNow) this.events.push({ type: 'smash', obstacle: res.tripped });
-      else this.stumble();
-    }
     if (res.bumped) {
       this.events.push({ type: 'bump' });
       if (!protectedNow) this.stumble();
@@ -268,6 +278,7 @@ export class DashSim {
           this.events.push({ type: 'hoverBreak', obstacle: res.crashed });
           this.active.hover = 0;
           this.safe = DASH.hoverSafe;
+          this.hoverLock = DASH.hoverLock;
         } else {
           // an extra life of the runner's ability
           this.revive(res.crashed);

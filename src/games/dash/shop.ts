@@ -22,7 +22,7 @@ import { abilityInfo } from './abilities';
 import { BOARD_SKINS, drawBoardSkin, ownsBoardSkin, pickedBoardSkin, sideProjector, type BoardSkin } from './boards';
 import { POWER_COLORS } from './draw';
 import { DRONES, drawDrone } from './drones';
-import { HOVERBOARD, ownsHoverboard, type ExtraDef } from './extras';
+import { HOVERBOARD, buyHoverboard, hoverStock, migrateHoverboards } from './extras';
 import { DashHubScene } from './hub';
 import { PETS, drawPet } from './pets';
 import { QUESTS, checkQuests, findQuest, questDone, questProgress, questRewards, questValue } from './quests';
@@ -44,18 +44,8 @@ export function formatCoins(n: number): string {
   return String(Math.floor(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
 
-/** Buys an extra (once). */
-export function buyExtra(save: GameSave, extra: ExtraDef): 'owned' | 'bought' | 'poor' {
-  if (save.owned.includes(extra.owned)) return 'owned';
-  if (save.coins < extra.price) return 'poor';
-  save.coins -= extra.price;
-  save.owned.push(extra.owned);
-  return 'bought';
-}
-
-/** Picks a hoverboard skin, or buys it (only after the hoverboard itself). */
-export function chooseBoardSkin(save: GameSave, skin: BoardSkin): 'selected' | 'bought' | 'poor' | 'needBoard' {
-  if (!ownsHoverboard(save)) return 'needBoard';
+/** Picks a hoverboard skin, or buys it (once). The picked skin is used for every hoverboard. */
+export function chooseBoardSkin(save: GameSave, skin: BoardSkin): 'selected' | 'bought' | 'poor' {
   if (!ownsBoardSkin(save, skin)) {
     if (save.coins < skin.price) return 'poor';
     save.coins -= skin.price;
@@ -146,6 +136,7 @@ export class DashShopScene implements Scene {
   constructor(app: AppContext, tab: ShopTab = 'runner') {
     this.app = app;
     this.tab = tab;
+    if (migrateHoverboards(app.save.dash)) app.persist();
     // old saves: quests that are already reached unlock their rewards now
     const done = checkQuests(app.save.dash);
     if (done.length > 0) {
@@ -178,20 +169,17 @@ export class DashShopScene implements Scene {
     return Math.ceil(shopItems(this.tab).length / PER_PAGE);
   }
 
-  private chooseExtra(extra: ExtraDef, cx: number, cy: number): void {
+  /** Buys one more hoverboard for the stock. */
+  private buyBoard(cx: number, cy: number): void {
     const save = this.app.save.dash;
-    const result = buyExtra(save, extra);
-    if (result === 'owned') {
-      this.message = { text: `✓ ${extra.name} gehört dir schon`, age: 0 };
-      return;
-    }
-    if (result === 'poor') {
-      this.shake = { id: extra.id, age: 0 };
-      this.message = { text: `Dir fehlen noch ${formatCoins(extra.price - save.coins)} Münzen`, age: 0 };
+    if (buyHoverboard(save) === 'poor') {
+      this.shake = { id: HOVERBOARD.id, age: 0 };
+      this.message = { text: `Dir fehlen noch ${formatCoins(HOVERBOARD.price - save.coins)} Münzen`, age: 0 };
       this.app.audio.sfx('denied');
       return;
     }
-    this.message = { text: `🎉 ${extra.name} gehört jetzt dir!`, age: 0 };
+    const n = hoverStock(save);
+    this.message = { text: `🛹 Hoverboard gekauft! Du hast jetzt ${n}`, age: 0 };
     this.app.audio.sfx('buy');
     this.confetti(cx, cy);
     this.app.persist();
@@ -201,11 +189,6 @@ export class DashShopScene implements Scene {
     const save = this.app.save.dash;
     const result = chooseBoardSkin(save, skin);
     switch (result) {
-      case 'needBoard':
-        this.shake = { id: `board:${skin.id}`, age: 0 };
-        this.message = { text: 'Kauf zuerst das Hoverboard!', age: 0 };
-        this.app.audio.sfx('denied');
-        return;
       case 'poor':
         this.shake = { id: `board:${skin.id}`, age: 0 };
         this.message = { text: `Dir fehlen noch ${formatCoins(skin.price - save.coins)} Münzen`, age: 0 };
@@ -302,7 +285,7 @@ export class DashShopScene implements Scene {
       if (this.page === 0) {
         const x = left;
         const y = TOP;
-        list.push({ x, y, w: W - 2 * left, h: CARD_H, label: HOVERBOARD.name, onClick: () => this.chooseExtra(HOVERBOARD, W / 2, y + 80), draw: (ctx) => this.drawExtra(ctx, HOVERBOARD, x, y) });
+        list.push({ x, y, w: W - 2 * left, h: CARD_H, label: HOVERBOARD.name, onClick: () => this.buyBoard(W / 2, y + 80), draw: (ctx) => this.drawBoardCard(ctx, x, y) });
         skins = BOARD_SKINS.slice(0, SKINS_FIRST);
         top = TOP + CARD_H + GAP;
       } else {
@@ -449,21 +432,22 @@ export class DashShopScene implements Scene {
     }
   }
 
-  /** The hoverboard as a wide card: the runner riding the picked skin, what it does, price or "yours". */
-  private drawExtra(ctx: CanvasRenderingContext2D, extra: ExtraDef, x0: number, y: number): void {
+  /** The hoverboard as a wide card: the runner riding the picked skin, what it does, the stock and the price. */
+  private drawBoardCard(ctx: CanvasRenderingContext2D, x0: number, y: number): void {
     const save = this.app.save.dash;
-    const owned = save.owned.includes(extra.owned);
+    const stock = hoverStock(save);
+    const has = stock > 0;
     const w = W - 2 * ((W - (COLS * CARD_W + GAP)) / 2);
     const h = CARD_H;
     let x = x0;
-    if (this.shake?.id === extra.id) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
+    if (this.shake?.id === HOVERBOARD.id) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
     fillRoundRect(ctx, x, y + 5, w, h, 22, 'rgba(0,0,0,0.3)');
     const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, owned ? 'rgba(61,245,255,0.26)' : 'rgba(255,255,255,0.14)');
-    g.addColorStop(1, owned ? 'rgba(61,245,255,0.08)' : 'rgba(255,255,255,0.05)');
+    g.addColorStop(0, has ? 'rgba(61,245,255,0.26)' : 'rgba(255,255,255,0.14)');
+    g.addColorStop(1, has ? 'rgba(61,245,255,0.08)' : 'rgba(255,255,255,0.05)');
     fillRoundRect(ctx, x, y, w, h, 22, g);
-    ctx.strokeStyle = owned ? POWER_COLORS.hover : 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = owned ? 3 : 1.5;
+    ctx.strokeStyle = has ? POWER_COLORS.hover : 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = has ? 3 : 1.5;
     roundRect(ctx, x, y, w, h, 22);
     ctx.stroke();
     // the selected runner riding the picked skin
@@ -476,31 +460,32 @@ export class DashShopScene implements Scene {
     drawBoardSkin(ctx, skin.id, sideProjector(cx, y + 128 + bob, 62), { t: this.t, fading: false });
     drawRunner(ctx, save.selected, cx, y + 128 + bob, 84, { phase: 0, pose: 'board', facing: 'front', t: this.t });
     ctx.restore();
+    // how many you have, top left
+    fillRoundRect(ctx, x + 10, y + 10, 62, 26, 13, has ? POWER_COLORS.hover : 'rgba(255,255,255,0.16)');
+    drawText(ctx, `× ${stock}`, x + 41, y + 23.5, { size: 15, weight: 900, color: has ? '#062030' : '#ffffff' });
     const tx = x + 165 + (w - 165) / 2;
-    drawText(ctx, extra.name, tx, y + 28, { size: 24, weight: 900 });
-    drawText(ctx, this.app.isTouch ? 'Im Lauf doppelt tippen' : 'Im Lauf Taste H drücken', tx, y + 56, { size: 13, weight: 800, color: '#9fe8ff' });
-    drawText(ctx, '30 s fahren, fängt einen', tx, y + 76, { size: 13, weight: 700, color: THEME.textSoft });
-    drawText(ctx, 'Zusammenstoß ab · 1× pro Lauf', tx, y + 94, { size: 13, weight: 700, color: THEME.textSoft });
-    drawText(ctx, owned ? `Skin: ${skin.name}` : 'Danach: coole Board-Skins!', tx, y + 116, { size: 13, weight: 800, color: skin.color });
-    const sy = y + 145;
-    if (owned) {
-      drawText(ctx, '✓ Gekauft', tx, sy, { size: 18, color: '#7cffb2' });
-    } else {
-      const affordable = save.coins >= extra.price;
-      const text = formatCoins(extra.price);
-      const tw = 20 + text.length * 10;
-      drawCoin(ctx, tx - tw / 2 + 2, sy, 10, 0, 'silver');
-      drawText(ctx, text, tx - tw / 2 + 18, sy + 1, { size: 19, align: 'left', color: affordable ? coinTextColor('silver') : '#ff8a8a' });
-      drawText(ctx, '🔒', x + w - 24, y + 24, { size: 16 });
-    }
+    drawText(ctx, HOVERBOARD.name, tx, y + 26, { size: 24, weight: 900 });
+    drawText(ctx, this.app.isTouch ? 'Im Lauf doppelt tippen' : 'Im Lauf Taste H drücken', tx, y + 52, { size: 13, weight: 800, color: '#9fe8ff' });
+    drawText(ctx, '30 s fahren, fängt einen', tx, y + 71, { size: 13, weight: 700, color: THEME.textSoft });
+    drawText(ctx, 'Zusammenstoß ab · mehrere pro Lauf', tx, y + 88, { size: 13, weight: 700, color: THEME.textSoft });
+    drawText(ctx, `Du hast: ${stock} · Skin: ${skin.name}`, tx, y + 109, { size: 13, weight: 800, color: has ? POWER_COLORS.hover : skin.color });
+    // the buy button: one more board
+    const affordable = save.coins >= HOVERBOARD.price;
+    const bw = 170;
+    const bx = tx - bw / 2;
+    const by = y + 124;
+    fillRoundRect(ctx, bx, by, bw, 32, 16, affordable ? '#ffc21a' : 'rgba(255,255,255,0.12)');
+    drawText(ctx, '+1 kaufen', bx + 50, by + 16.5, { size: 15, weight: 900, color: affordable ? '#2a1600' : '#ffffff' });
+    const text = formatCoins(HOVERBOARD.price);
+    drawCoin(ctx, bx + 108, by + 16, 9, 0, 'silver');
+    drawText(ctx, text, bx + 121, by + 17, { size: 16, weight: 900, align: 'left', color: affordable ? '#2a1600' : '#ff8a8a' });
   }
 
   /** One hoverboard skin: the board (with the runner on it), name, price or "picked". */
   private drawSkinCard(ctx: CanvasRenderingContext2D, skin: BoardSkin, x0: number, y: number): void {
     const save = this.app.save.dash;
-    const hasBoard = ownsHoverboard(save);
     const owned = ownsBoardSkin(save, skin);
-    const selected = hasBoard && pickedBoardSkin(save).id === skin.id;
+    const selected = pickedBoardSkin(save).id === skin.id;
     let x = x0;
     if (this.shake?.id === `board:${skin.id}`) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
     fillRoundRect(ctx, x, y + 5, CARD_W, CARD_H, 22, 'rgba(0,0,0,0.3)');
@@ -515,7 +500,7 @@ export class DashShopScene implements Scene {
     ctx.save();
     roundRect(ctx, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 20);
     ctx.clip();
-    if (!owned || !hasBoard) ctx.globalAlpha = 0.8;
+    if (!owned) ctx.globalAlpha = 0.8;
     const cx = x + CARD_W / 2 - 6;
     const cy = y + 74 + Math.sin(this.t * 3 + x) * 3;
     drawBoardSkin(ctx, skin.id, sideProjector(cx, cy, 50), { t: this.t, fading: false });
@@ -525,8 +510,7 @@ export class DashShopScene implements Scene {
     drawText(ctx, skin.text, x + CARD_W / 2, y + 130, { size: 11.5, weight: 800, color: skin.color });
     const sy = y + 151;
     if (selected) drawText(ctx, '✓ Gewählt', x + CARD_W / 2, sy, { size: 15, color: '#7cffb2' });
-    else if (owned && hasBoard) drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 15, color: THEME.textSoft });
-    else if (!hasBoard) drawText(ctx, '🔒 Erst Hoverboard kaufen', x + CARD_W / 2, sy, { size: 12, weight: 800, color: '#ffb4a8' });
+    else if (owned) drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 15, color: THEME.textSoft });
     else {
       const affordable = save.coins >= skin.price;
       const text = formatCoins(skin.price);
@@ -606,7 +590,7 @@ export class DashShopScene implements Scene {
           : this.tab === 'extra'
             ? this.page === 0
               ? 'Mehr Board-Skins auf der nächsten Seite ▶'
-              : 'Skins sehen anders aus, fahren gleich'
+              : 'Skins gelten für jedes Hoverboard'
             : 'Silbermünzen sammelst du in Street Dash';
       drawText(ctx, hint, W / 2, 778, { size: 15, weight: 700, color: 'rgba(255,255,255,0.6)' });
     }

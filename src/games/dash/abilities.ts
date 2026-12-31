@@ -106,11 +106,18 @@ export const ABILITY_INFO: Readonly<Record<string, AbilityInfo>> = {
     color: '#ffd54a',
   },
   stella: {
-    name: 'Supernova',
-    lines: ['4× pro Lauf: 12 s ×6 Punkte', '+ 2 Extra-Leben + Schild'],
-    text: 'Supernova: 4× pro Lauf 12 s sechsfache Punkte, 2 Extra-Leben und Startschild',
-    banner: 'SUPERNOVA ×6!',
+    name: 'Sternschnuppe',
+    lines: ['1× pro Lauf: 8 s', 'doppelte Punkte'],
+    text: 'Sternschnuppe: 1× pro Lauf 8 s doppelte Punkte',
+    banner: 'STERNSCHNUPPE ×2!',
     color: '#7df9ff',
+  },
+  papafrita: {
+    name: 'Saft-Explosion',
+    lines: ['4× pro Lauf: 12 s ×6 Punkte', '2 Leben · Schild · Federn'],
+    text: 'Saft-Explosion: 4× 12 s ×6 Punkte, 2 Extra-Leben, Schild, Federn',
+    banner: 'SAFT-EXPLOSION ×6!',
+    color: '#ff9a1f',
   },
 };
 

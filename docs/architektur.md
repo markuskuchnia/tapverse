@@ -80,13 +80,13 @@ src/
   games/dash/             Street Dash
     config.ts, logic.ts, sim.ts  Spielwerte, Regeln, Ablauf eines Laufs
     track.ts, zones.ts    Streckenerzeugung (Muster row, gauntlet, vehicles, hop, climb, combo, zigzag, breather), 10 Welten und Endlos-Welt
-    extras.ts, boards.ts  Extras zum Kaufen (Hoverboard), Hoverboard-Designs (Preise, Zeichnen über einen Projektor für Strecke und Menüs)
+    extras.ts, boards.ts  Hoverboards als Vorrat (kaufen, verbrauchen, einmaliger Ausgleich für das alte Hoverboard), Hoverboard-Designs (Preise, Zeichnen über einen Projektor für Strecke und Menüs; der Board-Trick dreht den Projektor)
     abilities.ts          Superkräfte der Helden (Regeln und Texte; Werte in config.ts `abilities`)
     paint.ts              Zeichenreihenfolge nach 3D-Regeln (Verdeckung)
     quests.ts             Aufgaben, Freischaltungen
     draw.ts, scenery.ts, preview.ts  Perspektive, Häuser und Deko
     runners.ts, drones.ts, pets.ts  Läufer, Drohnen, Haustiere
-    heroes.ts             Aussehen der 11 Helden: Haken (Aura, Rückenteil, Rumpf, Rüstung, Kopf, Effekte, Rollen), die runners.ts an fester Stelle aufruft; nur Aussehen, keine Regeln
+    heroes.ts             Aussehen der 12 Helden (Stufe 1–4, Papafrita ist Stufe 4): Haken (Aura, Rückenteil, Rumpf, Rüstung, Kopf, Effekte, Rollen), die runners.ts an fester Stelle aufruft; nur Aussehen, keine Regeln
     hub.ts, shop.ts, scene.ts, card.ts  (shop.ts mit eigenen Reitern, nicht die gemeinsame ShopScene)
   games/kick/             Kick Flick
     config.ts, types.ts, logic.ts  Spielwerte, Typen, Regeln (Dribbeln, Wisch-Erkennung, Punkte, Sterne)
@@ -110,7 +110,7 @@ src/
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
 - Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Andere Tasten (ohne Wiederholung und ohne Strg/Alt/Cmd) kommen als `onKeyCode(code)`, z. B. `'KeyH'` für das Hoverboard in Street Dash. Escape löst `onBack()` aus.
 - **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
-- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`, `'extra:hoverboard'`). Einmalige Umzüge laufen beim Laden über eine Marke in `progress` (Street Dash: `record-cut-v6` hat den alten Rekord einmal um 20.000 gekürzt, `record-restore-v7` gibt sie einmal zurück).
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`, `'extra:hoverboard'`). Einmalige Umzüge laufen beim Laden über eine Marke in `progress` (Street Dash: `record-cut-v6` hat den alten Rekord einmal um 20.000 gekürzt, `record-restore-v7` gibt sie einmal zurück). Zähler, die keine Dinge sind, stehen ebenfalls in `progress`: Street Dash speichert dort den Hoverboard-Vorrat (`hoverboards`); wer das alte `extra:hoverboard` besitzt, bekommt beim ersten Öffnen von Startseite, Shop oder Lauf einmal 3 Boards (Marke `hoverboards-comp`, Code in `dash/extras.ts`, nicht in `storage.ts`).
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio
@@ -135,10 +135,11 @@ src/
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
 - `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`
 - `kick/levels.test.ts`: spielt jedes der 60 Level mit seiner gespeicherten Lösung durch die echte Simulation prüft die Sterne-Sperre gegen die Sterne des Bots und dass reines Schießen ab Welt 2 höchstens 2 Level gewinnt; `kick/solver.test.ts` hilft beim Level-Design und läuft nur mit `KICK_SOLVE=1`
-- `dash/track.test.ts`: ein Such-Bot findet auf vielen Strecken einen Weg, auch bei 12000 und 20000 m; Dach-Hüpfen ist oben und unten schaffbar; die Hindernisdichte steigt mit der Strecke; auf Dächern stehen nie Hindernisse; der Zwangs-Aufstieg kommt regelmäßig, ist nur über die Dächer schaffbar und unten gesperrt
-- `dash/logic.test.ts`: Tempo steigt ohne Grenze, kein Durchtunneln bei 60 und 80 Einheiten/s, Sprungstab und Hoverboard, seitlicher Sprung vom Dach auf einen entgegenkommenden Zug
+- `dash/track.test.ts`: ein Such-Bot (ohne Doppelsprung) findet auf vielen Strecken einen Weg, auch bei 12000 und 20000 m; die Lücken zwischen den Mini-Zügen sind breit (in der Welt mindestens 7,5 Einheiten bzw. 0,44 s) und Lücke + Dach passen zu einem Sprung; Dach-Hüpfen ist oben und unten schaffbar; die Hindernisdichte steigt mit der Strecke; auf Dächern stehen nie Hindernisse; der Zwangs-Aufstieg kommt regelmäßig, ist nur über die Dächer schaffbar und unten gesperrt
+- `dash/logic.test.ts`: Tempo steigt ohne Grenze, kein Durchtunneln bei 60 und 80 Einheiten/s, Sprunghöhe und Flugzeit, jedes Hindernis ist frontal ein Crash, Doppelsprung nur über Hindernissen, Sprungstab, mehrere Hoverboards pro Lauf, seitlicher Sprung vom Dach auf einen entgegenkommenden Zug
 - `dash/abilities.test.ts`: Superkräfte lösen zur richtigen Zeit aus, Punkte-Boost ändert nie die Münzen, Extra-Leben rettet vor Crash und Drohne
-- `dash/boards.test.ts`: Hoverboard-Designs nur mit Hoverboard kaufbar, Preise steigend bis 400.000, Wahl bleibt gespeichert
+- `dash/boards.test.ts`: Hoverboard-Designs ohne Hoverboard kaufbar, Preise steigend bis 400.000, Wahl bleibt gespeichert
+- `dash/extras.test.ts`: Hoverboards kaufen (800 je Stück), verbrauchen, einmaliger Ausgleich von 3 Boards, Vorrat übersteht Speichern und Laden
 - `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
 - je Spiel ein `smoke.test.ts` im eigenen Ordner
 - `smoke.test.ts`: lässt alle Bildschirme, Blöcke, Figuren und Landschaften mit einem Fake-Canvas laufen. Prüft auch, dass jeder Shop nur die eigene Münzsorte ausgibt.

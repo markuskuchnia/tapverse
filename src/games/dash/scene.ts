@@ -38,7 +38,7 @@ import {
   type View,
 } from './draw';
 import { drawDrone } from './drones';
-import { ownsHoverboard } from './extras';
+import { hoverStock, migrateHoverboards, takeHoverboard } from './extras';
 import { DashHubScene } from './hub';
 import {
   POWER_KINDS,
@@ -72,6 +72,15 @@ const TAP_DIST = 14;
 const TAP_TIME = 0.3;
 /** The hoverboard floats this high above the ground (looks only). */
 const HOVER_LIFT = 0.22;
+/**
+ * The runner, its pet and its board are drawn a bit smaller than the runner's real height, so more of the
+ * track and the gaps between the trains can be seen. Looks only: the rules use the real height.
+ */
+const RUNNER_SCALE = 0.85;
+/** The board's trick on a jump (one full flip under the feet) takes this long. */
+const BOARD_TRICK = 0.55;
+/** The spin of a double jump takes this long. */
+const DOUBLE_SPIN = 0.5;
 /** How long the pet lags behind the runner's moves (seconds). */
 const PET_DELAY = 0.13;
 /** Countdown after a pause. */
@@ -152,6 +161,12 @@ export class DashScene implements Scene {
   private lastTap = -Infinity;
   /** When the hoverboard broke (for the shards), -1 = not broken. */
   private boardBroke = -1;
+  /** When the board's trick on a jump started (-inf = no trick). */
+  private boardTrick = -Infinity;
+  /** Flip the board the other way every second trick. */
+  private trickDir = 1;
+  /** When the last double jump started (for the spin). */
+  private doubleAt = -Infinity;
   private bestBefore = 0;
   private bestWorldBefore = 0;
   private newBest = false;
@@ -214,7 +229,10 @@ export class DashScene implements Scene {
     this.swipe = null;
     this.lastTap = -Infinity;
     this.boardBroke = -1;
+    this.boardTrick = -Infinity;
+    this.doubleAt = -Infinity;
     const save = this.app.save.dash;
+    if (migrateHoverboards(save)) this.app.persist();
     this.bestBefore = save.best;
     this.bestWorldBefore = save.progress['best-world'] ?? 1;
     this.newBest = false;
@@ -305,19 +323,28 @@ export class DashScene implements Scene {
     if (code === 'KeyH') this.useHoverboard(true);
   }
 
-  /** Starts the bought hoverboard (once per run). byKey: the player asked on purpose, so explain why not. */
+  /**
+   * Starts a hoverboard from the stock (several per run, one at a time).
+   * byKey: the player asked on purpose, so explain why not.
+   */
   private useHoverboard(byKey: boolean): void {
     if (this.state !== 'playing' || this.resume > 0) return;
     const save = this.app.save.dash;
-    if (!ownsHoverboard(save)) {
-      if (byKey) this.say('Das Hoverboard gibt es im Shop', POWER_COLORS.hover);
+    const sim = this.sim;
+    if (sim.active.hover > 0) return; // already riding one
+    if (hoverStock(save) <= 0) {
+      if (byKey || sim.stats.hovers > 0) this.say('Keine Hoverboards mehr · im Shop für 800', POWER_COLORS.hover);
       return;
     }
-    if (this.sim.hoverUsed) {
-      if (byKey || this.sim.active.hover <= 0) this.say('Hoverboard schon benutzt', POWER_COLORS.hover);
+    if (sim.airRide) {
+      if (byKey) this.say('Erst nach dem Flug', POWER_COLORS.hover);
       return;
     }
-    this.sim.activateHover();
+    if (!sim.canHover) return; // a moment after one broke
+    if (sim.activateHover()) {
+      takeHoverboard(save);
+      this.app.persist();
+    }
   }
 
   /** Escape / back: pauses a running game; in the pause it continues. */
@@ -615,12 +642,12 @@ export class DashScene implements Scene {
     this.heroTimer -= dt;
     if (this.heroTimer > 0) return;
     const rolling = r.roll > 0 && r.grounded;
-    const every = look.tier === 3 ? 0.025 : look.tier === 2 ? 0.04 : 0.07;
+    const every = look.tier === 4 ? 0.016 : look.tier === 3 ? 0.025 : look.tier === 2 ? 0.04 : 0.07;
     this.heroTimer = rolling ? Math.min(every, 0.03) : every;
     const v = this.view();
     if (r.z < nearZ(v)) return;
     const k = kAt(v, r.z);
-    const height = DASH.runnerH * k;
+    const height = DASH.runnerH * k * RUNNER_SCALE;
     const sx = px(v, r.x, r.z);
     const sy = py(v, r.y, r.z);
     const color = look.trail[Math.floor(Math.random() * look.trail.length)];
@@ -629,12 +656,12 @@ export class DashScene implements Scene {
       this.particles.emit({
         x: sx + rand(-0.15, 0.15) * k,
         y: sy - 2,
-        vx: rand(-300, 300) * (look.tier === 3 ? 1.2 : 0.9),
+        vx: rand(-300, 300) * (look.tier >= 3 ? 1.2 : 0.9),
         vy: rand(60, 260),
         gravity: 500,
         drag: 1.5,
         life: rand(0.25, 0.5),
-        size: rand(2, look.tier === 3 ? 4 : 3),
+        size: rand(2, look.tier >= 3 ? 4 : 3),
         color,
         shape: 'spark',
         glow: true,
@@ -644,12 +671,12 @@ export class DashScene implements Scene {
     const soft = look.trailShape === 'circle';
     this.particles.emit({
       x: sx + rand(-0.28, 0.28) * k,
-      y: sy - rand(0.05, look.tier === 3 ? 1 : 0.6) * height,
+      y: sy - rand(0.05, look.tier >= 3 ? 1 : 0.6) * height,
       vx: rand(-30, 30),
       vy: rand(50, 150),
       drag: soft ? 2 : 0.5,
-      life: rand(0.35, look.tier === 3 ? 0.8 : 0.6),
-      size: soft ? rand(2.5, 5) : rand(1.6, look.tier === 3 ? 3.6 : 2.8),
+      life: rand(0.35, look.tier >= 3 ? 0.8 : 0.6),
+      size: soft ? rand(2.5, 5) : rand(1.6, look.tier >= 3 ? 3.6 : 2.8),
       color,
       shape: look.trailShape,
       glow: !soft,
@@ -690,13 +717,32 @@ export class DashScene implements Scene {
         case 'jump':
           audio.sfx('jump');
           this.emitAt(r.x, r.y, r.z, 6, 'rgba(255,255,255,0.8)', { up: 40, spread: 90 });
+          if (sim.active.hover > 0) this.startBoardTrick();
           if (this.hero && this.hero.tier >= 2) {
             // a hero jumps with a ring of light (and a burst of sparks for the best ones)
             const v = this.view();
-            this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z), size: kAt(v, r.z) * (this.hero.tier === 3 ? 1.5 : 1), color: this.hero.glow, age: 0 });
-            if (this.hero.tier === 3) this.emitAt(r.x, r.y + 0.2, r.z, 16, this.hero.trail[0], { up: 260, spread: 260, size: 4 });
+            this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z), size: kAt(v, r.z) * (this.hero.tier >= 3 ? 1.5 : 1), color: this.hero.glow, age: 0 });
+            if (this.hero.tier >= 3) this.emitAt(r.x, r.y + 0.2, r.z, 16, this.hero.trail[0], { up: 260, spread: 260, size: 4 });
+            if (this.hero.tier === 4) {
+              // the most expensive hero: a second ring and a splash in all its colors
+              this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z), size: kAt(v, r.z) * 2.2, color: this.hero.trail[1] ?? this.hero.glow, age: -0.08 });
+              for (const c of this.hero.trail) this.emitAt(r.x, r.y + 0.3, r.z, 6, c, { up: 300, spread: 300, size: 4.5 });
+            }
           }
           break;
+        case 'doubleJump': {
+          // a spin in the air and a puff of air below the feet
+          audio.sfx('jump');
+          audio.sfx('whoosh');
+          this.doubleAt = this.t;
+          const v = this.view();
+          const k = kAt(v, r.z);
+          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z), size: k * 1.3, color: 'rgba(235,248,255,0.95)', age: 0 });
+          this.emitAt(r.x, r.y, r.z, 14, 'rgba(255,255,255,0.85)', { up: -60, spread: 220, size: 4 });
+          if (this.hero) this.emitAt(r.x, r.y + 0.3, r.z, 10, this.hero.glow, { up: 120, spread: 200, size: 3.5 });
+          if (sim.active.hover > 0) this.startBoardTrick();
+          break;
+        }
         case 'land':
           if (e.speed > 4) {
             audio.sfx('land');
@@ -798,6 +844,7 @@ export class DashScene implements Scene {
           this.emitAt(r.x, r.y + 0.1, r.z + 0.3, 30, POWER_COLORS.hover, { up: 220, spread: 240, size: 4 });
           break;
         case 'hoverBreak': {
+          this.boardTrick = -Infinity;
           audio.sfx('crash');
           audio.sfx('hit');
           this.flash = 0.6;
@@ -809,7 +856,10 @@ export class DashScene implements Scene {
           const skin = pickedBoardSkin(this.app.save.dash);
           this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 26, skin.trail[0], { up: 340, spread: 300, size: 5 });
           this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 16, skin.trail[skin.trail.length - 1], { up: 300, spread: 260, size: 4 });
-          this.say('Hoverboard zerbrochen!', POWER_COLORS.hover);
+          this.say(
+            hoverStock(this.app.save.dash) > 0 ? `Hoverboard zerbrochen! Noch ${hoverStock(this.app.save.dash)} übrig` : 'Hoverboard zerbrochen!',
+            POWER_COLORS.hover,
+          );
           break;
         }
         case 'ability': {
@@ -826,7 +876,7 @@ export class DashScene implements Scene {
           this.flash = 0.45;
           this.flashColor = '255,255,255';
           const v = this.view();
-          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.2, color: info.color, age: 0 });
+          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * RUNNER_SCALE * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.2, color: info.color, age: 0 });
           this.emitAt(r.x, r.y + 1, r.z + 0.3, 30, info.color, { up: 320, spread: 300, size: 5 });
           break;
         }
@@ -843,7 +893,7 @@ export class DashScene implements Scene {
           if (o) this.emitAt(laneX(o.lane), 1, Math.max(frontAt(o, r.z), r.z + 0.5), 24, '#ffd27a', { up: 300, spread: 260, size: 4 });
           this.emitAt(r.x, r.y + 1, r.z + 0.3, 40, color, { up: 380, spread: 320, size: 6 });
           const v = this.view();
-          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.6, color, age: 0 });
+          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * RUNNER_SCALE * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.6, color, age: 0 });
           break;
         }
         case 'zone': {
@@ -948,6 +998,7 @@ export class DashScene implements Scene {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     for (const ring of this.rings) {
+      if (ring.age < 0) continue;
       const k = ring.age / 0.55;
       const rr = ring.size * (0.3 + k * 0.9);
       ctx.globalAlpha = 1 - k;
@@ -1038,7 +1089,7 @@ export class DashScene implements Scene {
         const k = kAt(v, pz);
         ctx.save();
         ctx.globalAlpha *= petAlpha;
-        drawPet(ctx, pet.id, px(v, px0, pz), py(v, py0, pz), k, {
+        drawPet(ctx, pet.id, px(v, px0, pz), py(v, py0, pz), k * RUNNER_SCALE, {
           facing: 'back',
           pose: this.state === 'ready' || this.state === 'over' ? 'idle' : lag.roll ? 'roll' : lag.air ? 'jump' : 'run',
           phase: this.state === 'ready' ? this.t * 4 : r.z * 1.6,
@@ -1122,8 +1173,8 @@ export class DashScene implements Scene {
     // the hoverboard floats a little above the ground (looks only)
     const floatY = board && !jet && !pogo ? HOVER_LIFT : 0;
     const sy = py(v, r.y + floatY, r.z);
-    drawShadow(ctx, v, r.x, ground, r.z, 1.1, 1 - clamp01((r.y - ground) / 5));
-    const height = DASH.runnerH * k;
+    drawShadow(ctx, v, r.x, ground, r.z, 1.1 * RUNNER_SCALE, 1 - clamp01((r.y - ground) / 5));
+    const height = DASH.runnerH * k * RUNNER_SCALE;
     const dir = r.lane - r.fromLane;
     const lean = dir * Math.sin(r.switchT * Math.PI) * 0.9;
     const flying = jet || jetGlide;
@@ -1155,12 +1206,22 @@ export class DashScene implements Scene {
       ctx.rotate(-fall * 1.2);
       ctx.translate(-sx, -sy);
     }
+    // double jump: one full spin around the middle of the body
+    const spinK = (this.t - this.doubleAt) / DOUBLE_SPIN;
+    const spinning = !dead && spinK >= 0 && spinK < 1 && pose === 'jump';
     if (sim.active.double > 0) {
       const pulse = 0.75 + 0.25 * Math.sin(this.t * 6);
       drawGlow(ctx, sx, sy - height * 0.5, height * 0.75 * pulse, 'rgba(255,194,26,0.35)');
     }
     if (board && pose !== 'fly' && pose !== 'pogo') this.drawHoverboard(ctx, v, r.x, r.y + floatY, r.z);
     if (this.boardBroke >= 0 && this.t - this.boardBroke < 0.6) this.drawBoardShards(ctx, sx, sy, height, this.t - this.boardBroke);
+    if (spinning) {
+      const cy0 = sy - lift - height * 0.5;
+      const e = spinK * spinK * (3 - 2 * spinK);
+      ctx.translate(sx, cy0);
+      ctx.rotate(e * Math.PI * 2 * (r.x >= 0 ? -1 : 1));
+      ctx.translate(-sx, -cy0);
+    }
     if (pose === 'pogo') this.drawPogoStick(ctx, sx, sy, height, lean, r.vy);
     if (springs) this.drawSprings(ctx, sx, sy, height, pose, phase, lean);
     drawRunner(ctx, id, sx, sy - lift, height, {
@@ -1182,25 +1243,31 @@ export class DashScene implements Scene {
       const fade = sim.active.shield < 2 && Math.sin(this.t * 20) > 0 ? 0.4 : 1;
       ctx.save();
       ctx.globalAlpha *= fade;
-      const g = ctx.createRadialGradient(sx - rr * 0.3, cy - rr * 0.3, rr * 0.1, sx, cy, rr);
-      g.addColorStop(0, 'rgba(255,255,255,0.06)');
-      g.addColorStop(0.75, 'rgba(94,200,255,0.16)');
-      g.addColorStop(1, 'rgba(94,200,255,0.55)');
+      // almost clear inside, so the runner stays easy to see; a thin rim and a running shimmer show it is on
+      const g = ctx.createRadialGradient(sx, cy, rr * 0.55, sx, cy, rr);
+      g.addColorStop(0, 'rgba(94,200,255,0)');
+      g.addColorStop(0.8, 'rgba(94,200,255,0.05)');
+      g.addColorStop(1, 'rgba(94,200,255,0.22)');
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.arc(sx, cy, rr, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = 'rgba(210,240,255,0.85)';
+      ctx.strokeStyle = 'rgba(160,225,255,0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(225,246,255,0.8)';
       ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(sx, cy, rr, this.t * 2, this.t * 2 + 1.2);
+      ctx.arc(sx, cy, rr, this.t * 2, this.t * 2 + 0.9);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(sx, cy, rr * 0.92, this.t * -1.5 + 2, this.t * -1.5 + 2.6);
+      ctx.arc(sx, cy, rr, this.t * 2 + Math.PI, this.t * 2 + Math.PI + 0.5);
       ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,0.5)';
+      ctx.lineCap = 'butt';
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
       ctx.beginPath();
-      ctx.ellipse(sx - rr * 0.4, cy - rr * 0.45, rr * 0.16, rr * 0.08, -0.6, 0, Math.PI * 2);
+      ctx.ellipse(sx - rr * 0.45, cy - rr * 0.5, rr * 0.12, rr * 0.06, -0.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -1436,17 +1503,42 @@ export class DashScene implements Scene {
     ctx.restore();
   }
 
-  /** The hoverboard under the feet in its picked skin, drawn in the world. */
+  /** A jump on the hoverboard: the board does one flip under the feet. */
+  private startBoardTrick(): void {
+    if (this.t - this.boardTrick < BOARD_TRICK) return;
+    this.boardTrick = this.t;
+    this.trickDir = -this.trickDir;
+  }
+
+  /**
+   * The hoverboard under the feet in its picked skin, drawn in the world (a little smaller, like the runner).
+   * During a trick it drops a little below the feet, flips once around its long axis (a kickflip) and
+   * comes back under the feet.
+   */
   private drawHoverboard(ctx: CanvasRenderingContext2D, v: View, x: number, y: number, z: number): void {
     if (z - 0.6 < nearZ(v)) return;
     const left = this.sim.active.hover;
     const fading = left < 3 && Math.sin(this.t * 16) > 0;
     const bob = Math.sin(this.t * 5) * 0.03;
-    const yy = y - 0.08 + bob;
+    const sc = RUNNER_SCALE;
+    const trick = clamp01((this.t - this.boardTrick) / BOARD_TRICK);
+    const tricking = trick > 0 && trick < 1;
+    const ease = trick * trick * (3 - 2 * trick);
+    const angle = tricking ? ease * Math.PI * 2 * this.trickDir : 0;
+    const drop = tricking ? Math.sin(trick * Math.PI) * 0.45 : 0;
+    const yy = y - 0.08 * sc + bob - drop;
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    const pivot = 0.06;
     const pr: BoardProjector = {
-      P: (dx, dz, dy = 0) => [px(v, x + dx, z + dz), py(v, yy + dy, z + dz)],
-      k: kAt(v, z),
-      ground: -(yy - this.groundBelow()),
+      P: (dx, dz, dy = 0) => {
+        const ry = dy - pivot;
+        const rx = dx * cos - ry * sin;
+        const ny = dx * sin + ry * cos + pivot;
+        return [px(v, x + rx * sc, z + dz * sc), py(v, yy + ny * sc, z + dz * sc)];
+      },
+      k: kAt(v, z) * sc,
+      ground: -(yy - this.groundBelow()) / sc,
     };
     drawBoardSkin(ctx, pickedBoardSkin(this.app.save.dash).id, pr, { t: this.t, fading });
   }
@@ -1568,6 +1660,7 @@ export class DashScene implements Scene {
     this.drawBanner(ctx);
     this.drawAbilityStatus(ctx);
     this.drawPowerTimers(ctx);
+    this.drawHoverStock(ctx);
     const toast = this.toasts[0];
     if (toast) {
       const life = toast.big ? 3 : 2.4;
@@ -1658,6 +1751,30 @@ export class DashScene implements Scene {
     }
   }
 
+  /** Bottom right: how many hoverboards are left (and how to start one). */
+  private drawHoverStock(ctx: CanvasRenderingContext2D): void {
+    const stock = hoverStock(this.app.save.dash);
+    if (this.state === 'over' || (stock <= 0 && this.sim.stats.hovers === 0)) return;
+    const sim = this.sim;
+    const ready = stock > 0 && sim.canHover;
+    const x = W - 16;
+    const y = H - 62;
+    const w = 92;
+    fillRoundRect(ctx, x - w, y - 24, w, 48, 24, 'rgba(6,12,24,0.62)');
+    ctx.strokeStyle = ready ? POWER_COLORS.hover : 'rgba(255,255,255,0.2)';
+    ctx.lineWidth = 2;
+    roundRect(ctx, x - w, y - 24, w, 48, 24);
+    ctx.stroke();
+    ctx.save();
+    if (!ready) ctx.globalAlpha *= 0.55;
+    drawPowerIcon(ctx, 'hover', x - w + 26, y - 1, 15, this.t);
+    ctx.restore();
+    drawText(ctx, `×${stock}`, x - 30, y - 2, { size: 22, weight: 900, color: stock > 0 ? '#ffffff' : '#ff8a8a', outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
+    if (ready && sim.stats.hovers === 0 && sim.time < 8) {
+      drawText(ctx, this.app.isTouch ? '2× tippen' : 'Taste H', x - w / 2, y - 34, { size: 12, weight: 900, color: POWER_COLORS.hover, outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
+    }
+  }
+
   /** Big banner when a special ability starts: pops in, shines, fades out. */
   private drawBanner(ctx: CanvasRenderingContext2D): void {
     const b = this.banner;
@@ -1737,7 +1854,8 @@ export class DashScene implements Scene {
     fillRoundRect(ctx, 95, 150, W - 190, 56, 18, 'rgba(6,16,28,0.62)');
     drawText(ctx, `🏆 Rekord: ${save.best}`, W / 2, 179, { size: 26, weight: 900, color: '#ffe27a' });
     const pulse = 1 + Math.sin(this.t * 5) * 0.05;
-    const board = ownsHoverboard(save);
+    const stock = hoverStock(save);
+    const board = stock > 0;
     fillRoundRect(ctx, 40, 218, W - 80, board ? 198 : 168, 24, 'rgba(6,16,28,0.62)');
     drawText(ctx, this.app.isTouch ? 'Wischen zum Loslaufen' : 'Taste drücken zum Loslaufen', W / 2, 248, {
       size: 22 * pulse,
@@ -1755,7 +1873,7 @@ export class DashScene implements Scene {
           ['↑ / W / Leertaste', 'Springen'],
           ['↓ / S', 'Rollen (kurz, auch in der Luft)'],
         ];
-    if (board) rows.push(this.app.isTouch ? ['2× tippen', 'Hoverboard (1× pro Lauf)'] : ['H', 'Hoverboard (1× pro Lauf)']);
+    if (board) rows.push([this.app.isTouch ? '2× tippen' : 'H', `Hoverboard · du hast ${stock}`]);
     rows.forEach(([key, what], i) => {
       drawText(ctx, key, 150, 288 + i * 30, { size: 16, weight: 900, align: 'right', color: '#9fe8ff' });
       drawText(ctx, what, 164, 288 + i * 30, { size: 16, weight: 700, align: 'left' });

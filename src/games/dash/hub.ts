@@ -18,7 +18,7 @@ import { GameSelectScene } from '../../scenes/gameSelect';
 import { abilityInfo } from './abilities';
 import { pickedBoardSkin } from './boards';
 import { drawDrone, findDrone } from './drones';
-import { ownsHoverboard } from './extras';
+import { hoverStock, migrateHoverboards } from './extras';
 import { musicAt } from './logic';
 import { drawPet, findPet } from './pets';
 import { drawStreetPreview } from './preview';
@@ -36,6 +36,7 @@ export class DashHubScene implements Scene {
 
   constructor(app: AppContext) {
     this.app = app;
+    if (migrateHoverboards(app.save.dash)) app.persist();
     app.audio.playMusic(musicAt(0));
   }
 
@@ -154,7 +155,8 @@ export class DashHubScene implements Scene {
     drawCoinCounter(ctx, this.app.save.dash.coins, W - 16, 44, 'silver', formatCoins);
     for (const b of this.buttons()) drawButton(ctx, b);
     const skin = pickedBoardSkin(save);
-    const boardName = skin.id === 'basic' ? 'Hoverboard' : skin.name;
+    const stock = hoverStock(save);
+    const boards = `🛹 Hoverboards: ${stock}${skin.id === 'basic' ? '' : ` (${skin.name})`}`;
     drawText(
       ctx,
       this.app.isTouch ? 'Wischen: ← → Spur · ↑ Springen · ↓ Rollen' : 'Pfeiltasten: ← → Spur · ↑ Springen · ↓ Rollen',
@@ -164,11 +166,11 @@ export class DashHubScene implements Scene {
     );
     drawText(
       ctx,
-      ownsHoverboard(save)
+      stock > 0
         ? this.app.isTouch
-          ? `🛹 ${boardName}: doppelt tippen (1× pro Lauf)`
-          : `🛹 ${boardName}: Taste H oder Doppelklick (1× pro Lauf)`
-        : '🛹 Hoverboard im Shop unter „Extras"',
+          ? `${boards} · im Lauf doppelt tippen`
+          : `${boards} · Taste H oder Doppelklick`
+        : '🛹 Hoverboards (800) im Shop unter „Extras"',
       W / 2,
       782,
       { size: 13, weight: 700, color: '#9fe8ff' },

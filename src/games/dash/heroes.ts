@@ -3,11 +3,12 @@
  * armour, capes, tails, wings, auras and effects. Looks only, never changes the rules.
  * Everything is drawn in the runner box (feet at 0, head top at -100, head center at -88).
  * The more expensive, the more spectacular: tier 1 has an outfit and a small effect, tier 2 animated
- * parts and a special roll, tier 3 wings, a pulsing aura and particles everywhere.
+ * parts and a special roll, tier 3 wings, a pulsing aura and particles everywhere, tier 4 (Papafrita,
+ * 1.000.000) even more.
  */
 import { rgba, shade } from '../../core/color';
 import { hash } from '../../core/math';
-import { drawCircle, drawGlow, fillRoundRect } from '../../core/ui';
+import { drawCircle, drawGlow, fillRoundRect, roundRect } from '../../core/ui';
 import type { Pose } from './runners';
 
 /** What a hero part needs to know about the pose. */
@@ -25,8 +26,11 @@ export interface HeroFrame {
 type Part = (ctx: CanvasRenderingContext2D, f: HeroFrame) => void;
 
 export interface HeroLook {
-  /** 1 = outfit and a small effect, 2 = animated parts and a special roll, 3 = wings, aura, particles. */
-  tier: 1 | 2 | 3;
+  /**
+   * 1 = outfit and a small effect, 2 = animated parts and a special roll, 3 = wings, aura, particles,
+   * 4 = the most expensive one: even more of everything (and more particles in the scene).
+   */
+  tier: 1 | 2 | 3 | 4;
   /** Main glow color (trail, roll sparks). */
   glow: string;
   /** Colors of the particles that fly off while running and rolling. */
@@ -1540,133 +1544,480 @@ const kosmo: HeroLook = {
   },
 };
 
-// ---------------------------------------------------------------- 11. Stella: the star goddess
-
-function energyWings(ctx: CanvasRenderingContext2D, f: HeroFrame, flap: number, span: number, hue: number, tilt: number): void {
-  featherWings(ctx, f, flap, {
-    span,
-    feathers: 9,
-    width: 5.5,
-    tilt,
-    arm: hsl(hue + 40, 100, 80, 0.9),
-    edge: 'rgba(255,255,255,0.95)',
-    fill: (i) => {
-      const k = (i % 9) / 8;
-      return hsl(hue + k * 100 + Math.sin(f.t * 2) * 20, 100, 66, i < 9 ? 0.55 : 0.7);
-    },
-    glow: hsl(hue + 60, 100, 65, 0.3),
-  });
-}
+// ---------------------------------------------------------------- 11. Stella: the little star (cheapest hero)
 
 const stella: HeroLook = {
-  tier: 3,
+  tier: 1,
   glow: '#7df9ff',
-  trail: ['#7df9ff', '#ff4fd8', '#fff59d', '#ffffff', '#b388ff'],
+  trail: ['#7df9ff', '#ff9ef0', '#ffffff'],
   trailShape: 'spark',
   aura: (ctx, f) => {
-    const h = 200 + Math.sin(f.t * 0.8) * 40;
-    auraGlow(ctx, f, hsl(h, 100, 70, 0.45), hsl(h + 100, 100, 60, 0.22), 104, 0.1);
-    auraRays(ctx, f, 12, 24, 104, 0.5, (i) => hsl(h + (i % 4) * 40, 100, 70, 0.26));
-    auraRays(ctx, f, 6, 20, 72, -0.9, () => 'rgba(255,79,216,0.24)');
-    auraWaves(ctx, f, 2, 80, (k) => hsl(190 + k * 140, 100, 70, 0.55));
-  },
-  rear: (ctx, f) => {
-    // two pairs of wings made of light
-    additive(ctx, () => {
-      energyWings(ctx, f, flapOf({ ...f, t: f.t + 0.4 }, 3.2, 0.2) * 0.8, 44, 290, 0.95);
-      energyWings(ctx, f, flapOf(f, 3.2, 0.2), 66, 180, 0);
-    });
-    // comet hair streaming back
-    const sway = Math.sin(f.t * 4) * 6;
-    const g = ctx.createLinearGradient(0, HY, 0, HY + 70);
-    g.addColorStop(0, 'rgba(255,79,216,0.95)');
-    g.addColorStop(0.5, 'rgba(179,136,255,0.75)');
-    g.addColorStop(1, 'rgba(125,249,255,0)');
-    additive(ctx, () => {
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.moveTo(-HR, HY - 2);
-      ctx.bezierCurveTo(-HR - 8, HY + 24, -10 + sway, HY + 46, sway * 1.8, HY + 74);
-      ctx.bezierCurveTo(12 + sway, HY + 46, HR + 8, HY + 24, HR, HY - 2);
-      ctx.closePath();
-      ctx.fill();
-    });
+    // only a small soft shimmer
+    auraGlow(ctx, f, 'rgba(125,249,255,0.18)', 'rgba(255,120,230,0.08)', 54, 0.05);
   },
   torso: (ctx, f) => {
-    // a suit of the night sky: glowing constellation lines and a star in the chest
-    for (let i = 0; i < 7; i++) drawCircle(ctx, (hash(i * 4.1) - 0.5) * 26, -76 + hash(i * 2.3) * 30, 0.9, 'rgba(255,255,255,0.8)');
-    additive(ctx, () => {
-      line(ctx, 'rgba(255,79,216,0.9)', 1.6, [[-14, -76], [0, -60], [14, -76]]);
-      line(ctx, 'rgba(125,249,255,0.9)', 1.6, [[-12, -48], [0, -60], [12, -48]]);
-      const p = 0.75 + 0.25 * Math.sin(f.t * 6);
-      drawGlow(ctx, 0, -62, 18 * p, 'rgba(255,255,255,0.9)');
-      star(ctx, 0, -62, 6.5 * p, '#ffffff', f.t);
-    });
+    // a night-blue suit with a few dots of stars and a pink star on the chest
+    for (let i = 0; i < 5; i++) drawCircle(ctx, (hash(i * 4.1) - 0.5) * 24, -74 + hash(i * 2.3) * 24, 0.8, 'rgba(255,255,255,0.7)');
+    line(ctx, 'rgba(125,249,255,0.75)', 1.4, [[-14, -50], [14, -50]]);
+    if (f.front) {
+      star(ctx, 0, -64, 6, '#ff7ce6', 0);
+      additive(ctx, () => drawGlow(ctx, 0, -64, 9, 'rgba(255,124,230,0.35)'));
+    } else {
+      fillRoundRect(ctx, -12, -80, 24, 5, 2.5, '#2a1470');
+    }
   },
-  armor: (ctx, f) => {
-    additive(ctx, () => {
-      for (const side of [-1, 1]) {
-        drawGlow(ctx, side * 17, -75, 10, 'rgba(125,249,255,0.6)');
-        star(ctx, side * 17, -76, 4, '#e0ffff', f.t * side);
-      }
-    });
+  armor: (ctx) => {
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#4a2bb8';
+      ctx.beginPath();
+      ctx.ellipse(side * 16, -75, 6.5, 4.5, side * 0.3, 0, TAU);
+      ctx.fill();
+    }
   },
   head: (ctx, f) => {
-    // shining hair on top and a crown of five stars
-    additive(ctx, () => {
-      const g = ctx.createRadialGradient(0, HY - 6, 2, 0, HY - 6, HR + 6);
-      g.addColorStop(0, 'rgba(255,200,250,0.95)');
-      g.addColorStop(1, 'rgba(255,79,216,0.15)');
-      ctx.fillStyle = g;
+    // pink hair with a bun and a star clip
+    ctx.fillStyle = '#ff6fd8';
+    ctx.beginPath();
+    ctx.arc(0, HY - 1, HR + 1.5, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.quadraticCurveTo(4, HY - 7, -HR - 1.5, HY);
+    ctx.fill();
+    drawCircle(ctx, 0, HY - HR - 3, 6, '#ff6fd8');
+    if (!f.front) {
+      ctx.fillStyle = '#e957c2';
       ctx.beginPath();
-      ctx.arc(0, HY - 1, HR + 3, Math.PI * 0.95, Math.PI * 2.05);
-      ctx.quadraticCurveTo(0, HY - 6, -HR - 3, HY);
+      ctx.arc(0, HY, HR, Math.PI * 0.9, Math.PI * 2.1);
+      ctx.lineTo(HR - 2, HY + 9);
+      ctx.lineTo(-HR + 2, HY + 9);
+      ctx.closePath();
       ctx.fill();
-      for (let i = 0; i < 5; i++) {
-        const a = f.t * 1.4 + (i * TAU) / 5;
-        const x = Math.cos(a) * 17;
-        const y = HY - HR - 9 + Math.sin(a) * 5;
-        const s = 3.6 + Math.sin(a) * 1.2;
-        drawGlow(ctx, x, y, s * 3, 'rgba(255,255,200,0.7)');
-        star(ctx, x, y, s, '#fffde7', -a);
+    }
+    star(ctx, 9, HY - HR + 1, 4, '#fff59d', f.t * 0.6);
+  },
+  fx: (ctx, f) => {
+    // two little twinkles
+    additive(ctx, () => {
+      for (let i = 0; i < 2; i++) {
+        const k = (f.t * 0.6 + i * 0.5) % 1;
+        twinkle(ctx, (i === 0 ? -1 : 1) * (20 + k * 6), -40 - k * 50, 3 * Math.sin(k * Math.PI) + 0.3, 'rgba(200,250,255,0.9)');
       }
     });
-    glowEyes(ctx, f, '#7df9ff', HY + 1, 5, 2.2);
+  },
+  roll: (ctx, f) => rollRing(ctx, f, '#7df9ff', 28, 2.5),
+};
+
+// ---------------------------------------------------------------- 12. Papafrita: the orange with the sixpack
+
+const PEEL = '#ff8c1a';
+const PEEL_LIGHT = '#ffb547';
+const PEEL_DARK = '#d96200';
+const GOLD = '#ffd54a';
+
+/** Dimples of the orange peel inside an ellipse (deterministic). */
+function peelDots(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, n: number, seed: number): void {
+  for (let i = 0; i < n; i++) {
+    const a = hash(seed + i * 1.37) * TAU;
+    const d = Math.sqrt(hash(seed + i * 2.71));
+    const x = cx + Math.cos(a) * rx * d * 0.92;
+    const y = cy + Math.sin(a) * ry * d * 0.92;
+    drawCircle(ctx, x, y, 0.75, 'rgba(160,60,0,0.35)');
+    drawCircle(ctx, x - 0.4, y - 0.4, 0.4, 'rgba(255,230,170,0.45)');
+  }
+}
+
+/** A round orange slice (cross-section): rind, white pith, juicy segments. */
+function orangeSlice(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number, squash = 1): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, squash);
+  ctx.rotate(rot);
+  drawCircle(ctx, 0, 0, r, PEEL);
+  drawCircle(ctx, 0, 0, r * 0.86, '#fff3dc');
+  const g = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 0.8);
+  g.addColorStop(0, '#fff1a8');
+  g.addColorStop(1, '#ffa726');
+  drawCircle(ctx, 0, 0, r * 0.78, g);
+  ctx.strokeStyle = 'rgba(255,250,235,0.95)';
+  ctx.lineWidth = Math.max(0.6, r * 0.08);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * TAU) / 8;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78);
+  }
+  ctx.stroke();
+  drawCircle(ctx, 0, 0, r * 0.12, '#fffbe8');
+  ctx.restore();
+}
+
+/** Half an orange slice as one feather of the citrus wings (flat side towards the root). */
+function halfSlice(ctx: CanvasRenderingContext2D, r: number, alpha: number): void {
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.fillStyle = PEEL;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fff3dc';
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.86, -Math.PI / 2, Math.PI / 2);
+  ctx.closePath();
+  ctx.fill();
+  const g = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 0.8);
+  g.addColorStop(0, '#fff6c0');
+  g.addColorStop(1, '#ffa000');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.78, -Math.PI / 2, Math.PI / 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,250,235,0.95)';
+  ctx.lineWidth = Math.max(0.6, r * 0.07);
+  ctx.beginPath();
+  for (let i = 0; i <= 4; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 4;
+    ctx.moveTo(0, 0);
+    ctx.lineTo(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Wings made of half orange slices, fanned out from the shoulder blades. */
+function citrusWings(ctx: CanvasRenderingContext2D, f: HeroFrame, flap: number, span: number, tilt: number, alpha: number): void {
+  const [rx, ry] = wingRoot(f);
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(side * rx, ry);
+    ctx.rotate(side * (flap + tilt));
+    ctx.scale(side, 1);
+    additive(ctx, () => drawGlow(ctx, span * 0.55, -span * 0.25, span * 0.85, 'rgba(255,150,30,0.35)'));
+    for (let i = 0; i < 4; i++) {
+      const k = i / 3;
+      const a = -1.05 + k * 1.05; // from up and out to straight out
+      const d = span * (0.32 + 0.38 * k);
+      ctx.save();
+      ctx.translate(Math.cos(a) * d * 0.55, Math.sin(a) * d * 0.55);
+      ctx.rotate(a);
+      halfSlice(ctx, span * (0.36 - 0.05 * k), alpha);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+}
+
+/** A juice drop (a small tear shape) pointing in direction a. */
+function juiceDrop(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, color: string): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(a);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(r * 2.2, 0);
+  ctx.quadraticCurveTo(r * 0.4, -r * 1.1, 0, -r);
+  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2, true);
+  ctx.quadraticCurveTo(r * 0.4, r * 1.1, r * 2.2, 0);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The muscular bare torso: V-shape, pecs and a huge sixpack from the front, a broad back from behind. */
+function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
+  const g = ctx.createLinearGradient(-22, -80, 22, -44);
+  g.addColorStop(0, PEEL_LIGHT);
+  g.addColorStop(0.55, PEEL);
+  g.addColorStop(1, PEEL_DARK);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(-22, -80);
+  ctx.quadraticCurveTo(0, -85, 22, -80);
+  ctx.quadraticCurveTo(24, -70, 19, -62);
+  ctx.quadraticCurveTo(14, -54, 14, -45);
+  ctx.quadraticCurveTo(0, -41, -14, -45);
+  ctx.quadraticCurveTo(-14, -54, -19, -62);
+  ctx.quadraticCurveTo(-24, -70, -22, -80);
+  ctx.closePath();
+  ctx.fill();
+  const shade = 'rgba(150,50,0,0.55)';
+  const light = 'rgba(255,236,190,0.6)';
+  if (f.front) {
+    // pecs
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = 'rgba(255,190,90,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(side * 9.5, -72.5, 10, 5.5, side * 0.12, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = shade;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.ellipse(side * 9.5, -72.5, 10, 5.5, side * 0.12, 0.1 * TAU, 0.45 * TAU);
+      ctx.stroke();
+      drawCircle(ctx, side * 13, -74, 2, light);
+    }
+    // the huge sixpack: big rounded blocks with a dark groove around them, a light top and a dark bottom
+    fillRoundRect(ctx, -9.6, -67.6, 19.2, 18.4, 4, 'rgba(140,45,0,0.6)');
+    const rows = [-64.4, -58.6, -52.8];
+    for (const y of rows) {
+      for (const side of [-1, 1]) {
+        const w = 8;
+        const h = 5.2;
+        const x = side * (w / 2 + 0.8);
+        const bg = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
+        bg.addColorStop(0, '#ffd28a');
+        bg.addColorStop(0.55, '#ff9f2e');
+        bg.addColorStop(1, '#d86400');
+        fillRoundRect(ctx, x - w / 2, y - h / 2, w, h, 2.4, bg);
+        fillRoundRect(ctx, x - w / 2 + 1.2, y - h / 2 + 0.7, w - 3.4, 1.4, 0.7, 'rgba(255,248,220,0.85)');
+      }
+    }
+    // obliques
+    for (const side of [-1, 1]) line(ctx, shade, 1.3, [[side * 11, -66], [side * 13.5, -58], [side * 12, -50]]);
+    // golden chain with an orange-slice pendant
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([2.4, 1.2]);
+    ctx.beginPath();
+    ctx.moveTo(-9, -80);
+    ctx.quadraticCurveTo(0, -66, 9, -80);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    additive(ctx, () => drawGlow(ctx, 0, -69, 8, 'rgba(255,213,74,0.5)'));
+    drawCircle(ctx, 0, -69, 4.6, GOLD);
+    orangeSlice(ctx, 0, -69, 3.6, f.t * 0.8);
+  } else {
+    // a broad back: shoulder blades, the spine and wide lats
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = 'rgba(255,190,90,0.45)';
+      ctx.beginPath();
+      ctx.ellipse(side * 9, -72, 8, 6.5, side * 0.3, 0, TAU);
+      ctx.fill();
+      line(ctx, shade, 1.3, [[side * 3, -77], [side * 13, -66], [side * 11, -52]]);
+      line(ctx, light, 1, [[side * 16, -75], [side * 18, -66]]);
+    }
+    line(ctx, shade, 1.5, [[0, -79], [0, -46]]);
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 2.2;
+    ctx.setLineDash([2.4, 1.2]);
+    ctx.beginPath();
+    ctx.moveTo(-9, -80);
+    ctx.quadraticCurveTo(0, -77, 9, -80);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  peelDots(ctx, 0, -63, 17, 15, 26, 77);
+  // green shorts with a golden belt and a "PF" buckle
+  const sg = ctx.createLinearGradient(0, -48, 0, -33);
+  sg.addColorStop(0, '#2e9d3a');
+  sg.addColorStop(1, '#1b5e20');
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.moveTo(-16, -48);
+  ctx.lineTo(16, -48);
+  ctx.lineTo(18, -34);
+  ctx.lineTo(2, -33);
+  ctx.lineTo(0, -38);
+  ctx.lineTo(-2, -33);
+  ctx.lineTo(-18, -34);
+  ctx.closePath();
+  ctx.fill();
+  line(ctx, GOLD, 1.2, [[17, -44], [18.5, -35]]);
+  line(ctx, GOLD, 1.2, [[-17, -44], [-18.5, -35]]);
+  fillRoundRect(ctx, -16.5, -50, 33, 4.5, 2, GOLD);
+  if (f.front) {
+    fillRoundRect(ctx, -5, -51.5, 10, 7, 2, '#fff3b0');
+    ctx.fillStyle = PEEL_DARK;
+    ctx.font = '900 5px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PF', 0, -47.8);
+  }
+}
+
+const papafrita: HeroLook = {
+  tier: 4,
+  glow: '#ff9a1f',
+  trail: ['#ff9a1f', '#ffd54a', '#fff3b0', '#ff6d00', '#ffffff'],
+  trailShape: 'spark',
+  aura: (ctx, f) => {
+    // a strong orange aura: glow, turning rays, waves and a slowly turning sun of orange segments
+    auraGlow(ctx, f, 'rgba(255,170,40,0.55)', 'rgba(255,90,0,0.26)', 118, 0.1);
+    auraRays(ctx, f, 14, 24, 112, 0.5, (i) => (i % 2 === 0 ? 'rgba(255,170,40,0.3)' : 'rgba(255,230,120,0.24)'));
+    auraRays(ctx, f, 7, 20, 80, -0.85, () => 'rgba(255,110,0,0.26)');
+    auraWaves(ctx, f, 3, 84, (k) => (k < 0.5 ? '#ffb347' : '#ff7a00'));
+  },
+  rear: (ctx, f) => {
+    // two pairs of wings made of orange slices
+    citrusWings(ctx, f, flapOf({ ...f, t: f.t + 0.5 }, 3.4, 0.2) * 0.8, 46, 0.95, 0.85);
+    citrusWings(ctx, f, flapOf(f, 3.4, 0.2), 64, 0, 0.95);
+    // juice streaming out of two little jets between the wings
+    additive(ctx, () => {
+      for (const side of [-1, 1]) {
+        const x = side * 6;
+        const y = -58;
+        for (let i = 0; i < 5; i++) {
+          const k = (f.t * 3 + i / 5) % 1;
+          drawCircle(ctx, x + side * k * 4 + Math.sin(f.t * 9 + i) * 1.5, y + k * 30, 2.6 * (1 - k) + 0.6, `rgba(255,${170 + Math.round(60 * k)},40,${0.85 * (1 - k)})`);
+        }
+      }
+    });
+  },
+  torso: (ctx, f) => muscleTorso(ctx, f),
+  armor: (ctx, f) => {
+    // huge round shoulders with a shine
+    for (const side of [-1, 1]) {
+      const g = ctx.createRadialGradient(side * 17, -79, 1, side * 19, -76, 10);
+      g.addColorStop(0, '#ffd08a');
+      g.addColorStop(0.6, PEEL);
+      g.addColorStop(1, PEEL_DARK);
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.ellipse(side * 19.5, -76, 9, 7.5, side * 0.35, 0, TAU);
+      ctx.fill();
+      drawCircle(ctx, side * 17.5, -79, 2, 'rgba(255,245,210,0.8)');
+      peelDots(ctx, side * 19.5, -76, 7, 6, 5, 11 + side);
+    }
+    if (f.front) {
+      // two little sparkles on the shoulders
+      additive(ctx, () => {
+        for (const side of [-1, 1]) twinkle(ctx, side * 22, -83, 2.5 + Math.sin(f.t * 5 + side) * 1, 'rgba(255,255,220,0.9)');
+      });
+    }
+  },
+  head: (ctx, f) => {
+    // the head is a big orange: peel with dimples, a highlight, stem and a swaying leaf
+    const cx = 0;
+    const cy = HY - 3;
+    const r = HR + 4;
+    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
+    g.addColorStop(0, '#ffc066');
+    g.addColorStop(0.6, PEEL);
+    g.addColorStop(1, PEEL_DARK);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, r, r * 0.96, 0, 0, TAU);
+    ctx.fill();
+    peelDots(ctx, cx, cy, r, r * 0.95, 30, 5);
+    ctx.fillStyle = 'rgba(255,250,230,0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx - r * 0.42, cy - r * 0.48, r * 0.22, r * 0.12, -0.6, 0, TAU);
+    ctx.fill();
+    // stem and leaf
+    const sway = Math.sin(f.t * 4 + f.phase * 0.3) * 0.25;
+    fillRoundRect(ctx, -1.6, cy - r - 4, 3.2, 6, 1.5, '#6d4c41');
+    leaf(ctx, 1, cy - r - 2, -0.5 + sway, 15, 5, '#43a047');
+    line(ctx, 'rgba(200,255,200,0.6)', 0.8, [[2, cy - r - 2.5], [12, cy - r - 8 + sway * 6]]);
+    leaf(ctx, -1, cy - r - 1, Math.PI + 0.6 - sway, 9, 3.4, '#2e7d32');
+    if (f.front) {
+      // cool sunglasses with a golden frame and a running shine
+      for (const side of [-1, 1]) {
+        fillRoundRect(ctx, side * 7.5 - 6, cy - 3, 12, 7.5, 3.2, '#14100c');
+        ctx.strokeStyle = GOLD;
+        ctx.lineWidth = 1.1;
+        roundRect(ctx, side * 7.5 - 6, cy - 3, 12, 7.5, 3.2);
+        ctx.stroke();
+      }
+      line(ctx, GOLD, 1.3, [[-1.5, cy - 1], [1.5, cy - 1]]);
+      const k = (f.t * 0.7) % 1;
+      additive(ctx, () => {
+        for (const side of [-1, 1]) {
+          const sx = side * 7.5 - 5 + k * 10;
+          line(ctx, 'rgba(255,255,255,0.55)', 1.3, [[sx, cy - 2.5], [sx - 2.5, cy + 4]]);
+        }
+      });
+      // eyebrows and a big confident grin with teeth
+      line(ctx, '#7a3300', 1.6, [[-12, cy - 5.5], [-4, cy - 4.5]]);
+      line(ctx, '#7a3300', 1.6, [[12, cy - 5.5], [4, cy - 4.5]]);
+      ctx.fillStyle = '#6b1d00';
+      ctx.beginPath();
+      ctx.moveTo(-7, cy + 7);
+      ctx.quadraticCurveTo(0, cy + 15, 7, cy + 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(-6.2, cy + 7.4);
+      ctx.lineTo(6.2, cy + 7.4);
+      ctx.quadraticCurveTo(0, cy + 10, -6.2, cy + 7.4);
+      ctx.fill();
+      drawCircle(ctx, 3.5, cy + 8.4, 0.9, GOLD); // a golden tooth
+    } else {
+      // the little blossom mark at the back
+      drawCircle(ctx, cx, cy + 4, 2, 'rgba(150,60,0,0.5)');
+    }
+    // the halo: a golden ring with orange slices turning on it
+    const hy = cy - r - 15;
+    additive(ctx, () => {
+      drawGlow(ctx, 0, hy, 22, 'rgba(255,200,60,0.45)');
+      ctx.strokeStyle = 'rgba(255,215,90,0.95)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.ellipse(0, hy, 17, 4.8, 0, 0, TAU);
+      ctx.stroke();
+    });
+    for (let i = 0; i < 5; i++) {
+      const a = f.t * 1.6 + (i * TAU) / 5;
+      const front = Math.sin(a) > 0;
+      ctx.save();
+      ctx.globalAlpha *= front ? 1 : 0.6;
+      orangeSlice(ctx, Math.cos(a) * 17, hy + Math.sin(a) * 4.8, front ? 3.6 : 2.8, a * 2, 0.8);
+      ctx.restore();
+    }
   },
   fx: (ctx, f) => {
     additive(ctx, () => {
-      rising(f, 12, 51, 0.55, 84, (x, y, k, i) => twinkle(ctx, x, y, 4 * Math.sin(k * Math.PI) + 0.5, hsl(180 + i * 30 + f.t * 60, 100, 80, 1 - k * 0.4)));
-      // three little stars orbiting on tilted paths
-      for (let i = 0; i < 3; i++) {
-        const a = f.t * (1.6 + i * 0.4) + i * 2;
-        const tilt = -0.5 + i * 0.5;
-        const ox = Math.cos(a) * 38;
-        const oy = Math.sin(a) * 11;
-        const x = ox * Math.cos(tilt) - oy * Math.sin(tilt);
-        const y = -54 + ox * Math.sin(tilt) + oy * Math.cos(tilt);
-        drawGlow(ctx, x, y, 10, hsl(180 + i * 70, 100, 75, 0.8));
-        star(ctx, x, y, 3.4, '#ffffff', a);
+      // juice drops splashing up and falling back, and sparkles
+      for (let i = 0; i < 12; i++) {
+        const k = (f.t * 0.9 + hash(i * 3.3)) % 1;
+        const side = hash(i * 1.9) < 0.5 ? -1 : 1;
+        const vx = side * (14 + hash(i * 5.1) * 26);
+        // splashing off the shoulders, outwards (never over the sixpack)
+        const x = side * 20 + vx * k * 1.4;
+        const y = -80 - 50 * k + 80 * k * k;
+        const vy = -60 + 160 * k;
+        const a = Math.atan2(-vy, -vx * 1.4);
+        juiceDrop(ctx, x, y, 2.2 * (1 - k * 0.5), a, i % 3 === 0 ? 'rgba(255,240,150,0.95)' : 'rgba(255,160,30,0.95)');
       }
+      rising(f, 8, 61, 0.5, 80, (x, y, k, i) => twinkle(ctx, x, y, 3.6 * Math.sin(k * Math.PI) + 0.4, i % 2 === 0 ? '#fff3b0' : '#ffcc80'));
     });
+    // two little oranges orbiting him
+    for (let i = 0; i < 2; i++) {
+      const a = f.t * 1.4 + i * Math.PI;
+      const x = Math.cos(a) * 42;
+      const y = -52 + Math.sin(a) * 12;
+      ctx.save();
+      ctx.globalAlpha *= Math.sin(a) < 0 ? 0.55 : 1;
+      additive(ctx, () => drawGlow(ctx, x, y, 11, 'rgba(255,160,30,0.6)'));
+      drawCircle(ctx, x, y, 5, PEEL);
+      drawCircle(ctx, x - 1.6, y - 1.6, 1.6, 'rgba(255,240,200,0.7)');
+      leaf(ctx, x, y - 5, -0.6, 5, 2, '#43a047');
+      ctx.restore();
+    }
   },
   roll: (ctx, f) => {
-    // a supernova: rings of every color and a burst of star sparks
+    // a spinning wheel of orange slices around the ball, juice spraying off
+    additive(ctx, () => drawGlow(ctx, 0, -24, 70, 'rgba(255,150,30,0.55)'));
+    const spin = f.t * 8;
+    for (let i = 0; i < 8; i++) {
+      const a = spin + (i * TAU) / 8;
+      const front = Math.sin(a) > 0;
+      ctx.save();
+      ctx.globalAlpha *= front ? 1 : 0.65;
+      orangeSlice(ctx, Math.cos(a) * 38, -24 + Math.sin(a) * 14, front ? 7.5 : 6, a * 1.5, 0.9);
+      ctx.restore();
+    }
     additive(ctx, () => {
-      drawGlow(ctx, 0, -24, 66, 'rgba(255,255,255,0.5)');
-      for (let i = 0; i < 4; i++) {
-        const k = (f.t * 1.6 + i / 4) % 1;
-        ctx.strokeStyle = hsl(180 + i * 60 + f.t * 90, 100, 72, 1 - k);
-        ctx.lineWidth = 4 * (1 - k) + 1;
-        ctx.beginPath();
-        ctx.ellipse(0, -24, 22 + k * 34, (22 + k * 34) * 0.42, 0, 0, TAU);
-        ctx.stroke();
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = f.t * 9 + (i * TAU) / 6;
-        star(ctx, Math.cos(a) * 34, -24 + Math.sin(a) * 14, 4.2, i % 2 === 0 ? '#ffffff' : '#7df9ff', a);
+      ctx.strokeStyle = 'rgba(255,215,90,0.9)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, -24, 38, 14, 0, spin % TAU, (spin % TAU) + Math.PI * 1.4);
+      ctx.stroke();
+      for (let i = 0; i < 10; i++) {
+        const k = (f.t * 2.6 + hash(i * 4.7)) % 1;
+        const side = hash(i * 2.2) < 0.5 ? -1 : 1;
+        juiceDrop(ctx, side * (20 + k * 42), -10 - k * 24 + k * k * 30, 2.4 * (1 - k) + 0.6, side > 0 ? Math.PI : 0, 'rgba(255,190,60,0.9)');
       }
     });
-    rollSparks(ctx, f, 18, ['#7df9ff', '#ff4fd8', '#fff59d', '#ffffff']);
+    rollSparks(ctx, f, 18, ['#ff9a1f', '#ffd54a', '#fff3b0', '#ffffff']);
   },
 };
 
@@ -1682,6 +2033,7 @@ export const HEROES: Readonly<Record<string, HeroLook>> = {
   prisma,
   kosmo,
   stella,
+  papafrita,
 };
 
 export function heroLook(id: string): HeroLook | null {

@@ -14,7 +14,7 @@ import { PETS } from './pets';
 import { QUESTS, questDone } from './quests';
 import { RUNNERS, drawRunner } from './runners';
 import { DashScene } from './scene';
-import { HOVERBOARD, ownsHoverboard } from './extras';
+import { HOVERBOARD, OLD_HOVERBOARD, hoverStock } from './extras';
 import { DashShopScene, chooseItem, dashShop, formatCoins, isOwned, shopItems } from './shop';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -310,34 +310,50 @@ describe('Street Dash smoke test', () => {
     expect(chooseItem(app.save.dash, 'runner', questRunner)).toBe('quest');
   });
 
-  it('the hoverboard is bought once in the extras tab for 800 coins', () => {
+  it('hoverboards are bought one by one in the extras tab, 800 coins each, and counted', () => {
     const app = fakeApp();
     app.save.dash.coins = 700;
     const shop = dashShop(app);
     shop.onPointerDown(TAB_X.extra, 119);
     shop.render(fakeCtx());
     shop.onPointerDown(225, 300);
-    expect(ownsHoverboard(app.save.dash)).toBe(false);
+    expect(hoverStock(app.save.dash)).toBe(0);
     expect(app.sounds).toContain('denied');
-    app.save.dash.coins = 1000;
+    app.save.dash.coins = 2000;
     shop.onPointerDown(225, 300);
-    expect(ownsHoverboard(app.save.dash)).toBe(true);
+    expect(hoverStock(app.save.dash)).toBe(1);
     expect(HOVERBOARD.price).toBe(800);
-    expect(app.save.dash.coins).toBe(200);
+    expect(app.save.dash.coins).toBe(1200);
     shop.onPointerDown(225, 300);
-    expect(app.save.dash.coins).toBe(200);
+    expect(hoverStock(app.save.dash)).toBe(2);
+    expect(app.save.dash.coins).toBe(400);
+    shop.onPointerDown(225, 300);
+    expect(hoverStock(app.save.dash)).toBe(2);
     shop.update(0.5);
     shop.render(fakeCtx());
-    expect(app.save.dash.owned.filter((o) => o === HOVERBOARD.owned).length).toBe(1);
+    // the hub shows them
+    const hub = new DashHubScene(app);
+    step(hub, 4);
   });
 
-  it('double tap starts the hoverboard; a swipe never counts as a tap; key H works too', () => {
+  it('players of the old hoverboard get 3 boards when they open Street Dash', () => {
+    const app = fakeApp();
+    app.save.dash.owned.push(OLD_HOVERBOARD);
+    new DashHubScene(app);
+    expect(hoverStock(app.save.dash)).toBe(3);
+    new DashHubScene(app);
+    dashShop(app);
+    new DashScene(app, 1);
+    expect(hoverStock(app.save.dash)).toBe(3);
+  });
+
+  it('double tap starts a hoverboard from the stock; a swipe never counts as a tap; key H works too; several per run', () => {
     const tap = (scene: DashScene): void => {
       scene.onPointerDown(225, 450);
       scene.onPointerUp(226, 451);
     };
     const app = fakeApp();
-    app.save.dash.owned.push(HOVERBOARD.owned);
+    app.save.dash.progress.hoverboards = 3;
     const scene = new DashScene(app, 41);
     // the tap that starts the run does not count
     tap(scene);
@@ -352,26 +368,39 @@ describe('Street Dash smoke test', () => {
     tap(scene);
     step(scene, 60);
     expect(scene.sim.active.hover).toBe(0);
-    // two quick taps: hoverboard
+    expect(hoverStock(app.save.dash)).toBe(3);
+    // two quick taps: hoverboard, one less in the stock
     tap(scene);
     step(scene, 10);
     tap(scene);
     expect(scene.sim.active.hover).toBeGreaterThan(0);
-    expect(scene.sim.hoverUsed).toBe(true);
-    step(scene, 120);
-    // once per run
-    scene.sim.active.hover = 0;
+    expect(hoverStock(app.save.dash)).toBe(2);
+    // while riding, another double tap does not waste one
+    step(scene, 30);
     tap(scene);
     step(scene, 10);
     tap(scene);
-    expect(scene.sim.active.hover).toBe(0);
+    expect(hoverStock(app.save.dash)).toBe(2);
+    // after it ended: the next one in the same run
+    scene.sim.active.hover = 0;
+    step(scene, 2);
+    tap(scene);
+    step(scene, 10);
+    tap(scene);
+    expect(scene.sim.active.hover).toBeGreaterThan(0);
+    expect(hoverStock(app.save.dash)).toBe(1);
+    expect(scene.sim.stats.hovers).toBe(2);
     // key H in a new run
     const scene2 = new DashScene(app, 42);
     scene2.onAction();
     step(scene2, 30);
     scene2.onKeyCode('KeyH');
     expect(scene2.sim.active.hover).toBeGreaterThan(0);
-    // without the hoverboard nothing happens
+    expect(hoverStock(app.save.dash)).toBe(0);
+    // stock empty: nothing happens
+    scene2.sim.active.hover = 0;
+    scene2.onKeyCode('KeyH');
+    expect(scene2.sim.active.hover).toBe(0);
     const poor = fakeApp();
     const scene3 = new DashScene(poor, 43);
     scene3.onAction();
@@ -384,9 +413,33 @@ describe('Street Dash smoke test', () => {
     step(scene3, 30);
   });
 
+  it('a jump on the hoverboard and a double jump render (board trick, spin)', () => {
+    const app = fakeApp();
+    app.save.dash.progress.hoverboards = 1;
+    app.save.dash.owned.push('board:cloud');
+    app.save.dash.picks.board = 'cloud';
+    const scene = new DashScene(app, 45);
+    scene.onAction();
+    step(scene, 10);
+    scene.onKeyCode('KeyH');
+    const ctx = fakeCtx();
+    const sim = scene.sim;
+    for (let f = 0; f < 120 * 3; f++) {
+      sim.obstacles.length = 0;
+      if (f === 30) {
+        // a barrier right ahead: jump, then double jump above it
+        sim.obstacles.push({ kind: 'barrier', lane: 0, z: sim.runner.z + 4, len: DASH.barrierD, moving: false, style: 0 });
+      }
+      if (f === 20) scene.onKey('up', true);
+      scene.update(1 / 120);
+      if (f % 3 === 0) scene.render(ctx);
+    }
+    expect(scene.sim.stats.jumps).toBeGreaterThanOrEqual(1);
+  });
+
   it('renders the pogo stick ride, the hoverboard and the jetpack pose', () => {
     const app = fakeApp();
-    app.save.dash.owned.push(HOVERBOARD.owned);
+    app.save.dash.progress.hoverboards = 1;
     const scene = new DashScene(app, 44, 1500);
     scene.onAction();
     const ctx = fakeCtx();

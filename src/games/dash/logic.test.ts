@@ -44,7 +44,6 @@ function runTo(r: Runner, obstacles: Obstacle[], z: number, speed = 15, superJum
 }
 
 const crashed = (list: StepResult[]) => list.some((r) => r.crashed);
-const tripped = (list: StepResult[]) => list.some((r) => r.tripped);
 const bumped = (list: StepResult[]) => list.some((r) => r.bumped);
 
 describe('speed, zones and music', () => {
@@ -125,20 +124,28 @@ describe('runner moves', () => {
     expect(r.lane).toBe(-1);
   });
 
-  it('jumps about 1.5 high and lands again', () => {
+  it('jumps about 2.1 high, about 0.75 s in the air, and lands again', () => {
     const r = newRunner();
     pushAction(r, 'jump');
     let top = 0;
+    let air = 0;
     let landed = false;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < 150; i++) {
       const res = stepRunner(r, [], { speed: 15, superJump: false }, DT);
       top = Math.max(top, r.y);
+      if (!r.grounded) air += DT;
       if (res.landed) landed = true;
     }
-    expect(top).toBeGreaterThan(1.45);
-    expect(top).toBeLessThan(1.7);
+    expect(top).toBeGreaterThan(2);
+    expect(top).toBeLessThan(2.2);
+    expect(air).toBeGreaterThan(0.72);
+    expect(air).toBeLessThan(0.78);
     expect(landed).toBe(true);
     expect(r.y).toBe(0);
+    // still not high enough for a bar, a block or a train roof: those need rolling or a ramp
+    expect(top).toBeLessThan(DASH.barTop);
+    expect(top).toBeLessThan(DASH.blockH - DASH.stepUp);
+    expect(top).toBeLessThan(DASH.vehicleH - DASH.stepUp);
   });
 
   it('jumps much higher with the spring shoes', () => {
@@ -229,10 +236,13 @@ describe('obstacles', () => {
     expect(crashed(res)).toBe(false);
   });
 
-  it('trips over a hurdle (no crash)', () => {
-    const res = runTo(newRunner(), [ob('hurdle', 0, 10)], 20);
-    expect(tripped(res)).toBe(true);
-    expect(crashed(res)).toBe(false);
+  it('running head-on into any obstacle is a crash (hurdles too)', () => {
+    for (const o of [ob('hurdle', 0, 10), ob('barrier', 0, 10), ob('bar', 0, 10), ob('block', 0, 10), ob('vehicle', 0, 10, 20), ob('vehicle', 0, 30, 12, true)]) {
+      const res = runTo(newRunner(), [o], 40);
+      expect(crashed(res), `${o.kind}${o.moving ? ' (moving)' : ''}`).toBe(true);
+    }
+    // a ramp is no obstacle from the front: it lifts the runner up
+    expect(crashed(runTo(newRunner(), [ob('ramp', 0, 10, DASH.rampLen), ob('vehicle', 0, 10 + DASH.rampLen, 10)], 40))).toBe(false);
   });
 
   it('the raised hurdle can be jumped over or rolled under', () => {
@@ -241,12 +251,88 @@ describe('obstacles', () => {
     runTo(roll, [], 8);
     pushAction(roll, 'roll');
     const a = runTo(roll, [ob('hurdle', 0, 10)], 20);
-    expect(tripped(a) || crashed(a)).toBe(false);
+    expect(crashed(a)).toBe(false);
     const jump = newRunner();
     runTo(jump, [], 6.5);
     pushAction(jump, 'jump');
     const b = runTo(jump, [ob('hurdle', 0, 10)], 20);
-    expect(tripped(b) || crashed(b)).toBe(false);
+    expect(crashed(b)).toBe(false);
+  });
+
+  it('double jump: one more jump in the air, but only above an obstacle', () => {
+    const opts = { speed: 15, superJump: false };
+    // in the open: a second swipe in the air does nothing (it waits for the landing)
+    const free = newRunner();
+    pushAction(free, 'jump');
+    for (let i = 0; i < 30; i++) stepRunner(free, [], opts, DT);
+    pushAction(free, 'jump');
+    expect(stepRunner(free, [], opts, DT).doubled).toBe(false);
+    // above a barrier: a double jump, higher than a normal jump
+    const list = [ob('barrier', 0, 12)];
+    const r = newRunner();
+    runTo(r, list, 6);
+    pushAction(r, 'jump');
+    runTo(r, list, 12.2);
+    expect(r.y).toBeGreaterThan(DASH.barrierH);
+    pushAction(r, 'jump');
+    const res = stepRunner(r, list, opts, DT);
+    expect(res.doubled).toBe(true);
+    expect(res.jumped).toBe(true);
+    const after = runTo(r, list, 40);
+    expect(crashed(after)).toBe(false);
+    // only once per jump
+    const r2 = newRunner();
+    runTo(r2, list, 6);
+    pushAction(r2, 'jump');
+    runTo(r2, list, 12.2);
+    pushAction(r2, 'jump');
+    stepRunner(r2, list, opts, DT);
+    pushAction(r2, 'jump');
+    expect(stepRunner(r2, list, opts, DT).doubled).toBe(false);
+  });
+
+  it('double jump goes higher than a normal jump and can reach the top of a block', () => {
+    const opts = { speed: 15, superJump: false };
+    const list = [ob('barrier', 0, 12), ob('block', 0, 17, 6)];
+    const r = newRunner();
+    runTo(r, list, 6.5);
+    pushAction(r, 'jump');
+    runTo(r, list, 12.1);
+    pushAction(r, 'jump');
+    let top = 0;
+    let onBlock = false;
+    const res: StepResult[] = [];
+    for (let i = 0; i < 200 && r.z < 30; i++) {
+      res.push(stepRunner(r, list, opts, DT));
+      top = Math.max(top, r.y);
+      if (r.grounded && Math.abs(r.y - DASH.blockH) < 0.01) onBlock = true;
+    }
+    expect(crashed(res)).toBe(false);
+    expect(top).toBeGreaterThan(3);
+    expect(onBlock).toBe(true);
+  });
+
+  it('a jump swiped too early for the landing never turns into a double jump on the way', () => {
+    const list = [ob('hurdle', 0, 14)];
+    const r = newRunner();
+    runTo(r, list, 6);
+    pushAction(r, 'jump');
+    runTo(r, list, 12.5);
+    pushAction(r, 'jump'); // in the air, nothing below yet: waits for the landing
+    const res = runTo(r, list, 30);
+    expect(res.some((x) => x.doubled)).toBe(false);
+    expect(res.filter((x) => x.jumped).length).toBe(1);
+  });
+
+  it('the double jump can be switched off (the fairness tests never use it)', () => {
+    const list = [ob('barrier', 0, 12)];
+    const r = newRunner();
+    const opts = { speed: 15, superJump: false, doubleJump: false };
+    for (let i = 0; i < 2000 && r.z < 6; i++) stepRunner(r, list, opts, DT);
+    pushAction(r, 'jump');
+    for (let i = 0; i < 2000 && r.z < 12.2; i++) stepRunner(r, list, opts, DT);
+    pushAction(r, 'jump');
+    expect(stepRunner(r, list, opts, DT).doubled).toBe(false);
   });
 
   it('must roll under a bar', () => {
@@ -340,9 +426,9 @@ describe('obstacles', () => {
       for (let k = 0; k < 4; k++) {
         pushAction(r, 'jump');
         const res = runTo(r, list, r.z + 9, 22);
-        expect(crashed(res) || bumped(res) || tripped(res)).toBe(false);
+        expect(crashed(res) || bumped(res)).toBe(false);
       }
-      runTo(r, list, r.z + 12, 22);
+      runTo(r, list, r.z + 20, 22);
       expect(r.y).toBe(0);
     }
   });
@@ -410,7 +496,7 @@ describe('high speed and new obstacles', () => {
     // the hurdle is only 0.35 deep; one step at 60/s is 0.5 long. Try many starting offsets.
     for (let k = 0; k < 40; k++) {
       const r = newRunner(k * 0.0137);
-      expect(tripped(runTo(r, [ob('hurdle', 0, 20)], 30, 60)), `hurdle, offset ${k}`).toBe(true);
+      expect(crashed(runTo(r, [ob('hurdle', 0, 20)], 30, 60)), `hurdle, offset ${k}`).toBe(true);
       const r2 = newRunner(k * 0.0137);
       expect(crashed(runTo(r2, [ob('bar', 0, 20)], 30, 60)), `bar, offset ${k}`).toBe(true);
       const r3 = newRunner(k * 0.0137);
@@ -433,30 +519,31 @@ describe('high speed and new obstacles', () => {
   it('a hurdle on a roof: jump over it or roll under it', () => {
     const roofHurdle = (): Obstacle => ({ ...ob('hurdle', 0, 30), base: DASH.vehicleH });
     const track = (): Obstacle[] => [ob('ramp', 0, 5, DASH.rampLen), ob('vehicle', 0, 10, 30), roofHurdle()];
-    // running into it: stumble
-    expect(tripped(runTo(newRunner(), track(), 38))).toBe(true);
+    // running into it: crash
+    expect(crashed(runTo(newRunner(), track(), 38))).toBe(true);
     // jumping
     const a = newRunner();
     const list = track();
     runTo(a, list, 25);
     pushAction(a, 'jump');
-    expect(tripped(runTo(a, list, 38))).toBe(false);
+    expect(crashed(runTo(a, list, 38))).toBe(false);
     // rolling
     const b = newRunner();
     runTo(b, list, 27);
     pushAction(b, 'roll');
-    expect(tripped(runTo(b, list, 38))).toBe(false);
+    expect(crashed(runTo(b, list, 38))).toBe(false);
     expect(b.y).toBeCloseTo(DASH.vehicleH);
     // on the ground it does not matter: it is up on the roof
     const roofBar: Obstacle = { ...ob('bar', 1, 30), base: DASH.vehicleH };
     const c = newRunner(0, 1);
-    expect(crashed(runTo(c, [roofBar], 40)) || tripped(runTo(c, [roofBar], 40))).toBe(false);
+    expect(crashed(runTo(c, [roofBar], 40))).toBe(false);
   });
 
   it('roof hopping: jump from a moving train to the next; missing it is not instant death when you switch', () => {
     const v = 20;
     const s = 12 / (1 + DASH.movingRatio);
-    const gap = 0.62 * v - s;
+    // the generator's plan: roof plus gap take a little more than one jump's time in the air
+    const gap = 1.03 * ((2 * DASH.jumpV) / DASH.gravity) * v - s;
     const a = ob('vehicle', 0, 20, 12, true);
     const b = ob('vehicle', 0, 20 + s + gap, 12, true);
     const c = ob('vehicle', 0, 20 + 2 * (s + gap), 12, true);
@@ -522,27 +609,54 @@ describe('a run', () => {
     expect(sim.score - before).toBeGreaterThan(one * 1.9);
   });
 
-  it('two stumbles close together: the drone catches you', () => {
-    const sim = new DashSim(2);
-    sim.obstacles.length = 0;
-    sim.obstacles.push(ob('hurdle', 0, 20), ob('hurdle', 0, 40));
-    for (let i = 0; i < 600 && !sim.over; i++) sim.step(DT);
+  /** Runs with only a long train in the right lane; bumps into its side at the given run times. */
+  function sideBumps(seed: number, at: number[], seconds: number): { sim: DashSim; stumbles: number } {
+    const sim = new DashSim(seed);
+    const wall = ob('vehicle', 1, 0, 100_000);
+    let stumbles = 0;
+    for (let i = 0; i < 120 * seconds && !sim.over; i++) {
+      sim.obstacles.length = 0;
+      sim.obstacles.push(wall);
+      sim.powers.length = 0;
+      if (at.some((t) => Math.abs(sim.time - t) < DT / 2)) sim.input('right');
+      sim.step(DT);
+      stumbles += sim.events.filter((e) => e.type === 'stumble').length;
+      sim.events = [];
+    }
+    return { sim, stumbles };
+  }
+
+  it('bumping into the side of something twice close together: the drone catches you', () => {
+    const { sim } = sideBumps(2, [3, 5], 8);
     expect(sim.over).toBe('caught');
   });
 
   it('two stumbles far apart are fine', () => {
-    const sim = new DashSim(3);
-    sim.obstacles.length = 0;
-    sim.obstacles.push(ob('hurdle', 0, 20), ob('hurdle', 0, 20 + DASH.stumbleWindow * 16 + 40));
-    let stumbles = 0;
-    for (let i = 0; i < 120 * 12 && !sim.over; i++) {
-      sim.step(DT);
-      stumbles += sim.events.filter((e) => e.type === 'stumble').length;
-      sim.events = [];
-      // keep the rest of the track out of the way
-      for (let k = sim.obstacles.length - 1; k >= 0; k--) if (sim.obstacles[k].kind !== 'hurdle') sim.obstacles.splice(k, 1);
-    }
+    const { sim, stumbles } = sideBumps(3, [3, 3 + DASH.stumbleWindow + 1], 12);
     expect(stumbles).toBe(2);
+    expect(sim.over).toBeNull();
+  });
+
+  it('a double jump above an obstacle in a run: event and counter, never a crash', () => {
+    const sim = new DashSim(26);
+    const wall = ob('barrier', 0, 30);
+    let doubled = 0;
+    let jumpedAt = -1;
+    for (let i = 0; i < 120 * 3 && !sim.over; i++) {
+      sim.obstacles.length = 0;
+      sim.obstacles.push(wall);
+      const r = sim.runner;
+      if (jumpedAt < 0 && r.z > 30 - sim.speed * 0.35) {
+        sim.input('jump');
+        jumpedAt = r.z;
+      } else if (jumpedAt > 0 && r.z > 30.1 && !r.grounded && doubled === 0 && r.y > DASH.barrierH) sim.input('jump');
+      sim.step(DT);
+      doubled += sim.events.filter((e) => e.type === 'doubleJump').length;
+      sim.events = [];
+    }
+    expect(doubled).toBe(1);
+    expect(sim.stats.doubleJumps).toBe(1);
+    expect(sim.stats.jumps).toBe(2);
     expect(sim.over).toBeNull();
   });
 
@@ -684,11 +798,12 @@ describe('a run', () => {
     expect(sim.flying).toBe(false);
   });
 
-  it('the hoverboard takes one crash, then breaks; only once per run', () => {
+  it('the hoverboard takes one crash, then breaks; then the next crash ends the run', () => {
     const sim = new DashSim(23);
     sim.obstacles.length = 0;
     expect(sim.activateHover()).toBe(true);
     expect(sim.active.hover).toBe(DASH.powerTime.hover);
+    // only one at a time
     expect(sim.activateHover()).toBe(false);
     sim.obstacles.push(ob('block', 0, 20), ob('block', 0, 70));
     const events: string[] = [];
@@ -702,6 +817,40 @@ describe('a run', () => {
     expect(sim.active.hover).toBe(0);
     for (let i = 0; i < 120 * 4 && !sim.over; i++) sim.step(DT);
     expect(sim.over).toBe('crash');
+  });
+
+  it('several hoverboards in one run: a new one after the last ran out or broke (short pause after a break)', () => {
+    const sim = new DashSim(25);
+    const clear = (s: number): void => {
+      for (let i = 0; i < 120 * s && !sim.over; i++) {
+        sim.obstacles.length = 0;
+        sim.step(DT);
+      }
+    };
+    expect(sim.activateHover()).toBe(true);
+    clear(DASH.powerTime.hover + 0.2);
+    expect(sim.active.hover).toBe(0);
+    // the first one ran out: the second starts right away
+    expect(sim.activateHover()).toBe(true);
+    // it breaks on a block
+    const wall = ob('block', 0, sim.runner.z + 8);
+    for (let i = 0; i < 120 && sim.active.hover > 0; i++) {
+      sim.obstacles.length = 0;
+      sim.obstacles.push(wall);
+      sim.step(DT);
+    }
+    expect(sim.active.hover).toBe(0);
+    expect(sim.over).toBeNull();
+    expect(sim.hoverLock).toBeGreaterThan(0);
+    expect(sim.activateHover()).toBe(false);
+    clear(DASH.hoverLock + 0.1);
+    // the third one
+    expect(sim.activateHover()).toBe(true);
+    expect(sim.stats.hovers).toBe(3);
+    // not high up on the jetpack
+    sim.active.hover = 0;
+    sim.active.jetpack = 3;
+    expect(sim.canHover).toBe(false);
   });
 
   it('the hoverboard runs out after its time', () => {

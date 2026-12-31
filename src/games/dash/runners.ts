@@ -46,6 +46,8 @@ export interface RunnerDef {
   extraColor: string;
   /** A hero runner with its own look (heroes.ts) and a special ability (abilities.ts). */
   hero?: boolean;
+  /** Thicker arms and legs (1 = normal). Looks only. */
+  muscle?: number;
 }
 
 export const RUNNERS: RunnerDef[] = [
@@ -568,6 +570,7 @@ export const RUNNERS: RunnerDef[] = [
     extraColor: '#9d0208',
   },
   // ---- the hero runners: own characters with a special ability (look in heroes.ts, ability in abilities.ts)
+  hero('stella', 'Stella', 18000, { skin: '#ffe0c2', hair: '#ff6fd8', hairStyle: 'none', top: '#3a1c9a', accent: '#7df9ff', pants: '#22105e', shoes: '#7df9ff', sole: '#ff6fd8' }),
   hero('bea', 'Blitz-Bea', 20000, { skin: '#f3c9a6', hair: '#fff176', hairStyle: 'none', top: '#fdd835', accent: '#1e88e5', pants: '#0d47a1', shoes: '#fdd835', sole: '#1e88e5' }),
   hero('kai', 'Korallen-Kai', 30000, { skin: '#c98b62', hair: '#ff7f6e', hairStyle: 'long', top: '#00897b', accent: '#ffab91', pants: '#00695c', shoes: '#ff7f6e', sole: '#ffffff' }),
   hero('sami', 'Sandsturm-Sami', 45000, { skin: '#b07850', hair: '#3e2a1c', hairStyle: 'none', top: '#8d6e4a', accent: '#e65100', pants: '#6d5236', shoes: '#5d4030', sole: '#e0c090' }),
@@ -578,7 +581,11 @@ export const RUNNERS: RunnerDef[] = [
   hero('jade', 'Jade-Drache', 250000, { skin: '#43a047', hair: '#1b5e20', hairStyle: 'none', top: '#1b5e20', accent: '#ffd54f', pants: '#0b3d0f', shoes: '#2e7d32', sole: '#ffd54f' }),
   hero('prisma', 'Prisma', 400000, { skin: '#f8dcc4', hair: '#ffffff', hairStyle: 'bun', top: '#e8f4ff', accent: '#ff4fd8', pants: '#3d5afe', shoes: '#00e5ff', sole: '#ff4fd8' }),
   hero('kosmo', 'Kosmo-Kaiser', 600000, { skin: '#d9a77c', hair: '#111111', hairStyle: 'short', top: '#2a1650', accent: '#ffd700', pants: '#140c24', shoes: '#ffd700', sole: '#2a1650' }),
-  hero('stella', 'Stella', 1_000_000, { skin: '#ffe0c2', hair: '#ff4fd8', hairStyle: 'none', top: '#3a1c9a', accent: '#7df9ff', pants: '#22105e', shoes: '#7df9ff', sole: '#ff4fd8' }),
+  // the orange with the sixpack: the most expensive thing in the game
+  {
+    ...hero('papafrita', 'Papafrita', 1_000_000, { skin: '#ff8c1a', hair: '#ff8c1a', hairStyle: 'none', top: '#ff8c1a', accent: '#ffd54a', pants: '#ff8c1a', shoes: '#ffd54a', sole: '#ffffff' }),
+    muscle: 1.35,
+  },
 ];
 
 /** A hero runner: no hat and no extra, everything special comes from its look in heroes.ts. */
@@ -703,7 +710,7 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
     const ky = -24 - leg.lift * (tucked ? 10 : 6) + (stance ? 2 : 0);
     const fx = hx + leg.side * (tucked ? 1 : stance ? 2 : 0);
     const fy = -leg.lift * (tucked ? 16 : 20) - 3 - bob * (stance ? 1 : 0);
-    limb(ctx, d.pants, 12, [
+    limb(ctx, d.pants, 12 * (d.muscle ?? 1), [
       [hx, -46],
       [kx, ky],
       [fx, fy],
@@ -788,15 +795,27 @@ function drawArm(ctx: CanvasRenderingContext2D, d: RunnerDef, side: number, fwd:
 /** An arm from the shoulder over the elbow to the hand. */
 function drawArmAt(ctx: CanvasRenderingContext2D, d: RunnerDef, sx: number, sy: number, ex: number, ey: number, hx: number, hy: number): void {
   const sleeve = d.extra === 'glow' ? shade(d.top, 0.1) : d.top;
-  limb(ctx, sleeve, 10, [
+  const m = d.muscle ?? 1;
+  limb(ctx, sleeve, 10 * m, [
     [sx, sy],
     [ex, ey],
   ]);
-  limb(ctx, d.hat === 'helmet' ? d.top : d.skin, 8, [
+  limb(ctx, d.hat === 'helmet' ? d.top : d.skin, 8 * m, [
     [ex, ey],
     [hx, hy],
   ]);
-  drawCircle(ctx, hx, hy, 5, d.hat === 'helmet' ? d.accent : d.skin);
+  if (m > 1) {
+    // a bulging biceps with a shine, and a golden wristband
+    const bx = (sx + ex) / 2;
+    const by = (sy + ey) / 2;
+    ellipse(ctx, bx, by, 6 * m, 4.2 * m, shade(d.top, 0.08), Math.atan2(ey - sy, ex - sx));
+    drawCircle(ctx, bx - 1.5, by - 1.5, 1.6 * m, 'rgba(255,240,200,0.55)');
+    limb(ctx, d.accent, 4, [
+      [ex + (hx - ex) * 0.72, ey + (hy - ey) * 0.72],
+      [ex + (hx - ex) * 0.86, ey + (hy - ey) * 0.86],
+    ]);
+  }
+  drawCircle(ctx, hx, hy, 5 * Math.sqrt(m), d.hat === 'helmet' ? d.accent : d.skin);
   if (d.extra === 'glow') {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';

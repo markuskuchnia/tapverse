@@ -156,9 +156,21 @@ export function hasSurface(o: Obstacle): boolean {
   return o.kind === 'barrier' || o.kind === 'block' || o.kind === 'vehicle' || o.kind === 'ramp';
 }
 
-/** Small things only make you stumble. */
-export function isSmall(o: Obstacle): boolean {
-  return o.kind === 'hurdle';
+/**
+ * Is the runner in the air above an obstacle (or just off its top)? Then one double jump is possible.
+ * Ramps count too; bars only from above their top (a normal jump never gets that high).
+ */
+export function aboveObstacle(r: Runner, obstacles: readonly Obstacle[]): boolean {
+  const lane = runnerLane(r);
+  const reach = DASH.doubleJumpReach;
+  for (const ob of obstacles) {
+    if (ob.lane !== lane) continue;
+    const front = frontAt(ob, r.z);
+    if (r.z < front - reach || r.z > front + ob.len + reach) continue;
+    const top = Math.max(topAt(ob, 0), topAt(ob, ob.len));
+    if (r.y >= top - 0.3) return true;
+  }
+  return false;
 }
 
 export function obstacleDepth(kind: ObstacleKind): number {
@@ -271,6 +283,8 @@ export interface Runner {
   slope: number;
   /** Coming down slowly after a jetpack flight. */
   glide: boolean;
+  /** The double jump of this jump is used (back to false on landing). */
+  doubled: boolean;
   buffered: Action | null;
   bufferAge: number;
 }
@@ -291,6 +305,7 @@ export function newRunner(z = 0, lane = 0): Runner {
     rollCool: 0,
     slope: 0,
     glide: false,
+    doubled: false,
     buffered: null,
     bufferAge: 0,
   };
@@ -312,10 +327,14 @@ export interface StepOptions {
   fly?: boolean;
   /** On the pogo stick: the feet are at exactly this height at the end of the step (also no jumping or rolling). */
   rideY?: number;
+  /** false: no double jump (the fairness tests check that the track never needs it). Default: allowed. */
+  doubleJump?: boolean;
 }
 
 export interface StepResult {
   jumped: boolean;
+  /** The jump was a double jump above an obstacle. */
+  doubled: boolean;
   landed: boolean;
   /** Fall height of the landing. */
   landSpeed: number;
@@ -327,15 +346,14 @@ export interface StepResult {
   edge: boolean;
   /** Bumped into the side of something: bounced back, stumbles. */
   bumped: Obstacle | null;
-  /** Ran into something small: stumbles. */
-  tripped: Obstacle | null;
-  /** Ran into the front of something big. */
+  /** Ran into the front of an obstacle (any kind, hurdles too): game over unless protected. */
   crashed: Obstacle | null;
 }
 
 function emptyResult(): StepResult {
   return {
     jumped: false,
+    doubled: false,
     landed: false,
     landSpeed: 0,
     landY: 0,
@@ -343,7 +361,6 @@ function emptyResult(): StepResult {
     switched: false,
     edge: false,
     bumped: null,
-    tripped: null,
     crashed: null,
   };
 }
@@ -364,7 +381,11 @@ export function jumpSpeed(r: Runner, superJump: boolean): number {
   return Math.max(base, Math.min(base + r.slope, fromRoof));
 }
 
-function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult): boolean {
+/**
+ * Tries an input. fresh: the input came just now (a double jump only starts from a fresh swipe, so a jump
+ * meant for the landing never turns into a double jump on the way down).
+ */
+function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult, obstacles: readonly Obstacle[], fresh: boolean): boolean {
   switch (a) {
     case 'left':
     case 'right': {
@@ -382,8 +403,19 @@ function tryAction(r: Runner, a: Action, o: StepOptions, res: StepResult): boole
     }
     case 'jump': {
       if (o.fly || o.rideY !== undefined || r.glide) return true; // nothing to do in the air with the jetpack or the pogo stick
-      if (!r.grounded && r.airTime > DASH.coyote) return false;
+      if (!r.grounded && r.airTime > DASH.coyote) {
+        // in the air: one double jump, but only above an obstacle
+        if (!fresh || o.doubleJump === false || r.doubled || !aboveObstacle(r, obstacles)) return false;
+        r.vy = DASH.doubleJumpV;
+        r.doubled = true;
+        r.roll = 0;
+        r.rollHold = false;
+        res.jumped = true;
+        res.doubled = true;
+        return true;
+      }
       r.vy = jumpSpeed(r, o.superJump);
+      r.doubled = false;
       r.grounded = false;
       r.slope = 0;
       r.airTime = DASH.coyote + 1;
@@ -415,7 +447,7 @@ function easeSwitch(t: number): number {
 
 /**
  * Advances the runner by dt. Does not change the obstacles: the caller reacts to
- * tripped / bumped / crashed (e.g. knocks the hurdle over).
+ * bumped / crashed (e.g. smashes the obstacle when protected).
  * At high speed one step is split into smaller moves, so even the thinnest hurdle is never skipped.
  */
 export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt: number): StepResult {
@@ -427,6 +459,7 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
     const sub = o.rideY === undefined ? o : { ...o, rideY: y0 + ((o.rideY - y0) * (i + 1)) / n };
     const part = stepOnce(r, obstacles, sub, dt / n, i === 0 ? dt : 0);
     res.jumped ||= part.jumped;
+    res.doubled ||= part.doubled;
     res.rolled ||= part.rolled;
     res.switched ||= part.switched;
     res.edge ||= part.edge;
@@ -435,7 +468,6 @@ export function stepRunner(r: Runner, obstacles: readonly Obstacle[], o: StepOpt
       res.landSpeed = part.landSpeed;
       res.landY = part.landY;
     }
-    res.tripped ??= part.tripped;
     res.bumped ??= part.bumped;
     res.crashed ??= part.crashed;
     if (res.crashed || res.bumped) break;
@@ -450,7 +482,7 @@ function stepOnce(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt:
 
   // input
   if (r.buffered && inputDt > 0) {
-    if (tryAction(r, r.buffered, o, res)) {
+    if (tryAction(r, r.buffered, o, res, obstacles, r.bufferAge === 0)) {
       r.buffered = null;
     } else {
       r.bufferAge += inputDt;
@@ -536,10 +568,6 @@ function stepOnce(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt:
       continue;
     }
     if (r.y + h <= bottom || r.y >= top) continue;
-    if (isSmall(ob)) {
-      res.tripped = ob;
-      continue;
-    }
     if (prevLane === lane) {
       res.crashed = ob;
       return res;
@@ -573,6 +601,7 @@ function stepOnce(r: Runner, obstacles: readonly Obstacle[], o: StepOptions, dt:
     r.vy = 0;
     r.grounded = true;
     r.glide = false;
+    r.doubled = false;
     if (r.rollHold) {
       r.rollHold = false;
       r.roll = DASH.rollTime;

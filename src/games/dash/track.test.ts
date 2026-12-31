@@ -1,7 +1,7 @@
 /**
  * Fairness of the generated tracks: a bot that only uses the real game rules searches a
  * way through, with one decision every 0.15 s (like a fast human). It never needs power-ups,
- * never stumbles and never crashes.
+ * never stumbles, never crashes and never uses the double jump (that is only an extra option).
  */
 import { describe, expect, it } from 'vitest';
 import { DASH } from './config';
@@ -68,8 +68,8 @@ function findWay(obstacles: Obstacle[], startZ: number, length: number, reject?:
         if (a) pushAction(r, a);
         let ok = true;
         for (let i = 0; i < DECISION_STEPS && ok; i++) {
-          const res = stepRunner(r, near, { speed: speedAt(r.z), superJump: false }, DT);
-          if (res.crashed || res.bumped || res.tripped || reject?.(r)) ok = false;
+          const res = stepRunner(r, near, { speed: speedAt(r.z), superJump: false, doubleJump: false }, DT);
+          if (res.crashed || res.bumped || reject?.(r)) ok = false;
         }
         if (ok) {
           const k = key(r);
@@ -142,7 +142,7 @@ describe('Street Dash track', () => {
     expect(obstacles.some((o) => o.moving)).toBe(true);
     expect(coins.length).toBeGreaterThan(600);
     // the five power-ups and the pogo stick (the hoverboard is bought, never on the track)
-    const more = generate(8, 0, 6000).powers;
+    const more = [...generate(8, 0, 6000).powers, ...generate(9, 0, 6000).powers];
     expect(new Set([...powers, ...more].map((p) => p.kind))).toEqual(new Set(['magnet', 'jump', 'shield', 'double', 'jetpack', 'pogo']));
     expect(coins.some((c) => c.y > DASH.vehicleH)).toBe(true);
     // coins on moving trains
@@ -264,6 +264,35 @@ describe('Street Dash track', () => {
       }
     }
   }, 120_000);
+
+  it('roof hopping: clearly visible gaps between the mini trains, still reachable with one jump', () => {
+    const air = (2 * DASH.jumpV) / DASH.gravity;
+    for (const pattern of ['hop', 'climb'] as const) {
+      for (const start of [500, 4000, 13_000]) {
+        for (let seed = 1; seed <= 8; seed++) {
+          const { obstacles } = generate(seed, start, 600, pattern);
+          // (not the oncoming walls of the forced climb beside the ramp)
+          const ramps = obstacles.filter((o) => o.kind === 'ramp');
+          const wall = (o: Obstacle): boolean => ramps.some((r) => r.lane !== o.lane && o.z < r.z && blockedSpan(o).to >= r.z + r.len);
+          const trains = obstacles.filter((o) => o.moving && !wall(o)).sort((a, b) => a.z - b.z);
+          // consecutive mini trains of one group (one right behind the other, in runner positions)
+          for (let i = 1; i < trains.length; i++) {
+            const a = trains[i - 1];
+            const b = trains[i];
+            const gap = b.z - blockedSpan(a).to;
+            if (gap > speedAt(a.z) * 0.6) continue; // the next group
+            const v = speedAt(a.z);
+            // in the world both drive towards the runner: the gap you see is 1.5 times as long
+            const worldGap = gap * (1 + DASH.movingRatio);
+            expect(worldGap, `${pattern} seed ${seed} at ${a.z.toFixed(0)}`).toBeGreaterThan(Math.max(7.5, v * 0.44));
+            // the gap plus the roof after it take about one jump
+            const cycle = (gap + blockedSpan(b).to - b.z) / v;
+            expect(cycle).toBeLessThan(air * 1.06);
+          }
+        }
+      }
+    }
+  });
 
   it('standing trains are short; most obstacles stand on the ground and there are many of them', () => {
     const { obstacles } = generate(9, 0, 12_000);
