@@ -14,8 +14,11 @@ import {
   drawPanel,
   drawText,
   fillRoundRect,
+  roundRect,
   type Button,
 } from '../../core/ui';
+import { abilitiesOf, abilityInfo } from './abilities';
+import { drawBoardSkin, pickedBoardSkin, type BoardProjector } from './boards';
 import { DASH } from './config';
 import {
   POWER_COLORS,
@@ -54,6 +57,7 @@ import {
 import { paintOrder, type Paintable } from './paint';
 import { drawPet, findPet } from './pets';
 import { checkQuests, questRewards, questsReachedLive, recordRun, type QuestDef, type RunResult } from './quests';
+import { heroLook, type HeroLook } from './heroes';
 import { drawRunner, findRunner } from './runners';
 import { SceneryGen, drawProp, drawTunnelFloor, propBoxes, type Prop, type PropPart } from './scenery';
 import { DashSim } from './sim';
@@ -85,6 +89,26 @@ interface Toast {
   age: number;
   big?: boolean;
 }
+
+/** A ring that grows out of the runner's feet (hero jump effect). */
+interface Ring {
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  age: number;
+}
+
+/** Big banner in the middle of the screen when a special ability starts. */
+interface Banner {
+  title: string;
+  sub: string;
+  color: string;
+  age: number;
+}
+
+/** How long the ability banner stays. */
+const BANNER_TIME = 2.2;
 
 interface PetSample {
   t: number;
@@ -140,6 +164,11 @@ export class DashScene implements Scene {
   private readonly questsShown = new Set<string>();
   private questsDone: QuestDef[] = [];
   private flameTimer = 0;
+  /** The selected hero runner's look (null for the normal runners). */
+  private hero: HeroLook | null = null;
+  private heroTimer = 0;
+  private rings: Ring[] = [];
+  private banner: Banner | null = null;
 
   /** seed and startZ are for tests: same track every time, or start further into the run. */
   constructor(app: AppContext, seed?: number, startZ = 0) {
@@ -157,7 +186,12 @@ export class DashScene implements Scene {
 
   private reset(): void {
     const seed = this.newSeed();
-    this.sim = new DashSim(seed, this.startZ);
+    const runner = findRunner(this.app.save.dash.selected);
+    this.sim = new DashSim(seed, this.startZ, abilitiesOf(runner.id));
+    this.hero = runner.hero ? heroLook(runner.id) : null;
+    this.heroTimer = 0;
+    this.rings = [];
+    this.banner = null;
     this.scenery = new SceneryGen(seed + 1, this.startZ);
     this.props = [];
     this.scenery.fill(this.startZ + DASH.far + 30, this.props);
@@ -388,6 +422,12 @@ export class DashScene implements Scene {
       toast.age += dt;
       if (toast.age > (toast.big ? 3 : 2.4)) this.toasts.shift();
     }
+    for (const ring of this.rings) ring.age += dt;
+    this.rings = this.rings.filter((ring) => ring.age < 0.55);
+    if (this.banner) {
+      this.banner.age += dt;
+      if (this.banner.age > BANNER_TIME) this.banner = null;
+    }
 
     const sim = this.sim;
     const r = sim.runner;
@@ -461,7 +501,8 @@ export class DashScene implements Scene {
 
     // effects of the power-ups
     if (this.state === 'playing' && (sim.active.jetpack > 0 || (r.glide && sim.lastRide === 'jetpack'))) this.jetpackFlames(dt);
-    if (this.state === 'playing' && sim.active.hover > 0 && Math.random() < 0.35) this.hoverSparks();
+    if (this.state === 'playing' && sim.active.hover > 0 && Math.random() < 0.45) this.hoverSparks();
+    if (this.state === 'playing' && this.resume <= 0) this.heroTrail(dt);
 
     // scenery
     this.scenery.fill(r.z + DASH.far + 30, this.props);
@@ -540,22 +581,78 @@ export class DashScene implements Scene {
     }
   }
 
-  /** The hoverboard leaves a trail of small glowing sparks. */
+  /** The hoverboard leaves a trail in the colors of its skin. */
   private hoverSparks(): void {
     const v = this.view();
     const r = this.sim.runner;
     if (r.z < nearZ(v)) return;
     const k = kAt(v, r.z);
+    const skin = pickedBoardSkin(this.app.save.dash);
+    const soft = skin.trailShape === 'circle';
     this.particles.emit({
       x: px(v, r.x, r.z) + rand(-0.3, 0.3) * k,
       y: py(v, r.y + 0.05, r.z),
       vx: rand(-40, 40),
       vy: rand(60, 160),
-      life: rand(0.25, 0.45),
-      size: rand(2, 3.5),
-      color: Math.random() < 0.6 ? POWER_COLORS.hover : '#ff4fd8',
-      shape: 'spark',
-      glow: true,
+      life: rand(0.25, soft ? 0.7 : 0.45),
+      size: soft ? rand(4, 8) : rand(2, 3.5),
+      color: skin.trail[Math.floor(Math.random() * skin.trail.length)],
+      shape: skin.trailShape,
+      glow: !soft,
+      drag: soft ? 2 : 0,
+    });
+  }
+
+  /**
+   * Particles of a hero runner: a trail while running (more for the expensive ones) and sparks
+   * spraying off the ground while rolling. Capped: at most one particle every 25 ms.
+   */
+  private heroTrail(dt: number): void {
+    const look = this.hero;
+    const sim = this.sim;
+    const r = sim.runner;
+    if (!look || sim.over) return;
+    this.heroTimer -= dt;
+    if (this.heroTimer > 0) return;
+    const rolling = r.roll > 0 && r.grounded;
+    const every = look.tier === 3 ? 0.025 : look.tier === 2 ? 0.04 : 0.07;
+    this.heroTimer = rolling ? Math.min(every, 0.03) : every;
+    const v = this.view();
+    if (r.z < nearZ(v)) return;
+    const k = kAt(v, r.z);
+    const height = DASH.runnerH * k;
+    const sx = px(v, r.x, r.z);
+    const sy = py(v, r.y, r.z);
+    const color = look.trail[Math.floor(Math.random() * look.trail.length)];
+    if (rolling && look.tier >= 2) {
+      // sparks spraying back from the ground
+      this.particles.emit({
+        x: sx + rand(-0.15, 0.15) * k,
+        y: sy - 2,
+        vx: rand(-300, 300) * (look.tier === 3 ? 1.2 : 0.9),
+        vy: rand(60, 260),
+        gravity: 500,
+        drag: 1.5,
+        life: rand(0.25, 0.5),
+        size: rand(2, look.tier === 3 ? 4 : 3),
+        color,
+        shape: 'spark',
+        glow: true,
+      });
+      return;
+    }
+    const soft = look.trailShape === 'circle';
+    this.particles.emit({
+      x: sx + rand(-0.28, 0.28) * k,
+      y: sy - rand(0.05, look.tier === 3 ? 1 : 0.6) * height,
+      vx: rand(-30, 30),
+      vy: rand(50, 150),
+      drag: soft ? 2 : 0.5,
+      life: rand(0.35, look.tier === 3 ? 0.8 : 0.6),
+      size: soft ? rand(2.5, 5) : rand(1.6, look.tier === 3 ? 3.6 : 2.8),
+      color,
+      shape: look.trailShape,
+      glow: !soft,
     });
   }
 
@@ -593,6 +690,12 @@ export class DashScene implements Scene {
         case 'jump':
           audio.sfx('jump');
           this.emitAt(r.x, r.y, r.z, 6, 'rgba(255,255,255,0.8)', { up: 40, spread: 90 });
+          if (this.hero && this.hero.tier >= 2) {
+            // a hero jumps with a ring of light (and a burst of sparks for the best ones)
+            const v = this.view();
+            this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z), size: kAt(v, r.z) * (this.hero.tier === 3 ? 1.5 : 1), color: this.hero.glow, age: 0 });
+            if (this.hero.tier === 3) this.emitAt(r.x, r.y + 0.2, r.z, 16, this.hero.trail[0], { up: 260, spread: 260, size: 4 });
+          }
           break;
         case 'land':
           if (e.speed > 4) {
@@ -703,9 +806,44 @@ export class DashScene implements Scene {
           this.boardBroke = this.t;
           const o = e.obstacle;
           this.emitAt(laneX(o.lane), 1, Math.max(frontAt(o, r.z), r.z + 0.5), 20, '#ffd27a', { up: 300, spread: 240, size: 4 });
-          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 26, POWER_COLORS.hover, { up: 340, spread: 300, size: 5 });
-          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 16, '#ff4fd8', { up: 300, spread: 260, size: 4 });
+          const skin = pickedBoardSkin(this.app.save.dash);
+          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 26, skin.trail[0], { up: 340, spread: 300, size: 5 });
+          this.emitAt(r.x, r.y + 0.15, r.z + 0.2, 16, skin.trail[skin.trail.length - 1], { up: 300, spread: 260, size: 4 });
           this.say('Hoverboard zerbrochen!', POWER_COLORS.hover);
+          break;
+        }
+        case 'ability': {
+          const info = abilityInfo(this.app.save.dash.selected);
+          if (!info) break;
+          audio.sfx('powerup', 4);
+          audio.sfx('unlock');
+          const parts: string[] = [];
+          if (e.kinds.includes('score')) parts.push(`×${sim.boostMult} Punkte · ${Math.round(sim.boostTotal)} s`);
+          if (e.kinds.includes('shield')) parts.push('Schutzblase');
+          if (e.kinds.includes('jump')) parts.push('Sprungfedern · 10 s');
+          const title = e.kinds.includes('score') ? info.banner : `${info.name.toUpperCase()}!`;
+          this.banner = { title, sub: parts.join(' + '), color: info.color, age: 0 };
+          this.flash = 0.45;
+          this.flashColor = '255,255,255';
+          const v = this.view();
+          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.2, color: info.color, age: 0 });
+          this.emitAt(r.x, r.y + 1, r.z + 0.3, 30, info.color, { up: 320, spread: 300, size: 5 });
+          break;
+        }
+        case 'revive': {
+          const info = abilityInfo(this.app.save.dash.selected);
+          const color = info?.color ?? '#ffffff';
+          audio.sfx('powerup', 5);
+          audio.sfx('hit');
+          this.flash = 0.8;
+          this.flashColor = '255,240,200';
+          this.shake = Math.max(this.shake, 0.35);
+          this.banner = { title: 'EXTRA-LEBEN!', sub: `${info?.name ?? ''} · noch ${sim.lives}`, color, age: 0 };
+          const o = e.obstacle;
+          if (o) this.emitAt(laneX(o.lane), 1, Math.max(frontAt(o, r.z), r.z + 0.5), 24, '#ffd27a', { up: 300, spread: 260, size: 4 });
+          this.emitAt(r.x, r.y + 1, r.z + 0.3, 40, color, { up: 380, spread: 320, size: 6 });
+          const v = this.view();
+          this.rings.push({ x: px(v, r.x, r.z), y: py(v, r.y, r.z) - DASH.runnerH * kAt(v, r.z) * 0.5, size: kAt(v, r.z) * 2.6, color, age: 0 });
           break;
         }
         case 'zone': {
@@ -794,6 +932,7 @@ export class DashScene implements Scene {
       ctx.fillStyle = `rgba(${this.flashColor},${this.flash * 0.6})`;
       ctx.fillRect(0, 0, W, H);
     }
+    this.drawRings(ctx);
     this.particles.render(ctx);
     this.drawHud(ctx);
     if (this.state === 'ready') this.drawReady(ctx);
@@ -801,6 +940,27 @@ export class DashScene implements Scene {
     if (this.state === 'over') this.drawGameOver(ctx);
     if (this.state === 'playing' && this.resume > 0) this.drawCountdown(ctx);
     for (const b of this.buttons()) drawButton(ctx, b);
+  }
+
+  /** Rings of light growing out of the runner (hero jumps, abilities). */
+  private drawRings(ctx: CanvasRenderingContext2D): void {
+    if (this.rings.length === 0) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const ring of this.rings) {
+      const k = ring.age / 0.55;
+      const rr = ring.size * (0.3 + k * 0.9);
+      ctx.globalAlpha = 1 - k;
+      ctx.strokeStyle = ring.color;
+      ctx.lineWidth = 6 * (1 - k) + 1;
+      ctx.beginPath();
+      ctx.ellipse(ring.x, ring.y, rr, rr * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2 * (1 - k) + 0.5;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /** Collects everything that stands in the world and draws it in the painter's order. */
@@ -1276,75 +1436,19 @@ export class DashScene implements Scene {
     ctx.restore();
   }
 
-  /** The hoverboard under the feet: a glowing deck with thrusters, drawn in the world. */
+  /** The hoverboard under the feet in its picked skin, drawn in the world. */
   private drawHoverboard(ctx: CanvasRenderingContext2D, v: View, x: number, y: number, z: number): void {
-    const z0 = z - 0.6;
-    const z1 = z + 0.8;
-    if (z0 < nearZ(v)) return;
-    const hw = 0.34;
+    if (z - 0.6 < nearZ(v)) return;
     const left = this.sim.active.hover;
     const fading = left < 3 && Math.sin(this.t * 16) > 0;
     const bob = Math.sin(this.t * 5) * 0.03;
     const yy = y - 0.08 + bob;
-    const P = (dx: number, dz: number, dy = 0): [number, number] => [px(v, x + dx, z + dz), py(v, yy + dy, z + dz)];
-    ctx.save();
-    // glow on the ground below
-    ctx.globalCompositeOperation = 'lighter';
-    const [gx, gy] = P(0, 0.1, -(yy - this.groundBelow()));
-    drawGlow(ctx, gx, gy, kAt(v, z) * 0.9, fading ? 'rgba(61,245,255,0.18)' : 'rgba(61,245,255,0.38)');
-    ctx.globalCompositeOperation = 'source-over';
-    // deck: a rounded board, the nose points forward
-    const outline = (inset: number, dy: number): void => {
-      const w = hw - inset;
-      const a = P(-w, z0 - z + inset, dy);
-      const b = P(w, z0 - z + inset, dy);
-      const c = P(w * 0.8, z1 - z - 0.25 - inset, dy);
-      const tip = P(0, z1 - z - inset, dy);
-      const d = P(-w * 0.8, z1 - z - 0.25 - inset, dy);
-      ctx.beginPath();
-      ctx.moveTo(a[0], a[1]);
-      ctx.lineTo(b[0], b[1]);
-      ctx.quadraticCurveTo(P(w, z1 - z - 0.5, dy)[0], P(w, z1 - z - 0.5, dy)[1], c[0], c[1]);
-      ctx.quadraticCurveTo(P(w * 0.4, z1 - z, dy)[0], P(w * 0.4, z1 - z, dy)[1], tip[0], tip[1]);
-      ctx.quadraticCurveTo(P(-w * 0.4, z1 - z, dy)[0], P(-w * 0.4, z1 - z, dy)[1], d[0], d[1]);
-      ctx.quadraticCurveTo(P(-w, z1 - z - 0.5, dy)[0], P(-w, z1 - z - 0.5, dy)[1], a[0], a[1]);
-      ctx.closePath();
+    const pr: BoardProjector = {
+      P: (dx, dz, dy = 0) => [px(v, x + dx, z + dz), py(v, yy + dy, z + dz)],
+      k: kAt(v, z),
+      ground: -(yy - this.groundBelow()),
     };
-    // underside edge (thickness) and the deck
-    outline(0, -0.07);
-    ctx.fillStyle = '#0d1226';
-    ctx.fill();
-    outline(0, 0);
-    const [ax, ay] = P(0, z0 - z);
-    const [bx2, by2] = P(0, z1 - z);
-    const g = ctx.createLinearGradient(ax, ay, bx2, by2);
-    g.addColorStop(0, '#1b2440');
-    g.addColorStop(1, '#2c3a6a');
-    ctx.fillStyle = g;
-    ctx.fill();
-    // glowing rails and stripe
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = fading ? 'rgba(61,245,255,0.4)' : POWER_COLORS.hover;
-    ctx.lineWidth = Math.max(1.5, kAt(v, z) * 0.035);
-    outline(0.03, 0.005);
-    ctx.stroke();
-    const [s0x, s0y] = P(0, z0 - z + 0.15, 0.01);
-    const [s1x, s1y] = P(0, z1 - z - 0.2, 0.01);
-    ctx.strokeStyle = '#ff4fd8';
-    ctx.lineWidth = Math.max(1.5, kAt(v, z) * 0.05);
-    ctx.beginPath();
-    ctx.moveTo(s0x, s0y);
-    ctx.lineTo(s1x, s1y);
-    ctx.stroke();
-    // thrusters at the back
-    for (const side of [-1, 1]) {
-      const [tx, ty] = P(side * hw * 0.6, z0 - z + 0.05, -0.08);
-      const flick = 0.8 + Math.sin(this.t * 40 + side) * 0.2;
-      drawGlow(ctx, tx, ty, kAt(v, z0) * 0.22 * flick, 'rgba(255,79,216,0.8)');
-    }
-    ctx.restore();
-    ctx.restore();
+    drawBoardSkin(ctx, pickedBoardSkin(this.app.save.dash).id, pr, { t: this.t, fading });
   }
 
   /** Pieces of the broken hoverboard flying away. */
@@ -1361,7 +1465,8 @@ export class DashScene implements Scene {
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(age * (8 + i));
-      fillRoundRect(ctx, -9 * s, -2.5 * s, 18 * s, 5 * s, 2 * s, i % 2 === 0 ? '#2c3a6a' : POWER_COLORS.hover);
+      const shards = pickedBoardSkin(this.app.save.dash).shards;
+      fillRoundRect(ctx, -9 * s, -2.5 * s, 18 * s, 5 * s, 2 * s, shards[i % shards.length]);
       ctx.restore();
     }
     ctx.restore();
@@ -1454,9 +1559,14 @@ export class DashScene implements Scene {
       outlineWidth: 8,
     });
     if (sim.multiplier > 1) {
-      fillRoundRect(ctx, W / 2 - 26, 76, 52, 26, 13, POWER_COLORS.double);
-      drawText(ctx, 'x2', W / 2, 90, { size: 18, weight: 900, color: '#3a2400' });
+      const boost = sim.boostT > 0;
+      const color = boost ? (abilityInfo(this.app.save.dash.selected)?.color ?? POWER_COLORS.double) : POWER_COLORS.double;
+      const pulse = boost ? 1 + Math.sin(this.t * 10) * 0.06 : 1;
+      fillRoundRect(ctx, W / 2 - 30 * pulse, 76, 60 * pulse, 26, 13, color);
+      drawText(ctx, `×${sim.multiplier}`, W / 2, 90, { size: 18 * pulse, weight: 900, color: '#2a1600' });
     }
+    this.drawBanner(ctx);
+    this.drawAbilityStatus(ctx);
     this.drawPowerTimers(ctx);
     const toast = this.toasts[0];
     if (toast) {
@@ -1498,6 +1608,29 @@ export class DashScene implements Scene {
     let x = 52;
     const y = H - 62;
     const R = 34;
+    if (sim.boostT > 0) {
+      // the points boost of the runner's ability, like a power-up
+      const color = abilityInfo(this.app.save.dash.selected)?.color ?? '#ffd54a';
+      ctx.fillStyle = 'rgba(6,12,24,0.62)';
+      ctx.beginPath();
+      ctx.arc(x, y, R + 6, 0, Math.PI * 2);
+      ctx.fill();
+      drawGlow(ctx, x, y, R + 18, `${color}55`);
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.arc(x, y, R, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = sim.boostT < 2 && Math.sin(this.t * 18) > 0 ? '#ffffff' : color;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + (Math.PI * 2 * sim.boostT) / Math.max(0.1, sim.boostTotal));
+      ctx.stroke();
+      ctx.lineCap = 'butt';
+      drawText(ctx, `×${sim.boostMult}`, x, y - 6, { size: 22, weight: 900, color, outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
+      drawText(ctx, `${Math.ceil(sim.boostT)}s`, x, y + 20, { size: 15, weight: 900, outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
+      x += 2 * R + 20;
+    }
     for (const k of POWER_KINDS) {
       const left = sim.active[k];
       if (left <= 0) continue;
@@ -1523,6 +1656,73 @@ export class DashScene implements Scene {
       drawText(ctx, `${Math.ceil(left)}s`, x, y + 20, { size: 15, weight: 900, outline: 'rgba(0,0,0,0.6)', outlineWidth: 4 });
       x += 2 * R + 20;
     }
+  }
+
+  /** Big banner when a special ability starts: pops in, shines, fades out. */
+  private drawBanner(ctx: CanvasRenderingContext2D): void {
+    const b = this.banner;
+    if (!b) return;
+    const pop = b.age < 0.25 ? 0.6 + (b.age / 0.25) * 0.55 : b.age < 0.4 ? 1.15 - ((b.age - 0.25) / 0.15) * 0.15 : 1;
+    const a = 1 - smoothstep(BANNER_TIME - 0.45, BANNER_TIME, b.age);
+    const y = 236;
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.translate(W / 2, y);
+    ctx.scale(pop, pop);
+    const g = ctx.createLinearGradient(-200, 0, 200, 0);
+    g.addColorStop(0, 'rgba(6,10,30,0)');
+    g.addColorStop(0.2, 'rgba(6,10,30,0.78)');
+    g.addColorStop(0.8, 'rgba(6,10,30,0.78)');
+    g.addColorStop(1, 'rgba(6,10,30,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(-225, -46, 450, 92);
+    ctx.fillStyle = b.color;
+    ctx.fillRect(-170, -46, 340, 3);
+    ctx.fillRect(-170, 43, 340, 3);
+    // a shine running over the banner
+    const shine = ((b.age * 1.4) % 1) * 500 - 250;
+    const sg = ctx.createLinearGradient(shine - 40, 0, shine + 40, 0);
+    sg.addColorStop(0, 'rgba(255,255,255,0)');
+    sg.addColorStop(0.5, 'rgba(255,255,255,0.18)');
+    sg.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(-225, -43, 450, 86);
+    drawText(ctx, b.title, 0, -10, {
+      size: b.title.length > 15 ? 30 : 36,
+      weight: 900,
+      color: b.color,
+      outline: 'rgba(0,0,0,0.6)',
+      outlineWidth: 8,
+      glow: `${b.color}cc`,
+    });
+    drawText(ctx, b.sub, 0, 26, { size: 17, weight: 800, color: '#ffffff', outline: 'rgba(0,0,0,0.55)', outlineWidth: 5 });
+    ctx.restore();
+  }
+
+  /** Small badge above the power-up rings: how often the ability can still start, extra lives left. */
+  private drawAbilityStatus(ctx: CanvasRenderingContext2D): void {
+    const sim = this.sim;
+    const info = abilityInfo(this.app.save.dash.selected);
+    if (!info || sim.abilities.length === 0 || this.state === 'over') return;
+    const items: string[] = [];
+    for (const kind of ['score', 'shield', 'jump'] as const) {
+      const left = sim.chargesLeft(kind);
+      if (left <= 0 || left > 9) continue;
+      const label = kind === 'score' ? `×${sim.abilities.find((p) => p.kind === 'score')?.mult ?? 2}` : kind === 'shield' ? '🛡' : '👟';
+      items.push(`${label} ${'●'.repeat(left)}`);
+    }
+    if (sim.lives > 0) items.push(`❤ ${sim.lives}`);
+    if (items.length === 0) return;
+    const text = items.join('   ');
+    const w = Math.max(120, text.length * 9 + 24);
+    const x = 16;
+    const y = H - 138;
+    fillRoundRect(ctx, x, y - 15, w, 30, 15, 'rgba(6,12,24,0.62)');
+    ctx.strokeStyle = info.color;
+    ctx.lineWidth = 1.5;
+    roundRect(ctx, x, y - 15, w, 30, 15);
+    ctx.stroke();
+    drawText(ctx, text, x + 14, y + 1, { size: 14, weight: 900, align: 'left', color: info.color });
   }
 
   private drawReady(ctx: CanvasRenderingContext2D): void {
@@ -1561,6 +1761,12 @@ export class DashScene implements Scene {
       drawText(ctx, what, 164, 288 + i * 30, { size: 16, weight: 700, align: 'left' });
     });
     drawText(ctx, 'Hinter dir: die Wach-Drohne!', W / 2, board ? 402 : 372, { size: 14, weight: 700, color: '#ffb4a8' });
+    const info = abilityInfo(save.selected);
+    if (info) {
+      const y = board ? 436 : 406;
+      fillRoundRect(ctx, 30, y - 17, W - 60, 34, 17, 'rgba(6,16,28,0.7)');
+      drawText(ctx, `★ ${info.text}`, W / 2, y, { size: info.text.length > 52 ? 11 : 12.5, weight: 800, color: info.color });
+    }
   }
 
   private drawPause(ctx: CanvasRenderingContext2D): void {

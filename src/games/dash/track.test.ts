@@ -142,22 +142,31 @@ describe('Street Dash track', () => {
     expect(obstacles.some((o) => o.moving)).toBe(true);
     expect(coins.length).toBeGreaterThan(600);
     // the five power-ups and the pogo stick (the hoverboard is bought, never on the track)
-    expect(new Set(powers.map((p) => p.kind))).toEqual(new Set(['magnet', 'jump', 'shield', 'double', 'jetpack', 'pogo']));
+    const more = generate(8, 0, 6000).powers;
+    expect(new Set([...powers, ...more].map((p) => p.kind))).toEqual(new Set(['magnet', 'jump', 'shield', 'double', 'jetpack', 'pogo']));
     expect(coins.some((c) => c.y > DASH.vehicleH)).toBe(true);
-    // obstacles on roofs and coins on moving trains
-    expect(obstacles.some((o) => o.base === DASH.vehicleH)).toBe(true);
+    // coins on moving trains
     expect(coins.some((c) => c.moving)).toBe(true);
   });
 
-  it('never puts two things into each other in one lane; roof obstacles stand on a standing train', () => {
+  it('never puts an obstacle on a roof: trains only carry coins', () => {
+    for (let seed = 1; seed <= 25; seed++) {
+      for (const start of [0, 5000, 14_000]) {
+        const { obstacles } = generate(seed, start, 3000);
+        expect(obstacles.filter((o) => o.base !== undefined), `seed ${seed} from ${start}`).toEqual([]);
+        // and nothing small stands where a train is in the same lane
+        const trains = obstacles.filter((o) => o.kind === 'vehicle' && !o.moving);
+        for (const o of obstacles.filter((x) => x.kind !== 'vehicle' && x.kind !== 'ramp')) {
+          const under = trains.find((t) => t.lane === o.lane && o.z + o.len > t.z && o.z < t.z + t.len);
+          expect(under, `seed ${seed} ${o.kind} at ${o.z.toFixed(1)}`).toBeUndefined();
+        }
+      }
+    }
+  });
+
+  it('never puts two things into each other in one lane', () => {
     for (let seed = 1; seed <= 25; seed++) {
       const { obstacles } = generate(seed, 0, 4000);
-      for (const o of obstacles.filter((x) => x.base !== undefined)) {
-        const roof = obstacles.find((v) => v.kind === 'vehicle' && !v.moving && v.lane === o.lane && o.z >= v.z + 0.5 && o.z + o.len <= v.z + v.len - 0.5);
-        expect(roof, `seed ${seed} roof obstacle at ${o.z}`).toBeDefined();
-        expect(o.base).toBe(DASH.vehicleH);
-        expect(['hurdle', 'barrier', 'bar']).toContain(o.kind);
-      }
       for (const lane of [-1, 0, 1]) {
         const list = obstacles.filter((o) => o.lane === lane && o.base === undefined).sort((a, b) => a.z - b.z);
         for (let i = 1; i < list.length; i++) {
@@ -256,12 +265,68 @@ describe('Street Dash track', () => {
     }
   }, 120_000);
 
-  it('long empty roofs are gone: standing trains are short, roofs carry obstacles', () => {
+  it('standing trains are short; most obstacles stand on the ground and there are many of them', () => {
     const { obstacles } = generate(9, 0, 12_000);
     const standing = obstacles.filter((o) => o.kind === 'vehicle' && !o.moving);
-    expect(Math.max(...standing.map((o) => o.len))).toBeLessThanOrEqual(21);
-    expect(obstacles.filter((o) => o.base !== undefined).length).toBeGreaterThan(20);
+    // (the walls of the forced climb are the longest: ramp plus roof)
+    expect(Math.max(...standing.map((o) => o.len))).toBeLessThanOrEqual(23);
+    const small = obstacles.filter((o) => o.kind === 'hurdle' || o.kind === 'barrier' || o.kind === 'bar' || o.kind === 'block');
+    // well over one ground obstacle every 20 m on average
+    expect(small.length).toBeGreaterThan(12_000 / 20);
   });
+
+  it('the forced climb comes regularly', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const { obstacles } = generate(seed, 0, 6000);
+      // a ramp with trains in both other lanes right next to it
+      const climbs = obstacles.filter((r) => r.kind === 'ramp').filter((r) =>
+        [-1, 0, 1].filter((l) => l !== r.lane).every((l) => obstacles.some((o) => o.kind === 'vehicle' && o.lane === l && o.z <= r.z && blockedSpan(o).to >= r.z + r.len)),
+      );
+      expect(climbs.length, `seed ${seed}`).toBeGreaterThanOrEqual(6);
+      expect(Math.min(...climbs.map((c) => c.z)), `seed ${seed}`).toBeLessThan(1400);
+    }
+  });
+
+  it('forced climb: dense ground, then only a ramp leads on; from the roof mini trains, one jump reaches the next', () => {
+    for (const start of [450, 4000, 13_000]) {
+      for (let seed = 1; seed <= 6; seed++) {
+        const { obstacles, coins } = generate(seed, start, 800, 'climb');
+        const ramps = obstacles.filter((o) => o.kind === 'ramp').sort((a, b) => a.z - b.z);
+        expect(ramps.length).toBeGreaterThan(0);
+        const regions = ramps.map((ramp, i) => {
+          const next = ramps[i + 1]?.z ?? Infinity;
+          const roof = obstacles.find((o) => o.kind === 'vehicle' && !o.moving && o.lane === ramp.lane && Math.abs(o.z - ramp.z - ramp.len) < 1e-6)!;
+          expect(roof).toBeDefined();
+          const roofEnd = roof.z + roof.len;
+          // the two other lanes are blocked by trains without a ramp from before the ramp until the end of the roof
+          for (const l of [-1, 0, 1].filter((x) => x !== ramp.lane)) {
+            const wall = obstacles.find((o) => o.kind === 'vehicle' && o.lane === l && o.z < ramp.z && blockedSpan(o).to >= roofEnd - 1e-6);
+            expect(wall, `seed ${seed} from ${start} lane ${l}`).toBeDefined();
+            expect(obstacles.some((o) => o.kind === 'ramp' && o.lane === l && Math.abs(o.z + o.len - wall!.z) < 1)).toBe(false);
+          }
+          // a dense stretch of ground obstacles before it
+          const ground = obstacles.filter((o) => o.base === undefined && o.kind !== 'vehicle' && o.kind !== 'ramp' && o.z < ramp.z && o.z > ramp.z - 40 - speedAt(ramp.z) * 4);
+          expect(ground.length, `seed ${seed} from ${start}`).toBeGreaterThanOrEqual(4);
+          // then the short oncoming mini trains with coins on their roofs
+          const trains = obstacles.filter((o) => o.moving && o.z >= roofEnd && o.z < next - 3);
+          expect(trains.length).toBeGreaterThanOrEqual(3);
+          for (const t of trains) {
+            expect(t.len).toBeLessThanOrEqual(26.5);
+            expect(coins.some((c) => c.moving && c.lane === t.lane && c.z > t.z && c.z < blockedSpan(t).to)).toBe(true);
+          }
+          return { ramp, roofEnd, from: ramp.z + ramp.len + 1, to: Math.max(...trains.map((t) => blockedSpan(t).to)) - 1 };
+        });
+        const end = regions[regions.length - 1].to + 5;
+        // there is a way that stays on the roofs the whole time
+        const onGround = (r: Runner): boolean => r.y < DASH.vehicleH - 0.5 && regions.some((g) => r.z > g.from && r.z < g.to);
+        expect(findWay(obstacles, start, end - start, onGround), `roofs, seed ${seed} from ${start}`).toBeNull();
+        // and there is no way past the wall without going up
+        const r0 = regions[0];
+        const stayDown = (r: Runner): boolean => r.y > 0.6 && r.z > r0.ramp.z - 1 && r.z < r0.roofEnd - 1;
+        expect(findWay(obstacles, start, r0.roofEnd + 5 - start, stayDown), `forced, seed ${seed} from ${start}`).not.toBeNull();
+      }
+    }
+  }, 180_000);
 
   it('gets denser with the distance', () => {
     const count = (from: number, to: number): number => {

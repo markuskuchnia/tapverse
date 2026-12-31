@@ -93,6 +93,42 @@ export const DASH = {
   /** No crash for this long after the hoverboard broke. */
   hoverSafe: 1.2,
 
+  // ---------------------------------------------------------------- special abilities of the hero runners
+  /** No crash for this long after an extra life was used. */
+  reviveSafe: 2.2,
+  /**
+   * What each hero runner can do by itself (see abilities.ts). Times in seconds of running.
+   * first: run time of the first activation, every: time between activations, charges: how often per run,
+   * duration: how long a timed one lasts, mult: points multiplier. Never more coins: only points,
+   * protection and power-ups, so the expensive runners stay hard to earn.
+   */
+  abilities: {
+    bea: [{ kind: 'shield', charges: 1, first: 0.5, every: 0 }],
+    kai: [{ kind: 'jump', charges: 2, first: 20, every: 55, duration: 10 }],
+    sami: [{ kind: 'score', charges: 2, first: 18, every: 50, duration: 12, mult: 2 }],
+    frostbyte: [{ kind: 'shield', charges: 3, first: 0.5, every: 60 }],
+    magma: [{ kind: 'life', charges: 1, first: 0, every: 0 }],
+    nebula: [{ kind: 'score', charges: 3, first: 20, every: 45, duration: 10, mult: 3 }],
+    pia: [
+      { kind: 'shield', charges: 1, first: 0.5, every: 0 },
+      { kind: 'life', charges: 1, first: 0, every: 0 },
+    ],
+    jade: [{ kind: 'shield', charges: 99, first: 0.5, every: 45 }],
+    prisma: [
+      { kind: 'score', charges: 3, first: 15, every: 40, duration: 10, mult: 4 },
+      { kind: 'shield', charges: 3, first: 15, every: 40 },
+    ],
+    kosmo: [
+      { kind: 'score', charges: 3, first: 15, every: 40, duration: 10, mult: 5 },
+      { kind: 'life', charges: 1, first: 0, every: 0 },
+    ],
+    stella: [
+      { kind: 'shield', charges: 1, first: 0.5, every: 0 },
+      { kind: 'score', charges: 4, first: 12, every: 35, duration: 12, mult: 6 },
+      { kind: 'life', charges: 2, first: 0, every: 0 },
+    ],
+  },
+
   // ---------------------------------------------------------------- obstacles
   vehicleH: 2.6,
   vehicleW: 1.8,

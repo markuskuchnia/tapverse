@@ -481,6 +481,24 @@ describe('high speed and new obstacles', () => {
     expect(f.y).toBe(0);
     expect(runnerLane(f)).toBe(-1);
   });
+
+  it('forced climb: from the roof, a jump sideways lands on a short oncoming train in the next lane', () => {
+    const v = 20;
+    const wall = ob('vehicle', 0, 10, 14);
+    const mini = ob('vehicle', 1, 30, 9, true);
+    const list = [ob('ramp', 0, 10 - DASH.rampLen, DASH.rampLen), wall, mini];
+    const r = newRunner();
+    runTo(r, list, 20, v);
+    expect(r.y).toBeCloseTo(DASH.vehicleH);
+    pushAction(r, 'jump');
+    runTo(r, list, 21, v);
+    pushAction(r, 'right');
+    const res = runTo(r, list, blockedSpan(mini).to - 1, v);
+    expect(crashed(res) || bumped(res)).toBe(false);
+    expect(runnerLane(r)).toBe(1);
+    expect(r.grounded).toBe(true);
+    expect(r.y).toBeCloseTo(DASH.vehicleH);
+  });
 });
 
 describe('fog', () => {
@@ -566,7 +584,7 @@ describe('a run', () => {
     let top = 0;
     for (let i = 0; i < 120 * 4; i++) {
       // steer along the coin trail like a player
-      const next = sim.coins.find((c) => !c.taken && c.z > sim.runner.z + 1);
+      const next = sim.coins.find((c) => !c.taken && c.y > DASH.flyY && c.z > sim.runner.z + 1);
       const r = sim.runner;
       if (next && r.switchT >= 1 && next.lane !== r.lane) sim.input(next.lane < r.lane ? 'left' : 'right');
       sim.step(DT);
@@ -621,7 +639,7 @@ describe('a run', () => {
     let top = 0;
     let steps = 0;
     while (sim.pogo && steps < 120 * 9) {
-      const next = sim.coins.find((c) => !c.taken && c.z > sim.runner.z + 1);
+      const next = sim.coins.find((c) => !c.taken && c.y > DASH.flyY && c.z > sim.runner.z + 1);
       const r = sim.runner;
       if (next && r.switchT >= 1 && next.lane !== r.lane) sim.input(next.lane < r.lane ? 'left' : 'right');
       sim.step(DT);

@@ -18,13 +18,15 @@ import {
   roundRect,
   type Button,
 } from '../../core/ui';
-import { POWER_COLORS, drawPowerIcon } from './draw';
+import { abilityInfo } from './abilities';
+import { BOARD_SKINS, drawBoardSkin, ownsBoardSkin, pickedBoardSkin, sideProjector, type BoardSkin } from './boards';
+import { POWER_COLORS } from './draw';
 import { DRONES, drawDrone } from './drones';
-import { EXTRAS, type ExtraDef } from './extras';
+import { HOVERBOARD, ownsHoverboard, type ExtraDef } from './extras';
 import { DashHubScene } from './hub';
 import { PETS, drawPet } from './pets';
 import { QUESTS, checkQuests, findQuest, questDone, questProgress, questRewards, questValue } from './quests';
-import { RUNNERS, drawRunner } from './runners';
+import { RUNNERS, drawRunner, findRunner } from './runners';
 
 export type ShopTab = 'runner' | 'drone' | 'pet' | 'extra' | 'quests';
 type ItemTab = Exclude<ShopTab, 'quests' | 'extra'>;
@@ -49,6 +51,20 @@ export function buyExtra(save: GameSave, extra: ExtraDef): 'owned' | 'bought' | 
   save.coins -= extra.price;
   save.owned.push(extra.owned);
   return 'bought';
+}
+
+/** Picks a hoverboard skin, or buys it (only after the hoverboard itself). */
+export function chooseBoardSkin(save: GameSave, skin: BoardSkin): 'selected' | 'bought' | 'poor' | 'needBoard' {
+  if (!ownsHoverboard(save)) return 'needBoard';
+  if (!ownsBoardSkin(save, skin)) {
+    if (save.coins < skin.price) return 'poor';
+    save.coins -= skin.price;
+    save.owned.push(skin.owned);
+    save.picks.board = skin.id;
+    return 'bought';
+  }
+  save.picks.board = skin.id;
+  return 'selected';
 }
 
 /** One thing that can be bought or unlocked. */
@@ -113,6 +129,10 @@ const CARD_H = 166;
 const GAP = 12;
 const TOP = 160;
 const QUESTS_PER_PAGE = 7;
+/** Extras tab: the hoverboard and 4 skins on the first page, 6 skins on each further page. */
+const SKINS_FIRST = 4;
+/** First page of the runner tab with a hero runner. */
+const HERO_PAGE = Math.floor(RUNNERS.findIndex((r) => r.hero) / PER_PAGE);
 
 export class DashShopScene implements Scene {
   private readonly app: AppContext;
@@ -143,7 +163,9 @@ export class DashShopScene implements Scene {
       return;
     }
     if (tab === 'extra') {
-      this.page = 0;
+      // open on the page of the picked skin
+      const index = BOARD_SKINS.indexOf(pickedBoardSkin(this.app.save.dash));
+      this.page = index < SKINS_FIRST ? 0 : 1 + Math.floor((index - SKINS_FIRST) / PER_PAGE);
       return;
     }
     const index = shopItems(tab).findIndex((i) => i.id === selectedId(this.app.save.dash, tab));
@@ -152,7 +174,7 @@ export class DashShopScene implements Scene {
 
   private get pages(): number {
     if (this.tab === 'quests') return Math.ceil(QUESTS.length / QUESTS_PER_PAGE);
-    if (this.tab === 'extra') return 1;
+    if (this.tab === 'extra') return 1 + Math.ceil((BOARD_SKINS.length - SKINS_FIRST) / PER_PAGE);
     return Math.ceil(shopItems(this.tab).length / PER_PAGE);
   }
 
@@ -175,6 +197,32 @@ export class DashShopScene implements Scene {
     this.app.persist();
   }
 
+  private chooseSkin(skin: BoardSkin, cx: number, cy: number): void {
+    const save = this.app.save.dash;
+    const result = chooseBoardSkin(save, skin);
+    switch (result) {
+      case 'needBoard':
+        this.shake = { id: `board:${skin.id}`, age: 0 };
+        this.message = { text: 'Kauf zuerst das Hoverboard!', age: 0 };
+        this.app.audio.sfx('denied');
+        return;
+      case 'poor':
+        this.shake = { id: `board:${skin.id}`, age: 0 };
+        this.message = { text: `Dir fehlen noch ${formatCoins(skin.price - save.coins)} Münzen`, age: 0 };
+        this.app.audio.sfx('denied');
+        return;
+      case 'bought':
+        this.message = { text: `🎉 ${skin.name} gehört jetzt dir!`, age: 0 };
+        this.app.audio.sfx('buy');
+        this.confetti(cx, cy);
+        break;
+      case 'selected':
+        this.message = { text: `🛹 ${skin.name} gewählt`, age: 0 };
+        break;
+    }
+    this.app.persist();
+  }
+
   private confetti(cx: number, cy: number): void {
     this.particles.burst(cx, cy, 30, () => ({
       vx: rand(-220, 220),
@@ -193,8 +241,10 @@ export class DashShopScene implements Scene {
     if (this.tab === 'quests' || this.tab === 'extra') return;
     const save = this.app.save.dash;
     const result = chooseItem(save, this.tab, item);
+    const info = this.tab === 'runner' ? abilityInfo(item.id) : null;
     switch (result) {
       case 'selected':
+        if (info) this.message = { text: `★ ${info.text}`, age: 0 };
         break;
       case 'bought':
         this.message = { text: `🎉 ${item.name} gehört jetzt dir!`, age: 0 };
@@ -210,7 +260,7 @@ export class DashShopScene implements Scene {
       }
       case 'poor':
         this.shake = { id: item.id, age: 0 };
-        this.message = { text: `Dir fehlen noch ${formatCoins(item.price - save.coins)} Münzen`, age: 0 };
+        this.message = { text: info ? `★ ${info.text}` : `Dir fehlen noch ${formatCoins(item.price - save.coins)} Münzen`, age: 0 };
         this.app.audio.sfx('denied');
         return;
     }
@@ -237,14 +287,32 @@ export class DashShopScene implements Scene {
             const ready = QUESTS.filter((q) => questDone(this.app.save.dash, q.id)).length;
             drawText(ctx, `${ready}/${QUESTS.length}`, x + tw / 2, 152, { size: 11, weight: 800, color: THEME.textSoft });
           }
+          if (tab.id === 'runner' || tab.id === 'extra') {
+            // new things inside
+            fillRoundRect(ctx, x + tw - 30, 89, 34, 16, 8, '#ff3d7f');
+            drawText(ctx, 'NEU', x + tw - 13, 97.5, { size: 10, weight: 900, color: '#ffffff' });
+          }
         },
       });
     });
     if (this.tab === 'extra') {
-      EXTRAS.forEach((extra, i) => {
-        const x = 22;
-        const y = 166 + i * 300;
-        list.push({ x, y, w: W - 44, h: 280, label: extra.name, onClick: () => this.chooseExtra(extra, W / 2, y + 90), draw: (ctx) => this.drawExtra(ctx, extra, x, y) });
+      const left = (W - (COLS * CARD_W + GAP)) / 2;
+      let skins: readonly BoardSkin[];
+      let top = TOP;
+      if (this.page === 0) {
+        const x = left;
+        const y = TOP;
+        list.push({ x, y, w: W - 2 * left, h: CARD_H, label: HOVERBOARD.name, onClick: () => this.chooseExtra(HOVERBOARD, W / 2, y + 80), draw: (ctx) => this.drawExtra(ctx, HOVERBOARD, x, y) });
+        skins = BOARD_SKINS.slice(0, SKINS_FIRST);
+        top = TOP + CARD_H + GAP;
+      } else {
+        const from = SKINS_FIRST + (this.page - 1) * PER_PAGE;
+        skins = BOARD_SKINS.slice(from, from + PER_PAGE);
+      }
+      skins.forEach((skin, i) => {
+        const x = left + (i % COLS) * (CARD_W + GAP);
+        const y = top + Math.floor(i / COLS) * (CARD_H + GAP);
+        list.push({ x, y, w: CARD_W, h: CARD_H, label: skin.name, onClick: () => this.chooseSkin(skin, x + CARD_W / 2, y + 60), draw: (ctx) => this.drawSkinCard(ctx, skin, x, y) });
       });
     } else if (this.tab !== 'quests') {
       const tab = this.tab;
@@ -270,6 +338,25 @@ export class DashShopScene implements Scene {
         { x: W - 100, y: 706, w: 60, h: 48, label: '▶', size: 22, color: '#ffffff', onClick: () => this.turn(1) },
       );
     }
+    if (this.tab === 'runner') {
+      // the hero runners are on the last pages: one tap brings you there
+      const onHeroes = this.page >= HERO_PAGE;
+      list.push({
+        x: 112,
+        y: 688,
+        w: W - 224,
+        h: 30,
+        label: 'Helden',
+        onClick: () => {
+          this.page = onHeroes ? 0 : HERO_PAGE;
+        },
+        draw: (ctx) => {
+          const pulse = onHeroes ? 0 : 0.5 + 0.5 * Math.sin(this.t * 5);
+          fillRoundRect(ctx, 112, 688, W - 224, 30, 15, onHeroes ? 'rgba(255,255,255,0.12)' : `rgba(255,61,127,${0.75 + pulse * 0.25})`);
+          drawText(ctx, onHeroes ? '◀ zurück zum Anfang' : '★ NEU: Helden mit Superkraft', W / 2, 703.5, { size: 13, weight: 900, color: '#ffffff' });
+        },
+      });
+    }
     return list;
   }
 
@@ -280,7 +367,8 @@ export class DashShopScene implements Scene {
   private drawPreview(ctx: CanvasRenderingContext2D, tab: ItemTab, id: string, cx: number, cy: number, active: boolean): void {
     const t = this.t;
     if (tab === 'runner') {
-      drawRunner(ctx, id, cx, cy + 44, 86, { phase: active ? t * 11 : 0, pose: active ? 'run' : 'idle', facing: 'front', t });
+      if (findRunner(id).hero) drawRunner(ctx, id, cx, cy + 34, 74, { phase: t * (active ? 11 : 4), pose: active ? 'run' : 'idle', facing: 'front', t });
+      else drawRunner(ctx, id, cx, cy + 44, 86, { phase: active ? t * 11 : 0, pose: active ? 'run' : 'idle', facing: 'front', t });
     } else if (tab === 'drone') {
       drawDrone(ctx, id, cx, cy - 2, 62, { facing: 'front', t, alert: false, grab: 0, tilt: Math.sin(t * 1.3) * 0.08, pitch: 0 });
     } else {
@@ -319,8 +407,21 @@ export class DashShopScene implements Scene {
     this.drawPreview(ctx, tab, item.id, x + CARD_W / 2, y + 56, selected);
     ctx.restore();
 
-    drawText(ctx, item.name, x + CARD_W / 2, y + 116, { size: item.name.length > 12 ? 15 : 19 });
-    const sy = y + 143;
+    const info = tab === 'runner' ? abilityInfo(item.id) : null;
+    if (info) {
+      drawText(ctx, item.name, x + CARD_W / 2, y + 102, { size: item.name.length > 12 ? 15 : 18 });
+      drawText(ctx, info.lines[0], x + CARD_W / 2, y + 120, { size: 11.5, weight: 800, color: info.color });
+      drawText(ctx, info.lines[1], x + CARD_W / 2, y + 134, { size: 11.5, weight: 800, color: info.color });
+      if (!owned) {
+        fillRoundRect(ctx, x + 10, y + 10, 40, 20, 10, '#ff3d7f');
+        drawText(ctx, 'NEU', x + 30, y + 20.5, { size: 12, weight: 900, color: '#ffffff' });
+      } else {
+        drawText(ctx, '★', x + 22, y + 22, { size: 18, color: info.color });
+      }
+    } else {
+      drawText(ctx, item.name, x + CARD_W / 2, y + 116, { size: item.name.length > 12 ? 15 : 19 });
+    }
+    const sy = info ? y + 153 : y + 143;
     if (selected) {
       drawText(ctx, '✓ Gewählt', x + CARD_W / 2, sy, { size: 16, color: '#7cffb2' });
     } else if (owned) {
@@ -348,43 +449,92 @@ export class DashShopScene implements Scene {
     }
   }
 
-  /** One extra as a big card: preview, what it does, price or "yours". */
+  /** The hoverboard as a wide card: the runner riding the picked skin, what it does, price or "yours". */
   private drawExtra(ctx: CanvasRenderingContext2D, extra: ExtraDef, x0: number, y: number): void {
     const save = this.app.save.dash;
     const owned = save.owned.includes(extra.owned);
-    const w = W - 44;
-    const h = 280;
+    const w = W - 2 * ((W - (COLS * CARD_W + GAP)) / 2);
+    const h = CARD_H;
     let x = x0;
     if (this.shake?.id === extra.id) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
-    fillRoundRect(ctx, x, y + 5, w, h, 24, 'rgba(0,0,0,0.3)');
+    fillRoundRect(ctx, x, y + 5, w, h, 22, 'rgba(0,0,0,0.3)');
     const g = ctx.createLinearGradient(0, y, 0, y + h);
     g.addColorStop(0, owned ? 'rgba(61,245,255,0.26)' : 'rgba(255,255,255,0.14)');
     g.addColorStop(1, owned ? 'rgba(61,245,255,0.08)' : 'rgba(255,255,255,0.05)');
-    fillRoundRect(ctx, x, y, w, h, 24, g);
+    fillRoundRect(ctx, x, y, w, h, 22, g);
     ctx.strokeStyle = owned ? POWER_COLORS.hover : 'rgba(255,255,255,0.16)';
     ctx.lineWidth = owned ? 3 : 1.5;
-    roundRect(ctx, x, y, w, h, 24);
+    roundRect(ctx, x, y, w, h, 22);
     ctx.stroke();
-    // the selected runner riding the board
-    const cx = x + w / 2;
+    // the selected runner riding the picked skin
+    const skin = pickedBoardSkin(save);
+    const cx = x + 82;
     const bob = Math.sin(this.t * 3) * 4;
-    drawPowerIcon(ctx, 'hover', cx, y + 150 + bob, 62, this.t);
-    drawRunner(ctx, save.selected, cx, y + 146 + bob, 86, { phase: 0, pose: 'board', facing: 'front', t: this.t });
-    drawText(ctx, extra.name, cx, y + 30, { size: 26, weight: 900 });
-    drawText(ctx, 'Doppeltippen im Lauf (am Computer: Taste H)', cx, y + 194, { size: 14, weight: 800, color: '#9fe8ff' });
-    drawText(ctx, '30 Sekunden fahren, fängt einen Zusammenstoß ab', cx, y + 214, { size: 13, weight: 700, color: THEME.textSoft });
-    drawText(ctx, 'Einmal pro Lauf · einmal kaufen, für immer', cx, y + 232, { size: 13, weight: 700, color: THEME.textSoft });
-    const sy = y + 258;
+    ctx.save();
+    roundRect(ctx, x + 2, y + 2, w - 4, h - 4, 20);
+    ctx.clip();
+    drawBoardSkin(ctx, skin.id, sideProjector(cx, y + 128 + bob, 62), { t: this.t, fading: false });
+    drawRunner(ctx, save.selected, cx, y + 128 + bob, 84, { phase: 0, pose: 'board', facing: 'front', t: this.t });
+    ctx.restore();
+    const tx = x + 165 + (w - 165) / 2;
+    drawText(ctx, extra.name, tx, y + 28, { size: 24, weight: 900 });
+    drawText(ctx, this.app.isTouch ? 'Im Lauf doppelt tippen' : 'Im Lauf Taste H drücken', tx, y + 56, { size: 13, weight: 800, color: '#9fe8ff' });
+    drawText(ctx, '30 s fahren, fängt einen', tx, y + 76, { size: 13, weight: 700, color: THEME.textSoft });
+    drawText(ctx, 'Zusammenstoß ab · 1× pro Lauf', tx, y + 94, { size: 13, weight: 700, color: THEME.textSoft });
+    drawText(ctx, owned ? `Skin: ${skin.name}` : 'Danach: coole Board-Skins!', tx, y + 116, { size: 13, weight: 800, color: skin.color });
+    const sy = y + 145;
     if (owned) {
-      drawText(ctx, '✓ Gekauft', cx, sy, { size: 19, color: '#7cffb2' });
+      drawText(ctx, '✓ Gekauft', tx, sy, { size: 18, color: '#7cffb2' });
     } else {
       const affordable = save.coins >= extra.price;
       const text = formatCoins(extra.price);
       const tw = 20 + text.length * 10;
-      drawCoin(ctx, cx - tw / 2 + 2, sy, 10, 0, 'silver');
-      drawText(ctx, text, cx - tw / 2 + 18, sy + 1, { size: 19, align: 'left', color: affordable ? coinTextColor('silver') : '#ff8a8a' });
-      drawText(ctx, '🔒', x + w - 26, y + 26, { size: 18 });
+      drawCoin(ctx, tx - tw / 2 + 2, sy, 10, 0, 'silver');
+      drawText(ctx, text, tx - tw / 2 + 18, sy + 1, { size: 19, align: 'left', color: affordable ? coinTextColor('silver') : '#ff8a8a' });
+      drawText(ctx, '🔒', x + w - 24, y + 24, { size: 16 });
     }
+  }
+
+  /** One hoverboard skin: the board (with the runner on it), name, price or "picked". */
+  private drawSkinCard(ctx: CanvasRenderingContext2D, skin: BoardSkin, x0: number, y: number): void {
+    const save = this.app.save.dash;
+    const hasBoard = ownsHoverboard(save);
+    const owned = ownsBoardSkin(save, skin);
+    const selected = hasBoard && pickedBoardSkin(save).id === skin.id;
+    let x = x0;
+    if (this.shake?.id === `board:${skin.id}`) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
+    fillRoundRect(ctx, x, y + 5, CARD_W, CARD_H, 22, 'rgba(0,0,0,0.3)');
+    const g = ctx.createLinearGradient(0, y, 0, y + CARD_H);
+    g.addColorStop(0, selected ? 'rgba(255,214,90,0.32)' : 'rgba(255,255,255,0.14)');
+    g.addColorStop(1, selected ? 'rgba(255,170,40,0.14)' : 'rgba(255,255,255,0.05)');
+    fillRoundRect(ctx, x, y, CARD_W, CARD_H, 22, g);
+    ctx.strokeStyle = selected ? '#ffcc33' : 'rgba(255,255,255,0.16)';
+    ctx.lineWidth = selected ? 3 : 1.5;
+    roundRect(ctx, x, y, CARD_W, CARD_H, 22);
+    ctx.stroke();
+    ctx.save();
+    roundRect(ctx, x + 2, y + 2, CARD_W - 4, CARD_H - 4, 20);
+    ctx.clip();
+    if (!owned || !hasBoard) ctx.globalAlpha = 0.8;
+    const cx = x + CARD_W / 2 - 6;
+    const cy = y + 74 + Math.sin(this.t * 3 + x) * 3;
+    drawBoardSkin(ctx, skin.id, sideProjector(cx, cy, 50), { t: this.t, fading: false });
+    drawRunner(ctx, save.selected, cx, cy, 58, { phase: 0, pose: 'board', facing: 'front', t: this.t });
+    ctx.restore();
+    drawText(ctx, skin.name, x + CARD_W / 2, y + 112, { size: skin.name.length > 13 ? 14 : 17 });
+    drawText(ctx, skin.text, x + CARD_W / 2, y + 130, { size: 11.5, weight: 800, color: skin.color });
+    const sy = y + 151;
+    if (selected) drawText(ctx, '✓ Gewählt', x + CARD_W / 2, sy, { size: 15, color: '#7cffb2' });
+    else if (owned && hasBoard) drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 15, color: THEME.textSoft });
+    else if (!hasBoard) drawText(ctx, '🔒 Erst Hoverboard kaufen', x + CARD_W / 2, sy, { size: 12, weight: 800, color: '#ffb4a8' });
+    else {
+      const affordable = save.coins >= skin.price;
+      const text = formatCoins(skin.price);
+      const w = 18 + text.length * 9;
+      drawCoin(ctx, x + CARD_W / 2 - w / 2 + 2, sy, 9, 0, 'silver');
+      drawText(ctx, text, x + CARD_W / 2 - w / 2 + 16, sy + 1, { size: 16, align: 'left', color: affordable ? coinTextColor('silver') : '#ff8a8a' });
+    }
+    if (!owned) drawText(ctx, '🔒', x + CARD_W - 22, y + 22, { size: 15 });
   }
 
   private drawQuests(ctx: CanvasRenderingContext2D): void {
@@ -436,9 +586,10 @@ export class DashShopScene implements Scene {
     if (this.tab === 'quests') this.drawQuests(ctx);
     for (const b of this.buttons()) drawButton(ctx, b);
     if (this.pages > 1) {
+      const dotsY = this.tab === 'runner' ? 738 : 730;
       for (let i = 0; i < this.pages; i++) {
         const x = W / 2 + (i - (this.pages - 1) / 2) * 20;
-        drawCircle(ctx, x, 730, i === this.page ? 6 : 4.5, i === this.page ? '#ffffff' : 'rgba(255,255,255,0.35)');
+        drawCircle(ctx, x, dotsY, i === this.page ? 6 : 4.5, i === this.page ? '#ffffff' : 'rgba(255,255,255,0.35)');
       }
     }
     this.particles.render(ctx);
@@ -453,7 +604,9 @@ export class DashShopScene implements Scene {
         this.tab === 'quests'
           ? 'Aufgaben schalten besondere Figuren frei'
           : this.tab === 'extra'
-            ? 'Extras helfen dir im Lauf'
+            ? this.page === 0
+              ? 'Mehr Board-Skins auf der nächsten Seite ▶'
+              : 'Skins sehen anders aus, fahren gleich'
             : 'Silbermünzen sammelst du in Street Dash';
       drawText(ctx, hint, W / 2, 778, { size: 15, weight: 700, color: 'rgba(255,255,255,0.6)' });
     }

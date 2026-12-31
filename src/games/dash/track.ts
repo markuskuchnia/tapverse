@@ -2,6 +2,8 @@
  * Builds the track ahead of the runner from small patterns. Deterministic: the same seed
  * always gives the same track. Every pattern has at least one way through, and the gap
  * between two patterns is long enough to react, land and change up to two lanes.
+ * Roofs only ever carry coins (and now and then a power-up), never an obstacle: the obstacles
+ * stand on the ground.
  * The track gets denser with the distance: full difficulty at 3500 m, and from there even
  * denser until 12000 m. All distances inside the patterns are planned in seconds (times the
  * speed), so they stay possible however fast the runner gets.
@@ -18,9 +20,7 @@ export interface TrackOut {
 
 type RowKind = 'none' | 'hurdle' | 'barrier' | 'bar' | 'block';
 type Role = 'free' | 'smalls' | 'stand' | 'ramp' | 'moving';
-export type Pattern = 'row' | 'gauntlet' | 'vehicles' | 'hop' | 'combo' | 'zigzag' | 'breather';
-/** Obstacles that can stand on a roof: jump over, roll under, or both. */
-type RoofKind = 'hurdle' | 'barrier' | 'bar';
+export type Pattern = 'row' | 'gauntlet' | 'vehicles' | 'hop' | 'climb' | 'combo' | 'zigzag' | 'breather';
 
 const LANES = [-1, 0, 1] as const;
 /** Height of a coin above the surface the runner stands on. */
@@ -33,6 +33,10 @@ const LATE_DIFFICULTY = 12000;
 const HOP_FROM = 350;
 /** Pogo sticks start after this distance. */
 const POGO_FROM = 700;
+/** The forced climb onto the trains starts after this distance ... */
+const CLIMB_FROM = 400;
+/** ... and comes back at the latest after this many other patterns. */
+const CLIMB_EVERY = 9;
 
 interface PatternResult {
   end: number;
@@ -49,6 +53,8 @@ export class TrackGen {
   private nextPower: number;
   private out: TrackOut = { obstacles: [], coins: [], powers: [] };
   private patterns = 0;
+  /** Patterns since the last forced climb. */
+  private sinceClimb = 0;
   /** For tests: build only this kind of pattern. */
   private readonly only: Pattern | null;
 
@@ -102,13 +108,6 @@ export class TrackGen {
   private add(kind: ObstacleKind, lane: number, z: number, len = obstacleDepth(kind), moving = false): Obstacle {
     const o: Obstacle = { kind, lane, z, len, moving, style: this.int(0, 7) };
     this.out.obstacles.push(o);
-    return o;
-  }
-
-  /** A small obstacle on the roof of a standing vehicle. */
-  private addOnRoof(kind: RoofKind, lane: number, z: number): Obstacle {
-    const o = this.add(kind, lane, z);
-    o.base = DASH.vehicleH;
     return o;
   }
 
@@ -173,15 +172,18 @@ export class TrackGen {
             ['vehicles', 2],
             ['breather', 1],
           ]
-        : [
-            ['row', 2.2 - 0.6 * e],
-            ['gauntlet', 0.5 + 1.5 * d + 1 * e],
-            ['vehicles', 2.4 + 1 * d],
-            ['hop', z0 > HOP_FROM ? 0.6 + 1 * d : 0],
-            ['combo', 0.5 + 1.8 * d],
-            ['zigzag', 0.4 + 1.4 * d + 0.4 * e],
-            ['breather', Math.max(0.1, 0.9 - 0.5 * d - 0.3 * e)],
-          ],
+        : z0 > CLIMB_FROM && this.sinceClimb >= CLIMB_EVERY
+          ? [['climb', 1]]
+          : [
+              ['row', 2 - 0.6 * e],
+              ['gauntlet', 0.8 + 1.6 * d + 1 * e],
+              ['vehicles', 2.1 + 0.8 * d],
+              ['hop', z0 > HOP_FROM ? 0.5 + 0.7 * d : 0],
+              ['climb', z0 > CLIMB_FROM ? 0.8 + 0.8 * d : 0],
+              ['combo', 0.5 + 1.6 * d],
+              ['zigzag', 0.4 + 1.4 * d + 0.4 * e],
+              ['breather', Math.max(0.1, 0.8 - 0.5 * d - 0.3 * e)],
+            ],
     );
     let res: PatternResult;
     switch (kind) {
@@ -197,6 +199,9 @@ export class TrackGen {
       case 'hop':
         res = this.hop(z0, v, d) ?? this.row(z0, v, d);
         break;
+      case 'climb':
+        res = this.climb(z0, v, d, e) ?? this.row(z0, v, d);
+        break;
       case 'combo':
         res = this.combo(z0, v, d, e) ?? this.row(z0, v, d);
         break;
@@ -208,6 +213,7 @@ export class TrackGen {
         break;
     }
     this.patterns++;
+    this.sinceClimb = kind === 'climb' ? 0 : this.sinceClimb + 1;
     // less and less empty space between the patterns
     const calm = 0.95 - 0.22 * d - 0.2 * e;
     const gap = v * (calm + (res.roofExit ? 0.4 : 0)) + this.rng() * v * 0.45 * (1 - d) + 1.5;
@@ -229,7 +235,7 @@ export class TrackGen {
         this.isReserved(lane, z0)
           ? 'none'
           : this.weighted<RowKind>([
-              ['none', 0.24 - 0.1 * d],
+              ['none', 0.18 - 0.1 * d],
               ['hurdle', 0.16],
               ['barrier', 0.2],
               ['bar', 0.2],
@@ -267,6 +273,16 @@ export class TrackGen {
    */
   private gauntlet(z0: number, v: number, d: number, e: number): PatternResult {
     const rows = 2 + Math.floor(d * 1.4 + e * 1.4 + this.rng() * 1.3);
+    const g = this.groundRows(z0, v, d, rows);
+    if (this.wantsPower(z0) && !this.isReserved(g.way, g.end + 4)) this.power(g.way, g.end + v * 0.35, COIN_Y + 0.2);
+    return { end: Math.max(g.end, g.z + 1), roofExit: false };
+  }
+
+  /**
+   * Rows of ground obstacles close behind each other (used by the gauntlet and the climb).
+   * Returns the end, the z of the last row and the lane of the way through the last row.
+   */
+  private groundRows(z0: number, v: number, d: number, rows: number): { end: number; z: number; way: number } {
     let way: number = this.pick(LANES);
     let z = z0;
     let end = z0;
@@ -309,8 +325,7 @@ export class TrackGen {
       }
       last = main;
     }
-    if (this.wantsPower(z0) && !this.isReserved(way, end + 4)) this.power(way, end + v * 0.35, COIN_Y + 0.2);
-    return { end: Math.max(end, z + 1), roofExit: false };
+    return { end, z, way };
   }
 
   /** Standing vehicles in some lanes; free lanes, small obstacles or a ramp onto the roofs. */
@@ -323,8 +338,8 @@ export class TrackGen {
         this.isReserved(lane, z0)
           ? 'free'
           : this.weighted<Role>([
-              ['free', 0.2 - 0.06 * d],
-              ['smalls', 0.2 + 0.08 * d],
+              ['free', 0.15 - 0.06 * d],
+              ['smalls', 0.26 + 0.1 * d],
               ['stand', 0.32],
               ['ramp', 0.22],
               ['moving', early ? 0 : 0.08 + 0.2 * d],
@@ -359,17 +374,8 @@ export class TrackGen {
           const z = rz + k * 1.25;
           this.coin(lane, z, (DASH.vehicleH * (z - rz)) / DASH.rampLen + COIN_Y);
         }
-        // sometimes something on the roof: jump over it or roll under it
-        const roofTop = DASH.vehicleH + COIN_Y;
-        if (o.len >= 11 && this.rng() < 0.25 + 0.45 * d) {
-          const kind = this.pick<RoofKind>(['hurdle', 'barrier', 'bar']);
-          const hz = o.z + Math.max(4, o.len * 0.5);
-          this.addOnRoof(kind, lane, hz);
-          this.coinLine(lane, o.z + 1.5, hz - v * 0.4, roofTop, 2.2);
-          this.coinsFor(kind, lane, hz, v, DASH.vehicleH);
-        } else {
-          this.coinLine(lane, o.z + 1.5, o.z + o.len - 1.5, roofTop, 2.2);
-        }
+        // coins on the roof (never an obstacle up there)
+        this.coinLine(lane, o.z + 1.5, o.z + o.len - 1.5, DASH.vehicleH + COIN_Y, 2.2);
       } else if (role === 'moving') {
         const meet = z0 + this.r(2, 8);
         const lenM = this.int(6, 12);
@@ -383,9 +389,7 @@ export class TrackGen {
     // power-up on top of a roof, if one is due
     if (this.wantsPower(z0) && roofs.length > 0 && roles.includes('ramp')) {
       const roof = roofs.find((r) => roles[r.lane + 1] === 'ramp');
-      if (roof && !this.out.obstacles.some((o) => o.base !== undefined && o.lane === roof.lane && o.z > roof.from && o.z < roof.to)) {
-        this.power(roof.lane, (roof.from + roof.to) / 2 + 0.6, DASH.vehicleH + COIN_Y + 0.2);
-      }
+      if (roof) this.power(roof.lane, (roof.from + roof.to) / 2 + 0.6, DASH.vehicleH + COIN_Y + 0.2);
     }
     // small obstacles and coins in the remaining lanes
     LANES.forEach((lane, i) => {
@@ -398,8 +402,16 @@ export class TrackGen {
           if (this.rng() < 0.6) this.coinsFor(kind, lane, z, v);
           z += v * this.r(0.9, 1.25 - 0.15 * d);
         }
-      } else if (role === 'free' && !this.isReserved(lane, z0) && this.rng() < 0.5) {
-        this.coinLine(lane, z0 + 2, Math.min(end, z0 + 16 + 0.6 * v));
+      } else if (role === 'free' && !this.isReserved(lane, z0)) {
+        // a free lane is not empty for long any more: one small obstacle at higher difficulty
+        if (d > 0.3 && this.rng() < 0.3 + 0.4 * d) {
+          const kind = this.pick<ObstacleKind>(['hurdle', 'barrier', 'bar']);
+          const hz = z0 + this.r(6, Math.max(7, Math.min(end - 3, 6 + v * 0.6)));
+          this.add(kind, lane, hz);
+          this.coinsFor(kind, lane, hz, v);
+        } else if (this.rng() < 0.5) {
+          this.coinLine(lane, z0 + 2, Math.min(end, z0 + 16 + 0.6 * v));
+        }
       }
     });
     return { end, roofExit };
@@ -452,7 +464,7 @@ export class TrackGen {
     const ground = usedB ? [c] : [b, c];
     for (const g of ground) {
       if (this.isReserved(g, z0)) continue;
-      if (d > 0.25 && this.rng() < 0.4 + 0.5 * d) {
+      if (this.rng() < 0.55 + 0.45 * d) {
         let hz = z0 + this.r(6, 10);
         while (hz < end - 2) {
           const kind = this.pick<ObstacleKind>(['hurdle', 'barrier', 'bar']);
@@ -465,7 +477,81 @@ export class TrackGen {
     return { end, roofExit: true };
   }
 
-  /** A row of jump and roll obstacles in one lane, framed by short trains (with ramps: roofs with obstacles). */
+  /**
+   * The forced climb: first a dense stretch of ground obstacles, then a wall of trains. Two lanes are
+   * blocked by trains without a ramp (standing, or driving towards the runner); only one lane has a
+   * ramp up onto a short train. From its roof, short oncoming mini trains (one or two wagons) come one
+   * behind the other, sometimes in the next lane: jump from roof to roof, also sideways. Coins lie on
+   * the roofs, never an obstacle. Falling down drops you to the ground, where small obstacles can be.
+   */
+  private climb(z0: number, v: number, d: number, e: number): PatternResult | null {
+    if (LANES.some((l) => this.isReserved(l, z0))) return null;
+    // 1) the dense ground stretch
+    const rows = 2 + Math.floor(d * 1.5 + e + this.rng() * 1.2);
+    const g = this.groundRows(z0, v, d, rows);
+    // 2) the wall: time enough after the last row to change two lanes
+    const a: number = this.pick(LANES);
+    const wallZ = Math.max(g.end, g.z + 1) + v * 0.9 + 2;
+    this.add('ramp', a, wallZ, DASH.rampLen);
+    const roofFrom = wallZ + DASH.rampLen;
+    const st = this.add('vehicle', a, roofFrom, Math.round(clamp(v * 0.55, 8, 15)));
+    const roofEnd = st.z + st.len;
+    // coins show the way: in the ramp lane before the ramp, up the ramp and over the roof
+    this.coinLine(a, wallZ - Math.min(10, v * 0.4), wallZ - 1.5);
+    for (let k = 1; k <= 4; k++) {
+      const z = wallZ + k * 1.25;
+      this.coin(a, z, (DASH.vehicleH * (z - wallZ)) / DASH.rampLen + COIN_Y);
+    }
+    if (this.wantsPower(z0)) this.power(a, st.z + st.len * 0.5, DASH.vehicleH + COIN_Y + 0.2);
+    else this.coinLine(a, st.z + 1.5, roofEnd - 1, DASH.vehicleH + COIN_Y, 2.2);
+    // the other two lanes: trains that cannot be climbed, from before the ramp until the end of the roof
+    for (const b of LANES) {
+      if (b === a) continue;
+      const from = wallZ - this.r(1, 2.5);
+      if (this.rng() < 0.25 + 0.4 * d) {
+        // driving towards the runner: long enough to cover the whole stretch
+        const len = (roofEnd - from) * (1 + DASH.movingRatio);
+        this.add('vehicle', b, from, len, true);
+        this.reserve(b, from, len);
+      } else {
+        this.add('vehicle', b, from, roofEnd - from);
+      }
+    }
+    // 3) the mini trains coming from ahead
+    let lane = a;
+    let z = roofEnd;
+    const used = new Set<number>();
+    const count = 3 + Math.floor(d * 2.5 + this.rng() * 2);
+    for (let i = 0; i < count; i++) {
+      const worldLen = clamp(v * 0.6, 7, 24) * this.r(0.85, 1.1);
+      const s = worldLen / (1 + DASH.movingRatio);
+      const gap = clamp(0.62 * v - s, 0.17 * v, 0.36 * v);
+      if (i > 0 && this.rng() < 0.35 + 0.25 * d) {
+        // jump and switch: into a neighbouring lane
+        lane = lane === 0 ? this.pick([-1, 1]) : 0;
+      }
+      used.add(lane);
+      const meet = z + gap;
+      this.add('vehicle', lane, meet, worldLen, true);
+      this.reserve(lane, meet, worldLen);
+      this.movingCoin(lane, meet - gap * 0.5, DASH.vehicleH + COIN_Y + 1.3);
+      for (let cz = meet + 0.8; cz < meet + s - 0.4; cz += 2) this.movingCoin(lane, cz, DASH.vehicleH + COIN_Y);
+      z = meet + s;
+    }
+    // down on the ground: small obstacles in the lanes without mini trains
+    for (const l of LANES) {
+      if (used.has(l) || this.isReserved(l, roofEnd)) continue;
+      let hz = roofEnd + this.r(3, 6);
+      while (hz < z - 2) {
+        const kind = this.pick<ObstacleKind>(['hurdle', 'barrier', 'bar']);
+        this.add(kind, l, hz);
+        hz += v * this.r(0.8, 1.1);
+      }
+    }
+    return { end: z, roofExit: true };
+  }
+
+  /** A row of jump and roll obstacles in one lane, framed by short trains (with ramps: coins on the roofs). */
   private combo(z0: number, v: number, d: number, e: number): PatternResult | null {
     const open = LANES.filter((l) => !this.isReserved(l, z0));
     if (open.length === 0) return null;
@@ -500,23 +586,11 @@ export class TrackGen {
         roofExit = true;
       }
       // short trains one behind the other; the small gaps can be run over on the roofs
-      let nextRoofThing = from + v * 0.55;
       while (from < end - 3) {
         const len = Math.min(end - from, this.r(9, 16));
         if (len < 4) break;
         const o = this.add('vehicle', other, from, len);
-        if (ramp) {
-          // obstacles on the roofs, with time to land and react between them
-          while (nextRoofThing < o.z + o.len - 1.5) {
-            if (nextRoofThing > o.z + 1.5 && this.rng() < 0.35 + 0.4 * d) {
-              const kind = this.pick<RoofKind>(['hurdle', 'barrier', 'bar']);
-              this.addOnRoof(kind, other, nextRoofThing);
-              nextRoofThing += v * 0.95;
-            } else {
-              nextRoofThing += v * 0.4;
-            }
-          }
-        }
+        if (ramp && this.rng() < 0.7) this.coinLine(other, o.z + 1.5, o.z + o.len - 1.5, DASH.vehicleH + COIN_Y, 2.2);
         from = o.z + o.len + Math.max(1, v * 0.07);
       }
     }

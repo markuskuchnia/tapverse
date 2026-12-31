@@ -15,6 +15,8 @@ import {
 } from '../../core/ui';
 import { audioButtons } from '../../scenes/common';
 import { GameSelectScene } from '../../scenes/gameSelect';
+import { abilityInfo } from './abilities';
+import { pickedBoardSkin } from './boards';
 import { drawDrone, findDrone } from './drones';
 import { ownsHoverboard } from './extras';
 import { musicAt } from './logic';
@@ -124,6 +126,14 @@ export class DashHubScene implements Scene {
       tilt: Math.sin(this.t * 1.1) * 0.1,
       pitch: 0,
     });
+    // a hero runner: its special ability, right in the picture
+    const info = abilityInfo(save.selected);
+    if (info) {
+      const y = inner.y + inner.h - 28;
+      fillRoundRect(ctx, inner.x + 10, y - 20, inner.w - 20, 42, 16, 'rgba(6,10,30,0.74)');
+      drawText(ctx, `★ Superkraft: ${info.name}`, inner.x + inner.w / 2, y - 7, { size: 13, weight: 900, color: info.color });
+      drawText(ctx, `${info.lines[0]} ${info.lines[1]}`, inner.x + inner.w / 2, y + 10, { size: 11.5, weight: 800, color: '#ffffff' });
+    }
     ctx.restore();
     const runner = findRunner(save.selected);
     drawText(ctx, runner.name, W / 2, 522, { size: 22, weight: 900, outline: 'rgba(0,0,0,0.5)', outlineWidth: 6 });
@@ -143,6 +153,8 @@ export class DashHubScene implements Scene {
 
     drawCoinCounter(ctx, this.app.save.dash.coins, W - 16, 44, 'silver', formatCoins);
     for (const b of this.buttons()) drawButton(ctx, b);
+    const skin = pickedBoardSkin(save);
+    const boardName = skin.id === 'basic' ? 'Hoverboard' : skin.name;
     drawText(
       ctx,
       this.app.isTouch ? 'Wischen: ← → Spur · ↑ Springen · ↓ Rollen' : 'Pfeiltasten: ← → Spur · ↑ Springen · ↓ Rollen',
@@ -154,8 +166,8 @@ export class DashHubScene implements Scene {
       ctx,
       ownsHoverboard(save)
         ? this.app.isTouch
-          ? '🛹 Hoverboard: doppelt tippen (1× pro Lauf)'
-          : '🛹 Hoverboard: Taste H oder Doppelklick (1× pro Lauf)'
+          ? `🛹 ${boardName}: doppelt tippen (1× pro Lauf)`
+          : `🛹 ${boardName}: Taste H oder Doppelklick (1× pro Lauf)`
         : '🛹 Hoverboard im Shop unter „Extras"',
       W / 2,
       782,

@@ -2,6 +2,7 @@
  * One run of Street Dash without any drawing: runner, track, pickups, power-ups,
  * stumbles and the chasing drone. The scene reads the events to play sounds and effects.
  */
+import { abilityDue, livesOf, type AbilityKind, type AbilityPart } from './abilities';
 import { DASH } from './config';
 import {
   GIFT_KINDS,
@@ -48,7 +49,11 @@ export type SimEvent =
   | { type: 'hover' }
   /** The hoverboard took a crash and broke. */
   | { type: 'hoverBreak'; obstacle: Obstacle }
-  | { type: 'zone'; zone: number };
+  | { type: 'zone'; zone: number }
+  /** A special ability of the runner started by itself (one event for everything that started together). */
+  | { type: 'ability'; kinds: AbilityKind[] }
+  /** An extra life was used: the runner keeps running (obstacle = what was hit, null = the drone). */
+  | { type: 'revive'; obstacle: Obstacle | null };
 
 export type EndReason = 'crash' | 'caught';
 
@@ -103,8 +108,20 @@ export class DashSim {
   hoverUsed = false;
   /** The last ride in the air (the glide down afterwards belongs to it; for the looks). */
   lastRide: 'jetpack' | 'pogo' | null = null;
+  /** Special abilities of the runner and how often each part was used in this run. */
+  readonly abilities: readonly AbilityPart[];
+  readonly abilityUsed: number[];
+  /** Extra lives left. */
+  lives: number;
+  /** Points multiplier of an ability: time left, its total time and the factor. */
+  boostT = 0;
+  boostTotal = 0;
+  boostMult = 1;
 
-  constructor(seed: number, startZ = 0) {
+  constructor(seed: number, startZ = 0, abilities: readonly AbilityPart[] = []) {
+    this.abilities = abilities;
+    this.abilityUsed = abilities.map(() => 0);
+    this.lives = livesOf(abilities);
     this.runner = newRunner(startZ, 0);
     this.gen = new TrackGen(seed, startZ);
     this.zone = zoneCount(startZ);
@@ -121,8 +138,9 @@ export class DashSim {
     return speedAt(this.runner.z);
   }
 
+  /** Points multiplier: the x2 power-up times an ability boost. Coins stay one each. */
   get multiplier(): number {
-    return this.active.double > 0 ? 2 : 1;
+    return (this.active.double > 0 ? 2 : 1) * (this.boostT > 0 ? this.boostMult : 1);
   }
 
   get world(): number {
@@ -176,6 +194,8 @@ export class DashSim {
       this.giftDue = true;
     }
     if (this.pogo) this.pogoT += dt;
+    this.boostT = Math.max(0, this.boostT - dt);
+    this.runAbilities();
 
     this.gen.fill(this.genTarget(), this);
 
@@ -235,7 +255,7 @@ export class DashSim {
       if (!protectedNow) this.stumble();
     }
     if (res.crashed) {
-      if (this.active.shield > 0 || this.active.hover > 0 || protectedNow) {
+      if (this.active.shield > 0 || this.active.hover > 0 || protectedNow || this.lives > 0) {
         if (protectedNow) {
           this.events.push({ type: 'smash', obstacle: res.crashed });
         } else if (this.active.shield > 0) {
@@ -243,11 +263,14 @@ export class DashSim {
           this.stats.shields++;
           this.active.shield = 0;
           this.safe = 0.8;
-        } else {
+        } else if (this.active.hover > 0) {
           // the hoverboard takes the crash and breaks, the runner keeps running
           this.events.push({ type: 'hoverBreak', obstacle: res.crashed });
           this.active.hover = 0;
           this.safe = DASH.hoverSafe;
+        } else {
+          // an extra life of the runner's ability
+          this.revive(res.crashed);
         }
         this.broken.set(res.crashed, this.time);
         this.dropCoins(res.crashed);
@@ -279,6 +302,12 @@ export class DashSim {
 
   private stumble(): void {
     this.cleanFrom = this.runner.z;
+    if (this.sinceStumble < DASH.stumbleWindow && this.lives > 0) {
+      // an extra life: the drone has to let go
+      this.revive(null);
+      this.sinceStumble = Infinity;
+      return;
+    }
     if (this.sinceStumble < DASH.stumbleWindow) {
       this.over = 'caught';
       this.events.push({ type: 'caught' });
@@ -286,6 +315,50 @@ export class DashSim {
     }
     this.sinceStumble = 0;
     this.events.push({ type: 'stumble' });
+  }
+
+  // ------------------------------------------------------------ abilities
+
+  /** Starts the timed ability parts that are due now. */
+  private runAbilities(): void {
+    let fired: AbilityKind[] | null = null;
+    this.abilities.forEach((part, i) => {
+      if (!abilityDue(part, this.abilityUsed[i], this.time)) return;
+      this.abilityUsed[i]++;
+      switch (part.kind) {
+        case 'shield':
+          this.active.shield = Math.max(this.active.shield, DASH.powerTime.shield);
+          break;
+        case 'jump':
+          this.active.jump = Math.max(this.active.jump, part.duration ?? DASH.powerTime.jump);
+          break;
+        case 'score':
+          this.boostT = part.duration ?? 10;
+          this.boostTotal = this.boostT;
+          this.boostMult = part.mult ?? 2;
+          break;
+        case 'life':
+          break;
+      }
+      (fired ??= []).push(part.kind);
+    });
+    if (fired) this.events.push({ type: 'ability', kinds: fired });
+  }
+
+  /** Uses an extra life: the obstacle is smashed (or the drone lets go) and a moment of safety follows. */
+  private revive(o: Obstacle | null): void {
+    this.lives--;
+    this.safe = Math.max(this.safe, DASH.reviveSafe);
+    this.events.push({ type: 'revive', obstacle: o });
+  }
+
+  /** How often a timed ability part can still start in this run (for the display). */
+  chargesLeft(kind: AbilityKind): number {
+    let n = 0;
+    this.abilities.forEach((p, i) => {
+      if (p.kind === kind) n += Math.max(0, p.charges - this.abilityUsed[i]);
+    });
+    return n;
   }
 
   // ------------------------------------------------------------ jetpack

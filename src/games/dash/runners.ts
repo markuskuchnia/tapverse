@@ -1,6 +1,7 @@
 /** The runners of Street Dash: data and drawing. Looks only, never changes the rules. */
 import { shade } from '../../core/color';
 import { drawCircle, drawGlow, fillRoundRect } from '../../core/ui';
+import { heroLook, type HeroFrame, type HeroLook } from './heroes';
 
 export type HairStyle = 'short' | 'spiky' | 'ponytail' | 'long' | 'bun' | 'flame' | 'none';
 export type Hat =
@@ -43,6 +44,8 @@ export interface RunnerDef {
   sole: string;
   extra: Extra;
   extraColor: string;
+  /** A hero runner with its own look (heroes.ts) and a special ability (abilities.ts). */
+  hero?: boolean;
 }
 
 export const RUNNERS: RunnerDef[] = [
@@ -564,194 +567,29 @@ export const RUNNERS: RunnerDef[] = [
     extra: 'cape',
     extraColor: '#9d0208',
   },
-  {
-    id: 'bea',
-    name: 'Blitz-Bea',
-    price: 20000,
-    skin: '#f3c9a6',
-    hair: '#fff176',
-    hairStyle: 'spiky',
-    hat: 'visor',
-    hatColor: '#1e88e5',
-    top: '#fdd835',
-    accent: '#1e88e5',
-    pants: '#0d47a1',
-    shoes: '#fdd835',
-    sole: '#1e88e5',
-    extra: 'glow',
-    extraColor: '#ffee58',
-  },
-  {
-    id: 'kai',
-    name: 'Korallen-Kai',
-    price: 30000,
-    skin: '#c98b62',
-    hair: '#ff7f6e',
-    hairStyle: 'long',
-    hat: 'headphones',
-    hatColor: '#00bfa5',
-    top: '#00897b',
-    accent: '#ffab91',
-    pants: '#004d40',
-    shoes: '#ff7f6e',
-    sole: '#ffffff',
-    extra: 'board',
-    extraColor: '#ff7f6e',
-  },
-  {
-    id: 'sami',
-    name: 'Sandsturm-Sami',
-    price: 45000,
-    skin: '#b07850',
-    hair: '#3e2a1c',
-    hairStyle: 'short',
-    hat: 'hood',
-    hatColor: '#d7b98e',
-    top: '#c8a26e',
-    accent: '#8d5a2b',
-    pants: '#7a5a3a',
-    shoes: '#5d4030',
-    sole: '#e0c090',
-    extra: 'scarf',
-    extraColor: '#e65100',
-  },
-  {
-    id: 'frostbyte',
-    name: 'Frostbyte',
-    price: 65000,
-    skin: '#cfe8f5',
-    hair: '#9fd3ee',
-    hairStyle: 'none',
-    hat: 'antenna',
-    hatColor: '#4fc3f7',
-    top: '#e3f2fd',
-    accent: '#29b6f6',
-    pants: '#90caf9',
-    shoes: '#ffffff',
-    sole: '#29b6f6',
-    extra: 'glow',
-    extraColor: '#80deea',
-  },
-  {
-    id: 'magma',
-    name: 'Magma-Mo',
-    price: 90000,
-    skin: '#5d4037',
-    hair: '#3e2723',
-    hairStyle: 'none',
-    hat: 'horns',
-    hatColor: '#ff6d00',
-    top: '#3e2723',
-    accent: '#ff9100',
-    pants: '#212121',
-    shoes: '#ff3d00',
-    sole: '#ffea00',
-    extra: 'spikes',
-    extraColor: '#ff9100',
-  },
-  {
-    id: 'nebula',
-    name: 'Nebula',
-    price: 125000,
-    skin: '#e7c4f5',
-    hair: '#7c4dff',
-    hairStyle: 'long',
-    hat: 'halo',
-    hatColor: '#b388ff',
-    top: '#1a0f3c',
-    accent: '#b388ff',
-    pants: '#120a2a',
-    shoes: '#7c4dff',
-    sole: '#ea80fc',
-    extra: 'sparkle',
-    extraColor: '#ea80fc',
-  },
-  {
-    id: 'pia',
-    name: 'Phönix-Pia',
-    price: 175000,
-    skin: '#f6cba4',
-    hair: '#ff3d00',
-    hairStyle: 'flame',
-    hat: 'none',
-    hatColor: '#ffc400',
-    top: '#d84315',
-    accent: '#ffc400',
-    pants: '#4e1504',
-    shoes: '#ffc400',
-    sole: '#ff3d00',
-    extra: 'wings',
-    extraColor: '#ff7043',
-  },
-  {
-    id: 'jade',
-    name: 'Jade-Drache',
-    price: 250000,
-    skin: '#4caf50',
-    hair: '#1b5e20',
-    hairStyle: 'spiky',
-    hat: 'horns',
-    hatColor: '#ffe082',
-    top: '#1b5e20',
-    accent: '#ffd54f',
-    pants: '#0b3d0f',
-    shoes: '#ffd54f',
-    sole: '#1b5e20',
-    extra: 'tail',
-    extraColor: '#ffd54f',
-  },
-  {
-    id: 'prisma',
-    name: 'Prisma',
-    price: 400000,
-    skin: '#f8dcc4',
-    hair: '#ffffff',
-    hairStyle: 'bun',
-    hat: 'halo',
-    hatColor: '#80ffea',
-    top: '#ffffff',
-    accent: '#ff4fd8',
-    pants: '#3d5afe',
-    shoes: '#00e5ff',
-    sole: '#ff4fd8',
-    extra: 'orbit',
-    extraColor: '#80ffea',
-  },
-  {
-    id: 'kosmo',
-    name: 'Kosmo-Kaiser',
-    price: 600000,
-    skin: '#d9a77c',
-    hair: '#111111',
-    hairStyle: 'short',
-    hat: 'crown',
-    hatColor: '#ffd700',
-    top: '#101018',
-    accent: '#ffd700',
-    pants: '#1c1c2a',
-    shoes: '#ffd700',
-    sole: '#101018',
-    extra: 'orbit',
-    extraColor: '#ffd700',
-  },
-  {
-    id: 'stella',
-    name: 'Stella',
-    price: 1_000_000,
-    skin: '#ffd6a5',
-    hair: '#b5179e',
-    hairStyle: 'flame',
-    hat: 'none',
-    hatColor: '#4cc9f0',
-    top: '#3a0ca3',
-    accent: '#4cc9f0',
-    pants: '#240046',
-    shoes: '#4cc9f0',
-    sole: '#f72585',
-    extra: 'sparkle',
-    extraColor: '#4cc9f0',
-  },
+  // ---- the hero runners: own characters with a special ability (look in heroes.ts, ability in abilities.ts)
+  hero('bea', 'Blitz-Bea', 20000, { skin: '#f3c9a6', hair: '#fff176', hairStyle: 'none', top: '#fdd835', accent: '#1e88e5', pants: '#0d47a1', shoes: '#fdd835', sole: '#1e88e5' }),
+  hero('kai', 'Korallen-Kai', 30000, { skin: '#c98b62', hair: '#ff7f6e', hairStyle: 'long', top: '#00897b', accent: '#ffab91', pants: '#00695c', shoes: '#ff7f6e', sole: '#ffffff' }),
+  hero('sami', 'Sandsturm-Sami', 45000, { skin: '#b07850', hair: '#3e2a1c', hairStyle: 'none', top: '#8d6e4a', accent: '#e65100', pants: '#6d5236', shoes: '#5d4030', sole: '#e0c090' }),
+  hero('frostbyte', 'Frostbyte', 65000, { skin: '#b8d4e6', hair: '#9fd3ee', hairStyle: 'none', top: '#cfe3f2', accent: '#29b6f6', pants: '#78909c', shoes: '#eceff1', sole: '#29b6f6' }),
+  hero('magma', 'Magma-Mo', 90000, { skin: '#4e342e', hair: '#3e2723', hairStyle: 'none', top: '#3e2723', accent: '#ff9100', pants: '#2b1d1a', shoes: '#3e2723', sole: '#ff6d00' }),
+  hero('nebula', 'Nebula', 125000, { skin: '#e7c4f5', hair: '#7c4dff', hairStyle: 'none', top: '#2a1660', accent: '#b388ff', pants: '#120a2a', shoes: '#7c4dff', sole: '#ea80fc' }),
+  hero('pia', 'Phönix-Pia', 175000, { skin: '#f6cba4', hair: '#ff3d00', hairStyle: 'short', top: '#d84315', accent: '#ffc400', pants: '#4e1504', shoes: '#ffc400', sole: '#ff3d00' }),
+  hero('jade', 'Jade-Drache', 250000, { skin: '#43a047', hair: '#1b5e20', hairStyle: 'none', top: '#1b5e20', accent: '#ffd54f', pants: '#0b3d0f', shoes: '#2e7d32', sole: '#ffd54f' }),
+  hero('prisma', 'Prisma', 400000, { skin: '#f8dcc4', hair: '#ffffff', hairStyle: 'bun', top: '#e8f4ff', accent: '#ff4fd8', pants: '#3d5afe', shoes: '#00e5ff', sole: '#ff4fd8' }),
+  hero('kosmo', 'Kosmo-Kaiser', 600000, { skin: '#d9a77c', hair: '#111111', hairStyle: 'short', top: '#2a1650', accent: '#ffd700', pants: '#140c24', shoes: '#ffd700', sole: '#2a1650' }),
+  hero('stella', 'Stella', 1_000_000, { skin: '#ffe0c2', hair: '#ff4fd8', hairStyle: 'none', top: '#3a1c9a', accent: '#7df9ff', pants: '#22105e', shoes: '#7df9ff', sole: '#ff4fd8' }),
 ];
+
+/** A hero runner: no hat and no extra, everything special comes from its look in heroes.ts. */
+function hero(
+  id: string,
+  name: string,
+  price: number,
+  c: Pick<RunnerDef, 'skin' | 'hair' | 'hairStyle' | 'top' | 'accent' | 'pants' | 'shoes' | 'sole'>,
+): RunnerDef {
+  return { id, name, price, ...c, hat: 'none', hatColor: c.accent, extra: 'none', extraColor: c.accent, hero: true };
+}
 
 export function findRunner(id: string): RunnerDef {
   return RUNNERS.find((r) => r.id === id) ?? RUNNERS[0];
@@ -801,18 +639,30 @@ function ellipse(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number
  */
 export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, height: number, p: RunnerPose): void {
   const d = findRunner(id);
+  const hero = d.hero ? heroLook(d.id) : null;
   const s = height / 100;
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(s, s);
   if (p.lean) ctx.rotate(p.lean * 0.22);
+  const hf: HeroFrame = {
+    front: p.facing === 'front',
+    pose: p.pose,
+    t: p.t,
+    phase: p.phase,
+    run: p.pose === 'run' ? 1 : p.pose === 'idle' ? 0.35 : 0,
+    air: p.pose === 'jump' || p.pose === 'fly' || p.pose === 'pogo',
+  };
   if (p.pose === 'roll') {
+    hero?.aura?.(ctx, hf);
     drawRoll(ctx, d, p);
+    hero?.roll?.(ctx, hf);
     ctx.restore();
     return;
   }
   if (p.pose === 'fly') {
-    drawFly(ctx, d, p);
+    hero?.aura?.(ctx, hf);
+    drawFly(ctx, d, p, hero, hf);
     ctx.restore();
     return;
   }
@@ -833,6 +683,8 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
   ctx.translate(0, bob);
 
   // behind everything
+  hero?.aura?.(ctx, hf);
+  if (front) hero?.rear?.(ctx, hf);
   if (d.extra === 'wings') drawWings(ctx, d, p, front);
   if (d.extra === 'tail') drawTail(ctx, d, p, front);
   if (front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
@@ -865,6 +717,8 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
   if (stance) {
     // torso, then the arms: on the grips of the pogo stick, or out to the sides for balance on the board
     drawTorso(ctx, d, p, front);
+    hero?.torso?.(ctx, hf);
+    if (!front) hero?.rear?.(ctx, hf);
     if (!front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
     for (const side of [-1, 1]) {
       if (p.pose === 'pogo') drawArmAt(ctx, d, side * 16, -73, side * 23, -63, side * 21, -55);
@@ -873,9 +727,12 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
         drawArmAt(ctx, d, side * 16, -73, side * 27, -71 + sway, side * 37, -64 + sway);
       }
     }
+    hero?.armor?.(ctx, hf);
     drawHead(ctx, d, p, front);
+    hero?.head?.(ctx, hf);
     if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
-  if (d.extra === 'orbit') drawOrbit(ctx, d, p);
+    if (d.extra === 'orbit') drawOrbit(ctx, d, p);
+    hero?.fx?.(ctx, hf);
     ctx.restore();
     return;
   }
@@ -890,14 +747,19 @@ export function drawRunner(ctx: CanvasRenderingContext2D, id: string, x: number,
 
   // torso
   drawTorso(ctx, d, p, front);
+  hero?.torso?.(ctx, hf);
+  if (!front) hero?.rear?.(ctx, hf);
   if (!front && (d.extra === 'cape' || d.extra === 'board')) drawBackItem(ctx, d, p, front);
 
   for (const arm of arms) if (!armFwdBehind(arm.fwd)) drawArm(ctx, d, arm.side, arm.fwd, tucked, front);
+  hero?.armor?.(ctx, hf);
 
   // head
   drawHead(ctx, d, p, front);
+  hero?.head?.(ctx, hf);
   if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
   if (d.extra === 'orbit') drawOrbit(ctx, d, p);
+  hero?.fx?.(ctx, hf);
   ctx.restore();
 }
 
@@ -962,6 +824,8 @@ function drawTorso(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, f
   ctx.fill();
   // belt / hem
   fillRoundRect(ctx, -15.5, -48, 31, 5, 2.5, shade(d.pants, -0.15));
+  // heroes have their own outfit details (heroes.ts)
+  if (d.hero) return;
   // accent stripe
   if (d.extra !== 'glow') {
     fillRoundRect(ctx, -16, -66, 32, 5, 2, d.accent);
@@ -1604,8 +1468,16 @@ function drawSparkles(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose
  * forward down the track (up on the screen), the legs trail back towards the camera and show the soles.
  * The figure covers much less of the screen than standing, so the coins ahead stay visible.
  */
-function drawFly(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {
+function drawFly(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose, hero: HeroLook | null, hf: HeroFrame): void {
   const flutter = Math.sin(p.t * 7);
+  // a hero's wings and cape, flat behind the body
+  if (hero?.rear) {
+    ctx.save();
+    ctx.translate(0, 34);
+    ctx.scale(1, 0.8);
+    hero.rear(ctx, hf);
+    ctx.restore();
+  }
   // wings spread wide
   if (d.extra === 'wings') {
     ctx.save();
@@ -1623,6 +1495,7 @@ function drawFly(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): vo
   ctx.save();
   ctx.translate(0, 42);
   drawHead(ctx, d, p, false);
+  hero?.head?.(ctx, hf);
   ctx.restore();
   // the back, short because we look along it
   const g = ctx.createLinearGradient(-18, 0, 18, 0);
@@ -1723,6 +1596,7 @@ function drawFly(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): vo
   }
   if (d.extra === 'sparkle') drawSparkles(ctx, d, p);
   if (d.extra === 'orbit') drawOrbit(ctx, d, p);
+  hero?.fx?.(ctx, hf);
 }
 
 function drawRoll(ctx: CanvasRenderingContext2D, d: RunnerDef, p: RunnerPose): void {

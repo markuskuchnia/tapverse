@@ -67,23 +67,29 @@ export function defaultGameSave(): GameSave {
 }
 
 /**
- * Street Dash version 6 is much harder (always faster, more obstacles). Records from before are
- * kept but cut once by this much, per device. The flag in progress makes sure it happens only once.
+ * Street Dash version 6 cut old records once by 20000 (flag `record-cut-v6`). The player wanted
+ * them back, so version 7 adds the 20000 again, once, to every save that was cut (flag
+ * `record-restore-v7`). A record that the cut set to 0 stays 0: its old value is unknown.
  */
 export const DASH_RECORD_CUT = 20_000;
 export const DASH_CUT_FLAG = 'record-cut-v6';
+export const DASH_RESTORE_FLAG = 'record-restore-v7';
 
 function defaultDashSave(): GameSave {
   const dash = defaultGameSave();
-  dash.progress[DASH_CUT_FLAG] = 1; // a new save has nothing to cut
+  // a new save has nothing to cut or restore
+  dash.progress[DASH_CUT_FLAG] = 1;
+  dash.progress[DASH_RESTORE_FLAG] = 1;
   return dash;
 }
 
-/** Cuts an old Street Dash record once (coins and items stay). */
+/** Gives back the 20000 that version 6 took from an old record, once (coins and items stay). */
 function migrateDash(dash: GameSave): GameSave {
-  if ((dash.progress[DASH_CUT_FLAG] ?? 0) >= 1) return dash;
-  dash.best = Math.max(0, dash.best - DASH_RECORD_CUT);
+  if ((dash.progress[DASH_RESTORE_FLAG] ?? 0) >= 1) return dash;
+  const wasCut = (dash.progress[DASH_CUT_FLAG] ?? 0) >= 1;
+  if (wasCut && dash.best > 0) dash.best += DASH_RECORD_CUT;
   dash.progress[DASH_CUT_FLAG] = 1;
+  dash.progress[DASH_RESTORE_FLAG] = 1;
   return dash;
 }
 
