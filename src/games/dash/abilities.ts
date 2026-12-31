@@ -113,10 +113,10 @@ export const ABILITY_INFO: Readonly<Record<string, AbilityInfo>> = {
     color: '#7df9ff',
   },
   papafrita: {
-    name: 'Saft-Explosion',
+    name: 'Pommes-Power',
     lines: ['4× pro Lauf: 12 s ×6 Punkte', '2 Leben · Schild · Federn'],
-    text: 'Saft-Explosion: 4× 12 s ×6 Punkte, 2 Extra-Leben, Schild, Federn',
-    banner: 'SAFT-EXPLOSION ×6!',
+    text: 'Pommes-Power: 4× 12 s ×6 Punkte, 2 Extra-Leben, Schild, Federn',
+    banner: 'POMMES-POWER ×6!',
     color: '#ff9a1f',
   },
 };

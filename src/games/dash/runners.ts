@@ -581,9 +581,9 @@ export const RUNNERS: RunnerDef[] = [
   hero('jade', 'Jade-Drache', 250000, { skin: '#43a047', hair: '#1b5e20', hairStyle: 'none', top: '#1b5e20', accent: '#ffd54f', pants: '#0b3d0f', shoes: '#2e7d32', sole: '#ffd54f' }),
   hero('prisma', 'Prisma', 400000, { skin: '#f8dcc4', hair: '#ffffff', hairStyle: 'bun', top: '#e8f4ff', accent: '#ff4fd8', pants: '#3d5afe', shoes: '#00e5ff', sole: '#ff4fd8' }),
   hero('kosmo', 'Kosmo-Kaiser', 600000, { skin: '#d9a77c', hair: '#111111', hairStyle: 'short', top: '#2a1650', accent: '#ffd700', pants: '#140c24', shoes: '#ffd700', sole: '#2a1650' }),
-  // the orange with the sixpack: the most expensive thing in the game
+  // the potato with the sixpack: the most expensive thing in the game
   {
-    ...hero('papafrita', 'Papafrita', 1_000_000, { skin: '#ff8c1a', hair: '#ff8c1a', hairStyle: 'none', top: '#ff8c1a', accent: '#ffd54a', pants: '#ff8c1a', shoes: '#ffd54a', sole: '#ffffff' }),
+    ...hero('papafrita', 'Papafrita', 1_000_000, { skin: '#e0aa5c', hair: '#ffc93c', hairStyle: 'none', top: '#e0aa5c', accent: '#ffd54a', pants: '#e0aa5c', shoes: '#ffd54a', sole: '#ffffff' }),
     muscle: 1.35,
   },
 ];

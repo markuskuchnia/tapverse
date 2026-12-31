@@ -1605,109 +1605,85 @@ const stella: HeroLook = {
   roll: (ctx, f) => rollRing(ctx, f, '#7df9ff', 28, 2.5),
 };
 
-// ---------------------------------------------------------------- 12. Papafrita: the orange with the sixpack
+// ---------------------------------------------------------------- 12. Papafrita: the potato with the sixpack
 
-const PEEL = '#ff8c1a';
-const PEEL_LIGHT = '#ffb547';
-const PEEL_DARK = '#d96200';
+const SPUD = '#e0aa5c';
+const SPUD_LIGHT = '#f5cf8e';
+const SPUD_DARK = '#a06a2c';
 const GOLD = '#ffd54a';
+const KETCHUP = 'rgba(230,30,30,0.95)';
 
-/** Dimples of the orange peel inside an ellipse (deterministic). */
-function peelDots(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, n: number, seed: number): void {
+/** The little "eyes" of a potato skin: dark spots with a tiny curved line, inside an ellipse (deterministic). */
+function spudSpots(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number, n: number, seed: number): void {
   for (let i = 0; i < n; i++) {
     const a = hash(seed + i * 1.37) * TAU;
     const d = Math.sqrt(hash(seed + i * 2.71));
-    const x = cx + Math.cos(a) * rx * d * 0.92;
-    const y = cy + Math.sin(a) * ry * d * 0.92;
-    drawCircle(ctx, x, y, 0.75, 'rgba(160,60,0,0.35)');
-    drawCircle(ctx, x - 0.4, y - 0.4, 0.4, 'rgba(255,230,170,0.45)');
+    const x = cx + Math.cos(a) * rx * d * 0.9;
+    const y = cy + Math.sin(a) * ry * d * 0.9;
+    if (i % 3 === 0) {
+      drawCircle(ctx, x, y, 1.1, 'rgba(110,60,15,0.55)');
+      line(ctx, 'rgba(110,60,15,0.45)', 0.6, [[x - 1.6, y + 0.9], [x, y + 1.6], [x + 1.6, y + 0.9]]);
+    } else {
+      drawCircle(ctx, x, y, 0.65, 'rgba(120,70,20,0.4)');
+    }
   }
 }
 
-/** A round orange slice (cross-section): rind, white pith, juicy segments. */
-function orangeSlice(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, rot: number, squash = 1): void {
+/** One golden french fry: a long rounded stick with a crispy darker end. */
+function fry(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, w: number, rot: number, alpha = 1): void {
   ctx.save();
   ctx.translate(x, y);
-  ctx.scale(1, squash);
   ctx.rotate(rot);
-  drawCircle(ctx, 0, 0, r, PEEL);
-  drawCircle(ctx, 0, 0, r * 0.86, '#fff3dc');
-  const g = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 0.8);
-  g.addColorStop(0, '#fff1a8');
-  g.addColorStop(1, '#ffa726');
-  drawCircle(ctx, 0, 0, r * 0.78, g);
-  ctx.strokeStyle = 'rgba(255,250,235,0.95)';
-  ctx.lineWidth = Math.max(0.6, r * 0.08);
-  ctx.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = (i * TAU) / 8;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78);
-  }
-  ctx.stroke();
-  drawCircle(ctx, 0, 0, r * 0.12, '#fffbe8');
-  ctx.restore();
-}
-
-/** Half an orange slice as one feather of the citrus wings (flat side towards the root). */
-function halfSlice(ctx: CanvasRenderingContext2D, r: number, alpha: number): void {
-  ctx.save();
   ctx.globalAlpha *= alpha;
-  ctx.fillStyle = PEEL;
-  ctx.beginPath();
-  ctx.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#fff3dc';
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.86, -Math.PI / 2, Math.PI / 2);
-  ctx.closePath();
-  ctx.fill();
-  const g = ctx.createRadialGradient(0, 0, r * 0.1, 0, 0, r * 0.8);
-  g.addColorStop(0, '#fff6c0');
-  g.addColorStop(1, '#ffa000');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(0, 0, r * 0.78, -Math.PI / 2, Math.PI / 2);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,250,235,0.95)';
-  ctx.lineWidth = Math.max(0.6, r * 0.07);
-  ctx.beginPath();
-  for (let i = 0; i <= 4; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 4;
-    ctx.moveTo(0, 0);
-    ctx.lineTo(Math.cos(a) * r * 0.78, Math.sin(a) * r * 0.78);
-  }
-  ctx.stroke();
+  const g = ctx.createLinearGradient(0, -w / 2, 0, w / 2);
+  g.addColorStop(0, '#fff09a');
+  g.addColorStop(0.5, '#ffc93c');
+  g.addColorStop(1, '#e0961c');
+  fillRoundRect(ctx, 0, -w / 2, len, w, w * 0.35, g);
+  fillRoundRect(ctx, len * 0.82, -w / 2, len * 0.18, w, w * 0.35, 'rgba(190,110,20,0.75)');
+  fillRoundRect(ctx, len * 0.08, -w / 2 + w * 0.15, len * 0.6, w * 0.22, w * 0.1, 'rgba(255,255,230,0.75)');
   ctx.restore();
 }
 
-/** Wings made of half orange slices, fanned out from the shoulder blades. */
-function citrusWings(ctx: CanvasRenderingContext2D, f: HeroFrame, flap: number, span: number, tilt: number, alpha: number): void {
+/** A tiny red fries box (the pendant and the orbiting snacks). */
+function friesBox(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, rot: number): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  ctx.scale(s, s);
+  for (let i = 0; i < 5; i++) fry(ctx, -3 + i * 1.5, -1, 6 + (i % 2) * 1.5, 1.4, -Math.PI / 2 + (i - 2) * 0.12);
+  ctx.fillStyle = '#e53935';
+  ctx.beginPath();
+  ctx.moveTo(-4.5, -2);
+  ctx.lineTo(4.5, -2);
+  ctx.lineTo(3.4, 5);
+  ctx.lineTo(-3.4, 5);
+  ctx.closePath();
+  ctx.fill();
+  drawCircle(ctx, 0, 1.6, 1.5, GOLD);
+  ctx.restore();
+}
+
+/** Wings made of french fries, fanned out from the shoulder blades. */
+function friesWings(ctx: CanvasRenderingContext2D, f: HeroFrame, flap: number, span: number, tilt: number, alpha: number): void {
   const [rx, ry] = wingRoot(f);
   for (const side of [-1, 1]) {
     ctx.save();
     ctx.translate(side * rx, ry);
     ctx.rotate(side * (flap + tilt));
     ctx.scale(side, 1);
-    additive(ctx, () => drawGlow(ctx, span * 0.55, -span * 0.25, span * 0.85, 'rgba(255,150,30,0.35)'));
-    for (let i = 0; i < 4; i++) {
-      const k = i / 3;
-      const a = -1.05 + k * 1.05; // from up and out to straight out
-      const d = span * (0.32 + 0.38 * k);
-      ctx.save();
-      ctx.translate(Math.cos(a) * d * 0.55, Math.sin(a) * d * 0.55);
-      ctx.rotate(a);
-      halfSlice(ctx, span * (0.36 - 0.05 * k), alpha);
-      ctx.restore();
+    additive(ctx, () => drawGlow(ctx, span * 0.55, -span * 0.25, span * 0.85, 'rgba(255,170,30,0.35)'));
+    for (let i = 0; i < 5; i++) {
+      const k = i / 4;
+      const a = -1.1 + k * 1.2; // from up and out to slightly down
+      fry(ctx, 0, 0, span * (0.95 - 0.35 * Math.abs(k - 0.35)), span * 0.13, a, alpha);
     }
     ctx.restore();
   }
 }
 
-/** A juice drop (a small tear shape) pointing in direction a. */
-function juiceDrop(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, color: string): void {
+/** A drop (a small tear shape) pointing in direction a: ketchup or golden oil. */
+function sauceDrop(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, a: number, color: string): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(a);
@@ -1724,9 +1700,9 @@ function juiceDrop(ctx: CanvasRenderingContext2D, x: number, y: number, r: numbe
 /** The muscular bare torso: V-shape, pecs and a huge sixpack from the front, a broad back from behind. */
 function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
   const g = ctx.createLinearGradient(-22, -80, 22, -44);
-  g.addColorStop(0, PEEL_LIGHT);
-  g.addColorStop(0.55, PEEL);
-  g.addColorStop(1, PEEL_DARK);
+  g.addColorStop(0, SPUD_LIGHT);
+  g.addColorStop(0.55, SPUD);
+  g.addColorStop(1, SPUD_DARK);
   ctx.fillStyle = g;
   ctx.beginPath();
   ctx.moveTo(-22, -80);
@@ -1738,12 +1714,12 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
   ctx.quadraticCurveTo(-24, -70, -22, -80);
   ctx.closePath();
   ctx.fill();
-  const shade = 'rgba(150,50,0,0.55)';
-  const light = 'rgba(255,236,190,0.6)';
+  const shade = 'rgba(110,60,10,0.55)';
+  const light = 'rgba(255,240,200,0.6)';
   if (f.front) {
     // pecs
     for (const side of [-1, 1]) {
-      ctx.fillStyle = 'rgba(255,190,90,0.55)';
+      ctx.fillStyle = 'rgba(250,210,140,0.55)';
       ctx.beginPath();
       ctx.ellipse(side * 9.5, -72.5, 10, 5.5, side * 0.12, 0, TAU);
       ctx.fill();
@@ -1755,7 +1731,7 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
       drawCircle(ctx, side * 13, -74, 2, light);
     }
     // the huge sixpack: big rounded blocks with a dark groove around them, a light top and a dark bottom
-    fillRoundRect(ctx, -9.6, -67.6, 19.2, 18.4, 4, 'rgba(140,45,0,0.6)');
+    fillRoundRect(ctx, -9.6, -67.6, 19.2, 18.4, 4, 'rgba(100,55,10,0.6)');
     const rows = [-64.4, -58.6, -52.8];
     for (const y of rows) {
       for (const side of [-1, 1]) {
@@ -1763,16 +1739,16 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
         const h = 5.2;
         const x = side * (w / 2 + 0.8);
         const bg = ctx.createLinearGradient(0, y - h / 2, 0, y + h / 2);
-        bg.addColorStop(0, '#ffd28a');
-        bg.addColorStop(0.55, '#ff9f2e');
-        bg.addColorStop(1, '#d86400');
+        bg.addColorStop(0, '#fbe0a8');
+        bg.addColorStop(0.55, '#e3ad5e');
+        bg.addColorStop(1, '#a86e2a');
         fillRoundRect(ctx, x - w / 2, y - h / 2, w, h, 2.4, bg);
-        fillRoundRect(ctx, x - w / 2 + 1.2, y - h / 2 + 0.7, w - 3.4, 1.4, 0.7, 'rgba(255,248,220,0.85)');
+        fillRoundRect(ctx, x - w / 2 + 1.2, y - h / 2 + 0.7, w - 3.4, 1.4, 0.7, 'rgba(255,250,225,0.85)');
       }
     }
     // obliques
     for (const side of [-1, 1]) line(ctx, shade, 1.3, [[side * 11, -66], [side * 13.5, -58], [side * 12, -50]]);
-    // golden chain with an orange-slice pendant
+    // golden chain with a little fries box as pendant
     ctx.strokeStyle = GOLD;
     ctx.lineWidth = 2.2;
     ctx.setLineDash([2.4, 1.2]);
@@ -1782,12 +1758,11 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
     ctx.stroke();
     ctx.setLineDash([]);
     additive(ctx, () => drawGlow(ctx, 0, -69, 8, 'rgba(255,213,74,0.5)'));
-    drawCircle(ctx, 0, -69, 4.6, GOLD);
-    orangeSlice(ctx, 0, -69, 3.6, f.t * 0.8);
+    friesBox(ctx, 0, -70, 0.75, Math.sin(f.t * 2) * 0.15);
   } else {
     // a broad back: shoulder blades, the spine and wide lats
     for (const side of [-1, 1]) {
-      ctx.fillStyle = 'rgba(255,190,90,0.45)';
+      ctx.fillStyle = 'rgba(250,210,140,0.45)';
       ctx.beginPath();
       ctx.ellipse(side * 9, -72, 8, 6.5, side * 0.3, 0, TAU);
       ctx.fill();
@@ -1804,11 +1779,11 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  peelDots(ctx, 0, -63, 17, 15, 26, 77);
-  // green shorts with a golden belt and a "PF" buckle
+  spudSpots(ctx, 0, -63, 17, 15, 14, 77);
+  // ketchup-red shorts with a golden belt and a "PF" buckle
   const sg = ctx.createLinearGradient(0, -48, 0, -33);
-  sg.addColorStop(0, '#2e9d3a');
-  sg.addColorStop(1, '#1b5e20');
+  sg.addColorStop(0, '#e53935');
+  sg.addColorStop(1, '#9a1414');
   ctx.fillStyle = sg;
   ctx.beginPath();
   ctx.moveTo(-16, -48);
@@ -1825,7 +1800,7 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
   fillRoundRect(ctx, -16.5, -50, 33, 4.5, 2, GOLD);
   if (f.front) {
     fillRoundRect(ctx, -5, -51.5, 10, 7, 2, '#fff3b0');
-    ctx.fillStyle = PEEL_DARK;
+    ctx.fillStyle = '#b71c1c';
     ctx.font = '900 5px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1833,23 +1808,38 @@ function muscleTorso(ctx: CanvasRenderingContext2D, f: HeroFrame): void {
   }
 }
 
+/** The lumpy potato outline (a slightly uneven oval). */
+function spudPath(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
+  ctx.beginPath();
+  const n = 18;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * TAU;
+    const bump = 1 + 0.06 * Math.sin(a * 3 + 0.7) + 0.035 * Math.sin(a * 5 + 2.1);
+    const x = cx + Math.cos(a) * rx * bump;
+    const y = cy + Math.sin(a) * ry * bump;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.closePath();
+}
+
 const papafrita: HeroLook = {
   tier: 4,
   glow: '#ff9a1f',
-  trail: ['#ff9a1f', '#ffd54a', '#fff3b0', '#ff6d00', '#ffffff'],
+  trail: ['#ff9a1f', '#ffd54a', '#fff3b0', '#e53935', '#ffffff'],
   trailShape: 'spark',
   aura: (ctx, f) => {
-    // a strong orange aura: glow, turning rays, waves and a slowly turning sun of orange segments
+    // a strong orange aura: glow, turning rays and waves
     auraGlow(ctx, f, 'rgba(255,170,40,0.55)', 'rgba(255,90,0,0.26)', 118, 0.1);
     auraRays(ctx, f, 14, 24, 112, 0.5, (i) => (i % 2 === 0 ? 'rgba(255,170,40,0.3)' : 'rgba(255,230,120,0.24)'));
     auraRays(ctx, f, 7, 20, 80, -0.85, () => 'rgba(255,110,0,0.26)');
     auraWaves(ctx, f, 3, 84, (k) => (k < 0.5 ? '#ffb347' : '#ff7a00'));
   },
   rear: (ctx, f) => {
-    // two pairs of wings made of orange slices
-    citrusWings(ctx, f, flapOf({ ...f, t: f.t + 0.5 }, 3.4, 0.2) * 0.8, 46, 0.95, 0.85);
-    citrusWings(ctx, f, flapOf(f, 3.4, 0.2), 64, 0, 0.95);
-    // juice streaming out of two little jets between the wings
+    // two pairs of wings made of french fries
+    friesWings(ctx, f, flapOf({ ...f, t: f.t + 0.5 }, 3.4, 0.2) * 0.8, 46, 0.95, 0.85);
+    friesWings(ctx, f, flapOf(f, 3.4, 0.2), 64, 0, 0.95);
+    // golden sparks streaming out of two little jets between the wings
     additive(ctx, () => {
       for (const side of [-1, 1]) {
         const x = side * 6;
@@ -1866,47 +1856,45 @@ const papafrita: HeroLook = {
     // huge round shoulders with a shine
     for (const side of [-1, 1]) {
       const g = ctx.createRadialGradient(side * 17, -79, 1, side * 19, -76, 10);
-      g.addColorStop(0, '#ffd08a');
-      g.addColorStop(0.6, PEEL);
-      g.addColorStop(1, PEEL_DARK);
+      g.addColorStop(0, '#fbe0a8');
+      g.addColorStop(0.6, SPUD);
+      g.addColorStop(1, SPUD_DARK);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.ellipse(side * 19.5, -76, 9, 7.5, side * 0.35, 0, TAU);
       ctx.fill();
       drawCircle(ctx, side * 17.5, -79, 2, 'rgba(255,245,210,0.8)');
-      peelDots(ctx, side * 19.5, -76, 7, 6, 5, 11 + side);
+      spudSpots(ctx, side * 19.5, -76, 7, 6, 3, 11 + side);
     }
     if (f.front) {
-      // two little sparkles on the shoulders
       additive(ctx, () => {
         for (const side of [-1, 1]) twinkle(ctx, side * 22, -83, 2.5 + Math.sin(f.t * 5 + side) * 1, 'rgba(255,255,220,0.9)');
       });
     }
   },
   head: (ctx, f) => {
-    // the head is a big orange: peel with dimples, a highlight, stem and a swaying leaf
+    // the head is a big lumpy potato with spots, and golden fries sticking up like hair
     const cx = 0;
     const cy = HY - 3;
-    const r = HR + 4;
-    const g = ctx.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r);
-    g.addColorStop(0, '#ffc066');
-    g.addColorStop(0.6, PEEL);
-    g.addColorStop(1, PEEL_DARK);
+    const rx = HR + 3;
+    const ry = HR + 5.5;
+    const sway = Math.sin(f.t * 4 + f.phase * 0.3) * 0.08;
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + (i - 2) * 0.32 + sway;
+      fry(ctx, (i - 2) * 3.2, cy - ry + 4, 13 + (i % 2) * 3, 3.4, a);
+    }
+    const g = ctx.createRadialGradient(cx - rx * 0.35, cy - ry * 0.4, rx * 0.1, cx, cy, ry);
+    g.addColorStop(0, SPUD_LIGHT);
+    g.addColorStop(0.6, SPUD);
+    g.addColorStop(1, SPUD_DARK);
     ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, r, r * 0.96, 0, 0, TAU);
+    spudPath(ctx, cx, cy, rx, ry);
     ctx.fill();
-    peelDots(ctx, cx, cy, r, r * 0.95, 30, 5);
-    ctx.fillStyle = 'rgba(255,250,230,0.5)';
+    spudSpots(ctx, cx, cy, rx, ry, 16, 5);
+    ctx.fillStyle = 'rgba(255,250,230,0.45)';
     ctx.beginPath();
-    ctx.ellipse(cx - r * 0.42, cy - r * 0.48, r * 0.22, r * 0.12, -0.6, 0, TAU);
+    ctx.ellipse(cx - rx * 0.42, cy - ry * 0.5, rx * 0.22, ry * 0.11, -0.6, 0, TAU);
     ctx.fill();
-    // stem and leaf
-    const sway = Math.sin(f.t * 4 + f.phase * 0.3) * 0.25;
-    fillRoundRect(ctx, -1.6, cy - r - 4, 3.2, 6, 1.5, '#6d4c41');
-    leaf(ctx, 1, cy - r - 2, -0.5 + sway, 15, 5, '#43a047');
-    line(ctx, 'rgba(200,255,200,0.6)', 0.8, [[2, cy - r - 2.5], [12, cy - r - 8 + sway * 6]]);
-    leaf(ctx, -1, cy - r - 1, Math.PI + 0.6 - sway, 9, 3.4, '#2e7d32');
     if (f.front) {
       // cool sunglasses with a golden frame and a running shine
       for (const side of [-1, 1]) {
@@ -1925,27 +1913,24 @@ const papafrita: HeroLook = {
         }
       });
       // eyebrows and a big confident grin with teeth
-      line(ctx, '#7a3300', 1.6, [[-12, cy - 5.5], [-4, cy - 4.5]]);
-      line(ctx, '#7a3300', 1.6, [[12, cy - 5.5], [4, cy - 4.5]]);
-      ctx.fillStyle = '#6b1d00';
+      line(ctx, '#5d3410', 1.6, [[-12, cy - 5.5], [-4, cy - 4.5]]);
+      line(ctx, '#5d3410', 1.6, [[12, cy - 5.5], [4, cy - 4.5]]);
+      ctx.fillStyle = '#4a1a08';
       ctx.beginPath();
-      ctx.moveTo(-7, cy + 7);
-      ctx.quadraticCurveTo(0, cy + 15, 7, cy + 7);
+      ctx.moveTo(-7, cy + 8);
+      ctx.quadraticCurveTo(0, cy + 16, 7, cy + 8);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.moveTo(-6.2, cy + 7.4);
-      ctx.lineTo(6.2, cy + 7.4);
-      ctx.quadraticCurveTo(0, cy + 10, -6.2, cy + 7.4);
+      ctx.moveTo(-6.2, cy + 8.4);
+      ctx.lineTo(6.2, cy + 8.4);
+      ctx.quadraticCurveTo(0, cy + 11, -6.2, cy + 8.4);
       ctx.fill();
-      drawCircle(ctx, 3.5, cy + 8.4, 0.9, GOLD); // a golden tooth
-    } else {
-      // the little blossom mark at the back
-      drawCircle(ctx, cx, cy + 4, 2, 'rgba(150,60,0,0.5)');
+      drawCircle(ctx, 3.5, cy + 9.4, 0.9, GOLD); // a golden tooth
     }
-    // the halo: a golden ring with orange slices turning on it
-    const hy = cy - r - 15;
+    // the halo: a golden ring with fries turning on it
+    const hy = cy - ry - 17;
     additive(ctx, () => {
       drawGlow(ctx, 0, hy, 22, 'rgba(255,200,60,0.45)');
       ctx.strokeStyle = 'rgba(255,215,90,0.95)';
@@ -1954,32 +1939,38 @@ const papafrita: HeroLook = {
       ctx.ellipse(0, hy, 17, 4.8, 0, 0, TAU);
       ctx.stroke();
     });
-    for (let i = 0; i < 5; i++) {
-      const a = f.t * 1.6 + (i * TAU) / 5;
+    for (let i = 0; i < 6; i++) {
+      const a = f.t * 1.6 + (i * TAU) / 6;
       const front = Math.sin(a) > 0;
-      ctx.save();
-      ctx.globalAlpha *= front ? 1 : 0.6;
-      orangeSlice(ctx, Math.cos(a) * 17, hy + Math.sin(a) * 4.8, front ? 3.6 : 2.8, a * 2, 0.8);
-      ctx.restore();
+      fry(ctx, Math.cos(a) * 17, hy + Math.sin(a) * 4.8, front ? 7 : 5.5, 2, a * 2, front ? 1 : 0.6);
     }
   },
   fx: (ctx, f) => {
     additive(ctx, () => {
-      // juice drops splashing up and falling back, and sparkles
-      for (let i = 0; i < 12; i++) {
+      // golden crumbs and salt sparkles splashing off the shoulders
+      for (let i = 0; i < 8; i++) {
         const k = (f.t * 0.9 + hash(i * 3.3)) % 1;
         const side = hash(i * 1.9) < 0.5 ? -1 : 1;
         const vx = side * (14 + hash(i * 5.1) * 26);
-        // splashing off the shoulders, outwards (never over the sixpack)
         const x = side * 20 + vx * k * 1.4;
         const y = -80 - 50 * k + 80 * k * k;
         const vy = -60 + 160 * k;
-        const a = Math.atan2(-vy, -vx * 1.4);
-        juiceDrop(ctx, x, y, 2.2 * (1 - k * 0.5), a, i % 3 === 0 ? 'rgba(255,240,150,0.95)' : 'rgba(255,160,30,0.95)');
+        sauceDrop(ctx, x, y, 2 * (1 - k * 0.5), Math.atan2(-vy, -vx * 1.4), i % 2 === 0 ? 'rgba(255,240,150,0.95)' : 'rgba(255,170,40,0.95)');
       }
-      rising(f, 8, 61, 0.5, 80, (x, y, k, i) => twinkle(ctx, x, y, 3.6 * Math.sin(k * Math.PI) + 0.4, i % 2 === 0 ? '#fff3b0' : '#ffcc80'));
+      rising(f, 8, 61, 0.5, 80, (x, y, k, i) => twinkle(ctx, x, y, 3.6 * Math.sin(k * Math.PI) + 0.4, i % 2 === 0 ? '#fff3b0' : '#ffffff'));
     });
-    // two little oranges orbiting him
+    // ketchup splashes (not additive, so they stay red)
+    for (let i = 0; i < 4; i++) {
+      const k = (f.t * 0.8 + hash(i * 7.7)) % 1;
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = side * (22 + k * 30);
+      const y = -78 - 40 * k + 70 * k * k;
+      ctx.save();
+      ctx.globalAlpha *= 1 - k;
+      sauceDrop(ctx, x, y, 2.2, Math.atan2(40 * k - 20, -side), KETCHUP);
+      ctx.restore();
+    }
+    // two little fries boxes orbiting him
     for (let i = 0; i < 2; i++) {
       const a = f.t * 1.4 + i * Math.PI;
       const x = Math.cos(a) * 42;
@@ -1987,36 +1978,33 @@ const papafrita: HeroLook = {
       ctx.save();
       ctx.globalAlpha *= Math.sin(a) < 0 ? 0.55 : 1;
       additive(ctx, () => drawGlow(ctx, x, y, 11, 'rgba(255,160,30,0.6)'));
-      drawCircle(ctx, x, y, 5, PEEL);
-      drawCircle(ctx, x - 1.6, y - 1.6, 1.6, 'rgba(255,240,200,0.7)');
-      leaf(ctx, x, y - 5, -0.6, 5, 2, '#43a047');
+      friesBox(ctx, x, y, 1.1, Math.sin(a) * 0.3);
       ctx.restore();
     }
   },
   roll: (ctx, f) => {
-    // a spinning wheel of orange slices around the ball, juice spraying off
+    // a spinning wheel of fries around the ball, ketchup spraying off
     additive(ctx, () => drawGlow(ctx, 0, -24, 70, 'rgba(255,150,30,0.55)'));
     const spin = f.t * 8;
-    for (let i = 0; i < 8; i++) {
-      const a = spin + (i * TAU) / 8;
+    for (let i = 0; i < 12; i++) {
+      const a = spin + (i * TAU) / 12;
       const front = Math.sin(a) > 0;
-      ctx.save();
-      ctx.globalAlpha *= front ? 1 : 0.65;
-      orangeSlice(ctx, Math.cos(a) * 38, -24 + Math.sin(a) * 14, front ? 7.5 : 6, a * 1.5, 0.9);
-      ctx.restore();
+      const x = Math.cos(a) * 30;
+      const y = -24 + Math.sin(a) * 11;
+      fry(ctx, x, y, front ? 16 : 12, front ? 4 : 3, Math.atan2(Math.sin(a) * 11, Math.cos(a) * 30), front ? 1 : 0.65);
     }
     additive(ctx, () => {
       ctx.strokeStyle = 'rgba(255,215,90,0.9)';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(0, -24, 38, 14, 0, spin % TAU, (spin % TAU) + Math.PI * 1.4);
+      ctx.ellipse(0, -24, 40, 15, 0, spin % TAU, (spin % TAU) + Math.PI * 1.4);
       ctx.stroke();
-      for (let i = 0; i < 10; i++) {
-        const k = (f.t * 2.6 + hash(i * 4.7)) % 1;
-        const side = hash(i * 2.2) < 0.5 ? -1 : 1;
-        juiceDrop(ctx, side * (20 + k * 42), -10 - k * 24 + k * k * 30, 2.4 * (1 - k) + 0.6, side > 0 ? Math.PI : 0, 'rgba(255,190,60,0.9)');
-      }
     });
+    for (let i = 0; i < 8; i++) {
+      const k = (f.t * 2.6 + hash(i * 4.7)) % 1;
+      const side = hash(i * 2.2) < 0.5 ? -1 : 1;
+      sauceDrop(ctx, side * (20 + k * 42), -10 - k * 24 + k * k * 30, 2.4 * (1 - k) + 0.6, side > 0 ? Math.PI : 0, KETCHUP);
+    }
     rollSparks(ctx, f, 18, ['#ff9a1f', '#ffd54a', '#fff3b0', '#ffffff']);
   },
 };
