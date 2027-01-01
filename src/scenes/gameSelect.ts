@@ -18,6 +18,7 @@ import {
 } from '../core/ui';
 import { GAMES } from '../games/registry';
 import type { Box, GameCard } from '../games/types';
+import { CHEAT_HOTSPOT, CheatScene } from './cheat';
 import { audioButtons } from './common';
 import { DeviceSelectScene } from './deviceSelect';
 
@@ -171,6 +172,12 @@ export class GameSelectScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
+    // the secret, invisible cheat button at the top right (no sound, nothing drawn)
+    const c = CHEAT_HOTSPOT;
+    if (x >= c.x && x <= c.x + c.w && y >= c.y && y <= c.y + c.h) {
+      this.app.setScene(new CheatScene(this.app, () => this.app.setScene(new GameSelectScene(this.app))));
+      return;
+    }
     clickButtons(this.buttons(), x, y, this.app.audio);
   }
 

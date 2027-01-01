@@ -16,6 +16,13 @@ Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt alle
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
 
+## Cheat-Menü (geheim)
+
+- Unsichtbarer Knopf oben rechts auf der Startseite (72 × 72, kein Ton, nichts zu sehen) öffnet das Cheat-Menü.
+- Ablauf: Spiel wählen → Münzbetrag eintippen (bis 9 Stellen) → Cheatcode eintippen (`CHEAT_CODE` in `src/scenes/cheat.ts`). Mit dem richtigen Code wird der Münzstand dieses Spiels auf den Betrag gesetzt, bei falschem Code „Zugriff verweigert“ und nichts ändert sich.
+- Tippen über ein Ziffernfeld auf dem Bildschirm oder mit der Tastatur (Ziffern, Rücktaste, Enter; Escape geht einen Schritt zurück).
+- Alle Cheat-Bildschirme im Hacker-Look: schwarzer Hintergrund mit fallenden grünen Zeichen, Scanlines, grüne Terminal-Schrift.
+
 ## Musik
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
