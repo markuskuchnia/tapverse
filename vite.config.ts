@@ -27,5 +27,7 @@ export default defineConfig(({ command }) => ({
   test: {
     // Smoke and fairness tests simulate whole games; GitHub's machines are slower than a Mac.
     testTimeout: 60_000,
+    // agent worktrees (.claude/worktrees) are separate copies of the repo, not part of this one
+    exclude: ['**/node_modules/**', '**/dist/**', '.claude/**'],
   },
 }));

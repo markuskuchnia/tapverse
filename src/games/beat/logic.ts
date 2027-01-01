@@ -719,7 +719,7 @@ export function recordAttempt(save: GameSave, n: number, percent: number, levels
       reward.coins += REWARDS.firstClear[n - 1] ?? REWARDS.firstClear[REWARDS.firstClear.length - 1];
       if (n < levels) reward.unlocked = n + 1;
     } else {
-      reward.coins += REWARDS.repeatClear;
+      reward.coins += REWARDS.repeatClear[n - 1] ?? REWARDS.repeatClear[REWARDS.repeatClear.length - 1];
     }
   }
   save.coins += reward.coins;

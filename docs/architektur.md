@@ -34,7 +34,7 @@ src/
     deviceSelect.ts       Gerätewahl
     gameSelect.ts         Startseite: neun Kacheln im 3×3-Raster, unsichtbarer Cheat-Knopf auf dem letzten „E“ des Logos
     cheat.ts              Geheimes Cheat-Menü (Spiel, Betrag, Code) im Hacker-Look; zweiter unsichtbarer Knopf auf dem „T“ des Logos im ersten Bildschirm (deviceSelect.ts)
-    shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von beiden Spielen
+    shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von fast allen Spielen. Blättern mit ◀ ▶, Pfeiltasten oder Tipp auf die Seitenpunkte; Karten mit `rarity` bekommen einen farbigen Rahmen (EPISCH, LEGENDÄR); was man sich noch nicht leisten kann, ist abgedunkelt und zeigt einen Balken, wie nah man dran ist
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack
     config.ts             Spielwerte
@@ -58,7 +58,9 @@ src/
     builder.ts, levels.ts Level als Bewegungen auf Schlägen; der Builder baut daraus die Hindernisse
     worlds.ts             Farbwelten der Level 7–16
     backdrop.ts, fx.ts    detaillierte Hintergründe je Level, zwischengespeicherte Lichteffekte
-    draw.ts, skins.ts     Hindernisse, Figuren und Jets
+    draw.ts, skins.ts     Hindernisse, Figuren und Jets (skins.ts: die ersten 16 Figuren und alle Spielarten)
+    skinsPlus.ts          die 25 Figuren ab 50 Münzen: eigene Körperfarbe (auch für Jet, Pfeil und Kugel), Gesicht, Aura und Teilchen in jeder Spielart
+    skinParts.ts          gemeinsame Zeichenhilfen für Figuren (Augen, Mund, Sterne, Funkeln)
     hub.ts, shop.ts, scene.ts, card.ts
   games/spin/             Spin Drop
     config.ts, logic.ts   Spielwerte, Winkel, Ball-Regeln, Level-Erzeugung

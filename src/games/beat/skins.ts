@@ -1,17 +1,11 @@
 /** Beat Rush player designs: rounded cubes with faces, plus the matching jet. */
 import { shade } from '../../core/color';
 import { hash } from '../../core/math';
-import { drawCircle, fillRoundRect, roundRect } from '../../core/ui';
+import { drawCircle, drawGlow, fillRoundRect, roundRect } from '../../core/ui';
+import { INK, eye, line, mouth, star, type Skin } from './skinParts';
+import { PLUS_ART, PLUS_SKINS, drawPlusArrow, drawPlusAura, drawPlusFigure, drawPlusJetHull, plusFeathers } from './skinsPlus';
 
-export interface Skin {
-  id: string;
-  name: string;
-  price: number;
-  /** Main body color. */
-  color: string;
-  /** Second color (details, jet hull, trail). */
-  color2: string;
-}
+export type { Skin } from './skinParts';
 
 export const SKINS: Skin[] = [
   { id: 'classic', name: 'Beaty', price: 0, color: '#ff3fa4', color2: '#3ff0ff' },
@@ -30,56 +24,18 @@ export const SKINS: Skin[] = [
   { id: 'rainbow', name: 'Regenbogen', price: 30, color: '#ff5d5d', color2: '#5dd5ff' },
   { id: 'pumpkin', name: 'Kürbis', price: 35, color: '#ff8c1a', color2: '#3a2a10' },
   { id: 'royal', name: 'Majestät', price: 40, color: '#7c3aed', color2: '#ffd23f' },
+  // the big update: 25 more designs, 50 to 700 coins (drawn in skinsPlus.ts)
+  ...PLUS_SKINS,
 ];
 
 export function findSkin(id: string): Skin {
   return SKINS.find((s) => s.id === id) ?? SKINS[0];
 }
 
-const INK = '#1a1a2e';
-
-function eye(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, look = 0.35): void {
-  drawCircle(ctx, x, y, r, '#ffffff');
-  drawCircle(ctx, x + r * look, y, r * 0.55, INK);
-  drawCircle(ctx, x + r * look + r * 0.18, y - r * 0.22, r * 0.18, '#ffffff');
-}
-
-function mouth(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, color = INK, width = 0): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width || Math.max(1.5, w * 0.28);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.arc(x, y - w * 0.55, w, Math.PI * 0.22, Math.PI * 0.78);
-  ctx.stroke();
-}
-
-function line(ctx: CanvasRenderingContext2D, pts: number[], color: string, width: number): void {
-  ctx.strokeStyle = color;
-  ctx.lineWidth = width;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(pts[0], pts[1]);
-  for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-  ctx.stroke();
-}
-
-function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string): void {
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) {
-    const a = -Math.PI / 2 + (i * Math.PI) / 5;
-    const rr = i % 2 === 0 ? r : r * 0.45;
-    if (i === 0) ctx.moveTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-    else ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
-  }
-  ctx.closePath();
-  ctx.fill();
-}
-
 /**
  * Draws a design centered at x/y.
  * stretch > 0 stretches (jump), < 0 squashes (landing). pulse 0..1 = beat of the music.
+ * aura = false leaves out the glow and particles of the expensive designs (e.g. for the jet pilot).
  */
 export function drawSkin(
   ctx: CanvasRenderingContext2D,
@@ -91,8 +47,17 @@ export function drawSkin(
   t = 0,
   stretch = 0,
   pulse = 0,
+  aura = true,
 ): void {
   const skin = findSkin(id);
+  const art = PLUS_ART[skin.id];
+  if (art) {
+    ctx.save();
+    ctx.translate(x, y);
+    drawPlusFigure(ctx, skin, art, size, rot, t, stretch, pulse, aura);
+    ctx.restore();
+    return;
+  }
   const s = size;
   const h = s / 2;
   const r = s * 0.24;
@@ -383,9 +348,11 @@ export function drawJet(
   pulse = 0,
 ): void {
   const skin = findSkin(id);
+  const art = PLUS_ART[skin.id];
   const s = size;
   ctx.save();
   ctx.translate(x, y);
+  if (art) drawPlusAura(ctx, art, s * 0.55, t, pulse, false);
   ctx.rotate(rot);
 
   // flame
@@ -405,7 +372,14 @@ export function drawJet(
   ctx.restore();
 
   // pilot (small cube) sits in the cockpit
-  drawSkin(ctx, id, s * 0.05, -s * 0.22, s * 0.56, 0, t, 0, pulse);
+  drawSkin(ctx, id, s * 0.05, -s * 0.22, s * 0.56, 0, t, 0, pulse, false);
+  if (art) {
+    drawPlusJetHull(ctx, skin, art, s, t, pulse);
+    ctx.rotate(-rot);
+    drawPlusAura(ctx, art, s * 0.55, t, pulse, true);
+    ctx.restore();
+    return;
+  }
 
   // hull
   const hull = skin.id === 'rainbow' ? `hsl(${(t * 60) % 360}, 85%, 60%)` : skin.color2;
@@ -439,10 +413,21 @@ export function drawJet(
 /** The arrow ("Pfeil"): a slim dart in the design's colors, pointing where it flies. */
 export function drawArrowShip(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, pulse = 0): void {
   const skin = findSkin(id);
+  const art = PLUS_ART[skin.id];
   const s = size;
   const main = skin.id === 'rainbow' ? `hsl(${(t * 90) % 360}, 90%, 62%)` : skin.color;
   ctx.save();
   ctx.translate(x, y);
+  if (art) {
+    drawPlusAura(ctx, art, s * 0.5, t, pulse, false);
+    ctx.save();
+    ctx.rotate(rot);
+    drawPlusArrow(ctx, skin, art, s, t, pulse);
+    ctx.restore();
+    drawPlusAura(ctx, art, s * 0.5, t, pulse, true);
+    ctx.restore();
+    return;
+  }
   ctx.rotate(rot);
   // outer dart
   ctx.fillStyle = shade(skin.color2, -0.35);
@@ -477,16 +462,18 @@ export function drawArrowShip(ctx: CanvasRenderingContext2D, id: string, x: numb
 /** The ball ("Kugel"): the cube design rolled into a round shell. rot = rolling angle. */
 export function drawBall(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, pulse = 0): void {
   const skin = findSkin(id);
+  const art = PLUS_ART[skin.id];
   const r = size / 2;
   ctx.save();
   ctx.translate(x, y);
+  if (art) drawPlusAura(ctx, art, r, t, pulse, false);
   // shell
   drawCircle(ctx, 0, 0, r + 2, shade(skin.color2, -0.45));
   ctx.save();
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.clip();
-  drawSkin(ctx, id, 0, 0, size * 1.02, rot, t, 0, pulse);
+  drawSkin(ctx, id, 0, 0, size * 1.02, rot, t, 0, pulse, false);
   // spokes on the rim turn with the ball
   ctx.rotate(rot);
   ctx.strokeStyle = skin.color2;
@@ -503,15 +490,20 @@ export function drawBall(ctx: CanvasRenderingContext2D, id: string, x: number, y
   ctx.beginPath();
   ctx.ellipse(-r * 0.35, -r * 0.42, r * 0.38, r * 0.2, -0.5, 0, Math.PI * 2);
   ctx.fill();
+  if (art) drawPlusAura(ctx, art, r, t, pulse, true);
   ctx.restore();
 }
 
 /** Wings ("Flügel"): the cube with two feathered wings. flap = 0..1 wing position (1 = just beat down). */
 export function drawWings(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, flap = 0, pulse = 0): void {
   const skin = findSkin(id);
+  const art = PLUS_ART[skin.id];
+  const feathers = plusFeathers(skin, art);
   const s = size;
   ctx.save();
   ctx.translate(x, y);
+  if (art) drawPlusAura(ctx, art, s * 0.5, t, pulse, false);
+  ctx.save();
   ctx.rotate(rot);
   const lift = -0.9 + flap * 1.5;
   for (const side of [-1, 1]) {
@@ -520,14 +512,17 @@ export function drawWings(ctx: CanvasRenderingContext2D, id: string, x: number, 
     ctx.scale(1, side === -1 ? 1 : 0.75);
     ctx.rotate(lift * (side === -1 ? 1 : 0.8));
     ctx.globalAlpha = side === 1 ? 0.75 : 1;
+    if (art?.wingGlow) drawGlow(ctx, -s * 0.45, -s * 0.25, s * 0.55, art.wingGlow, 0.5 + pulse * 0.3);
     for (let k = 0; k < 3; k++) {
-      ctx.fillStyle = k === 0 ? '#ffffff' : k === 1 ? skin.color2 : shade(skin.color2, -0.25);
+      ctx.fillStyle = feathers[k];
       ctx.beginPath();
       ctx.ellipse(-s * (0.35 + k * 0.12), -s * (0.2 + k * 0.05), s * (0.42 - k * 0.08), s * 0.12, -0.35, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
-  drawSkin(ctx, id, 0, 0, s * 0.8, 0, t, 0, pulse);
+  drawSkin(ctx, id, 0, 0, s * 0.8, 0, t, 0, pulse, false);
+  ctx.restore();
+  if (art) drawPlusAura(ctx, art, s * 0.5, t, pulse, true);
   ctx.restore();
 }

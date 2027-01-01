@@ -139,7 +139,7 @@ Landschaften schaltet man über den **Rekord** dauerhaft frei. Vor dem Flug wäh
 - Fortschrittsbalken in Prozent; der beste Wert pro Level wird gespeichert. Level N+1 öffnet sich, wenn Level N geschafft ist.
 - **Levelauswahl:** Blättern mit Pfeilen oder direkt über eine Reihe mit 16 Nummern (grün = geschafft, weiß = offen, dunkel = gesperrt). Schwierigkeit als 10 Balken, neue Level zeigen, was sie Neues bringen.
 - **Üben:** Im Übungsmodus gibt es Speicherpunkte (nicht an einer Trommelwand), aber keine Münzen und keinen Fortschritt.
-- **Münzen (pink):** 3 versteckte Münzen pro Level (je einmal), Belohnung beim ersten Schaffen eines Levels (10 bis 80 Münzen, steigend) und beim ersten Erreichen von 25, 50 und 75 %.
+- **Münzen (pink):** 3 versteckte Münzen pro Level (je einmal, je 5), Belohnung beim ersten Schaffen eines Levels (10 bis 80 Münzen, steigend) und beim ersten Erreichen von 25, 50 und 75 % (je 2). Einmalig gibt es so zusammen 951 Münzen. Ein Level nochmal schaffen bringt 3 Münzen (Level 1 bis 3) bis 16 Münzen (Level 16), etwa ein Fünftel der Erstbelohnung (vorher 3 für jedes Level).
 - **Fairness:** Jedes Level hat eine gespeicherte Lösung. Ein Test spielt sie nach und muss 100 % erreichen, auch den Münzweg. Weitere Tests: Jeder Sprung und jeder Kugel-Tipp hat ein Zeitfenster von mindestens 110 ms (ab Level 4), jeder Pfeil-Knick mindestens 100 ms (ab Level 12: 80 ms). Jet- und Flügelteile fliegt ein Test-Pilot mit 0,12 s Reaktionszeit. Trommelwände verlangen 3,9 bis 6 Tipps pro Sekunde.
 
 | Level | Name | Schwierigkeit | Neu |
@@ -161,7 +161,12 @@ Landschaften schaltet man über den **Rekord** dauerhaft frei. Vor dem Flug wäh
 | 15 | Sternen-Sturm | Legendär | alles, schneller (Wand: 34 in 6,5 s) |
 | 16 | Supernova-Finale | Legendär | großes Finale (Wand: 40 in 7 s) |
 
-Shop: 16 Figuren mit passendem Jet, von Beaty (gratis) bis Majestät.
+Shop: 41 Figuren mit passendem Jet, Pfeil, Kugel und Flügeln, von Beaty (gratis) bis Taktkaiser (700 Münzen), auf 7 Seiten (blättern mit Pfeilen, Pfeiltasten oder Tipp auf die Punkte).
+
+- Die ersten 16 (0 bis 40 Münzen) sind unverändert.
+- **Großes Figuren-Update:** 25 neue Figuren von 50 bis 700 Münzen, die Preise steigen immer steiler: Stachli 50, Krapfi 60, Schatti 70, Bambu 80, Blubb 90, Punki 100, Summsi 115, Orbi 130, Funki 150, Prisma 170, Glitchi 190, Lavali 210, Käpt'n Kralle 240, Disko 270, Donni 300, Mecha-Max 330, Graf Flatter 360, Magnus 400, Holo 440, Glimmi 480, Phönix 520, Frostkrone 560, Sternwirbel 600, Sonnenherz 650, Taktkaiser 700.
+- Jede neue Figur hat ein eigenes Muster, Gesicht und Zubehör (Blinzeln, Funkeln, Flammen, kreisende Dinge). Ihr Muster färbt auch Jet, Pfeil und Kugel. Ab 270 Münzen heißen sie „Episch“ (lila Rahmen), ab 500 „Legendär“ (goldener, pulsierender Rahmen) mit Aura und Teilchen in jeder Spielart. Das Aussehen ändert die Spielregeln nicht.
+- Im Shop ist abgedunkelt, was man sich noch nicht leisten kann; ein Balken zeigt, wie viele Münzen schon da sind.
 
 ## Spiel 4: Spin Drop (Turm-Fall)
 

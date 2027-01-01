@@ -92,8 +92,11 @@ export const REWARDS = {
   secretCoin: 5,
   /** First completion of level 1..16. */
   firstClear: [10, 12, 15, 18, 22, 30, 32, 35, 38, 42, 46, 50, 55, 60, 70, 80],
-  /** Completing a level again. */
-  repeatClear: 3,
+  /**
+   * Completing level 1..16 again: about a fifth of the first reward, at least 3 (was 3 for every level).
+   * Makes replaying the hard levels worth it for the expensive designs (up to 700).
+   */
+  repeatClear: [3, 3, 3, 4, 4, 6, 6, 7, 8, 8, 9, 10, 11, 12, 14, 16],
   /** First time reaching 25 %, 50 % and 75 % in a level. */
   milestone: 2,
   milestones: [25, 50, 75],

@@ -1,5 +1,5 @@
 import { Particles, rand } from '../core/particles';
-import type { AppContext, Scene } from '../core/scene';
+import type { AppContext, Direction, Scene } from '../core/scene';
 import {
   W,
   backButton,
@@ -22,6 +22,8 @@ export interface ShopItem {
   id: string;
   name: string;
   price: number;
+  /** Special items get a colored frame and a label on their card. */
+  rarity?: 'epic' | 'legendary';
   /** Draws a preview centered at cx/cy. */
   preview(ctx: CanvasRenderingContext2D, cx: number, cy: number, t: number, selected: boolean): void;
 }
@@ -47,6 +49,12 @@ const CARD_W = 196;
 const CARD_H = 172;
 const GAP = 14;
 const TOP = 122;
+const DOT_GAP = 26;
+
+const RARITY = {
+  epic: { label: 'EPISCH', color: '#c77dff' },
+  legendary: { label: 'LEGENDÄR', color: '#ffcc33' },
+} as const;
 
 export class ShopScene implements Scene {
   private readonly app: AppContext;
@@ -122,8 +130,27 @@ export class ShopScene implements Scene {
         { x: 40, y: 700, w: 60, h: 52, label: '◀', size: 22, color: '#ffffff', onClick: () => this.turn(-1) },
         { x: W - 100, y: 700, w: 60, h: 52, label: '▶', size: 22, color: '#ffffff', onClick: () => this.turn(1) },
       );
+      // the page dots can be tapped to jump straight to a page
+      for (let i = 0; i < this.pages; i++) {
+        const cx = this.dotX(i);
+        list.push({
+          x: cx - DOT_GAP / 2,
+          y: 702,
+          w: DOT_GAP,
+          h: 48,
+          label: `Seite ${i + 1}`,
+          onClick: () => {
+            this.page = i;
+          },
+          draw: (ctx) => drawCircle(ctx, cx, 726, i === this.page ? 6 : 4.5, i === this.page ? '#ffffff' : 'rgba(255,255,255,0.35)'),
+        });
+      }
     }
     return list;
+  }
+
+  private dotX(i: number): number {
+    return W / 2 + (i - (this.pages - 1) / 2) * DOT_GAP;
   }
 
   private turn(delta: number): void {
@@ -134,6 +161,8 @@ export class ShopScene implements Scene {
     const save = this.app.save;
     const selected = this.cfg.selected(save) === item.id;
     const owned = this.cfg.owned(save).includes(item.id);
+    const affordable = owned || this.cfg.coins(save) >= item.price;
+    const rarity = item.rarity ? RARITY[item.rarity] : null;
     let x = x0;
     if (this.shake?.id === item.id) x += Math.sin(this.shake.age * 60) * 8 * (1 - this.shake.age / 0.4);
 
@@ -142,13 +171,25 @@ export class ShopScene implements Scene {
     g.addColorStop(0, selected ? 'rgba(255,214,90,0.32)' : 'rgba(255,255,255,0.14)');
     g.addColorStop(1, selected ? 'rgba(255,170,40,0.14)' : 'rgba(255,255,255,0.05)');
     fillRoundRect(ctx, x, y, CARD_W, CARD_H, 22, g);
-    ctx.strokeStyle = selected ? '#ffcc33' : 'rgba(255,255,255,0.16)';
-    ctx.lineWidth = selected ? 3 : 1.5;
-    roundRect(ctx, x, y, CARD_W, CARD_H, 22);
-    ctx.stroke();
+    if (rarity && !selected) {
+      ctx.save();
+      ctx.globalAlpha = item.rarity === 'legendary' ? 0.55 + 0.35 * Math.sin(this.t * 3) : 0.7;
+      ctx.strokeStyle = rarity.color;
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, x, y, CARD_W, CARD_H, 22);
+      ctx.stroke();
+      ctx.restore();
+    } else {
+      ctx.strokeStyle = selected ? '#ffcc33' : 'rgba(255,255,255,0.16)';
+      ctx.lineWidth = selected ? 3 : 1.5;
+      roundRect(ctx, x, y, CARD_W, CARD_H, 22);
+      ctx.stroke();
+    }
+    if (rarity) drawText(ctx, rarity.label, x + 16, y + 20, { size: 11, weight: 900, align: 'left', color: rarity.color });
 
     ctx.save();
-    if (!owned) ctx.globalAlpha = 0.8;
+    // not yet affordable: clearly dimmed, so the reachable ones stand out
+    if (!owned) ctx.globalAlpha = affordable ? 0.9 : 0.5;
     item.preview(ctx, x + CARD_W / 2, y + 66, this.t, selected);
     ctx.restore();
 
@@ -159,14 +200,23 @@ export class ShopScene implements Scene {
     } else if (owned) {
       drawText(ctx, 'Wählen', x + CARD_W / 2, sy, { size: 16, color: THEME.textSoft });
     } else {
-      const affordable = this.cfg.coins(save) >= item.price;
-      drawCoin(ctx, x + CARD_W / 2 - 24, sy, 9, 0, this.cfg.coinKind);
-      drawText(ctx, String(item.price), x + CARD_W / 2 - 10, sy + 1, {
+      const label = String(item.price);
+      const cx = x + CARD_W / 2 - (label.length - 2) * 5;
+      drawCoin(ctx, cx - 24, sy, 9, 0, this.cfg.coinKind);
+      drawText(ctx, label, cx - 10, sy + 1, {
         size: 17,
         align: 'left',
         color: affordable ? coinTextColor(this.cfg.coinKind) : '#ff8a8a',
       });
-      drawText(ctx, '🔒', x + CARD_W - 22, y + 22, { size: 16 });
+      if (affordable) {
+        drawText(ctx, '✨', x + CARD_W - 22, y + 22, { size: 15 });
+      } else {
+        drawText(ctx, '🔒', x + CARD_W - 22, y + 22, { size: 16 });
+        // how close you are: a thin bar that fills up with your coins
+        const share = Math.max(0, Math.min(1, this.cfg.coins(save) / item.price));
+        fillRoundRect(ctx, x + 38, y + CARD_H - 10, CARD_W - 76, 4, 2, 'rgba(255,255,255,0.14)');
+        fillRoundRect(ctx, x + 38, y + CARD_H - 10, (CARD_W - 76) * share, 4, 2, coinTextColor(this.cfg.coinKind));
+      }
     }
   }
 
@@ -189,10 +239,7 @@ export class ShopScene implements Scene {
     drawCoinCounter(ctx, this.cfg.coins(this.app.save), W - 16, 44, this.cfg.coinKind);
     for (const b of this.buttons()) drawButton(ctx, b);
     if (this.pages > 1) {
-      for (let i = 0; i < this.pages; i++) {
-        const x = W / 2 + (i - (this.pages - 1) / 2) * 20;
-        drawCircle(ctx, x, 726, i === this.page ? 6 : 4.5, i === this.page ? '#ffffff' : 'rgba(255,255,255,0.35)');
-      }
+      drawText(ctx, `Seite ${this.page + 1} von ${this.pages}`, W / 2, 700, { size: 13, weight: 700, color: 'rgba(255,255,255,0.55)' });
     }
     this.particles.render(ctx);
     if (this.message) {
@@ -208,6 +255,12 @@ export class ShopScene implements Scene {
 
   onPointerDown(x: number, y: number): void {
     clickButtons(this.buttons(), x, y, this.app.audio);
+  }
+
+  onKey(dir: Direction, down: boolean): void {
+    if (!down || this.pages <= 1) return;
+    if (dir === 'left') this.turn(-1);
+    if (dir === 'right') this.turn(1);
   }
 
   onBack(): void {

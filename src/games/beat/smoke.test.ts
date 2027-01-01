@@ -12,7 +12,7 @@ import { LEVELS, getLevel, levelSeconds } from './levels';
 import { SpanPlayer } from './logic';
 import { BeatScene } from './scene';
 import { beatShop } from './shop';
-import { SKINS, drawJet, drawSkin } from './skins';
+import { SKINS, drawArrowShip, drawBall, drawJet, drawSkin, drawWings } from './skins';
 
 function fakeCtx(): CanvasRenderingContext2D {
   const gradient = { addColorStop: () => undefined };
@@ -149,12 +149,17 @@ describe('Beat Rush smoke test', () => {
     expect(app.save.beat.coins).toBe(0);
   });
 
-  it('every design draws as cube and as jet', () => {
+  it('every design draws in every mode (cube, jet, arrow, ball, wings)', () => {
     const ctx = fakeCtx();
     for (const s of SKINS) {
-      for (let t = 0; t < 3; t += 0.5) {
+      // odd steps, so blinking, lightning and other short moments are hit too
+      for (let t = 0; t < 6; t += 0.07) {
         drawSkin(ctx, s.id, 100, 100, 32, t, t, Math.sin(t), t % 1);
+        drawSkin(ctx, s.id, 100, 100, 32, t, t, 0, t % 1, false);
         drawJet(ctx, s.id, 100, 100, 40, t, t, 1, 0.5);
+        drawArrowShip(ctx, s.id, 100, 100, 30, t, t, t % 1);
+        drawBall(ctx, s.id, 100, 100, 32, t, t, t % 1);
+        drawWings(ctx, s.id, 100, 100, 34, t, t, t % 1, t % 1);
       }
       const app = fakeApp();
       app.save.beat.owned.push(s.id);
@@ -183,6 +188,59 @@ describe('Beat Rush smoke test', () => {
     expect(SKINS[0]).toMatchObject({ id: 'classic', price: 0 });
   });
 
+  it('has 41 designs: the old 16 unchanged, the new 25 from 50 to 700 coins', () => {
+    const old = [
+      ['classic', 0],
+      ['lime', 5],
+      ['frost', 8],
+      ['magma', 10],
+      ['speaker', 12],
+      ['kitty', 14],
+      ['ghost', 16],
+      ['shades', 18],
+      ['neon', 20],
+      ['melon', 22],
+      ['byte', 24],
+      ['cyclops', 26],
+      ['cosmo', 28],
+      ['rainbow', 30],
+      ['pumpkin', 35],
+      ['royal', 40],
+    ];
+    expect(SKINS.length).toBe(41);
+    expect(SKINS.slice(0, 16).map((s) => [s.id, s.price])).toEqual(old);
+    expect(new Set(SKINS.map((s) => s.id)).size).toBe(SKINS.length);
+    expect(new Set(SKINS.map((s) => s.name)).size).toBe(SKINS.length);
+    const added = SKINS.slice(16);
+    expect(added[0].price).toBe(50);
+    expect(added[added.length - 1].price).toBe(700);
+    for (let i = 1; i < SKINS.length; i++) expect(SKINS[i].price).toBeGreaterThan(SKINS[i - 1].price);
+    // prices climb faster the higher they get (a curve, not a straight line)
+    const steps = added.slice(1).map((s, i) => s.price - added[i].price);
+    expect(steps[steps.length - 1]).toBeGreaterThan(steps[0]);
+    for (const s of SKINS) {
+      expect(s.color).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(s.color2).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(s.name.length).toBeLessThanOrEqual(14);
+    }
+  });
+
+  it('the shop turns pages with the arrow keys and the dots', () => {
+    const app = fakeApp();
+    const shop = beatShop(app);
+    const ctx = fakeCtx();
+    for (let i = 0; i < 7; i++) {
+      shop.onKey('right', true);
+      shop.render(ctx);
+    }
+    // tap the last dot: page 7 shows Taktkaiser at the bottom left
+    app.save.beat.coins = 700;
+    shop.onPointerDown(450 / 2 + 3 * 26, 726);
+    shop.onPointerDown(30 + 90, 122 + 2 * 186 + 80);
+    expect(app.save.beat.owned).toContain('beatking');
+    expect(app.save.beat.coins).toBe(0);
+  });
+
   it('the card shows the stars and draws its preview in both sizes', () => {
     const save = defaultSave();
     expect(beatCard.stat(save)).toBe('⭐ 0 / 16');
@@ -202,7 +260,7 @@ describe('Beat Rush smoke test', () => {
 /** Clicks every card of a shop on every page. */
 function buyEverything(shop: ShopScene): void {
   const ctx = fakeCtx();
-  for (let page = 0; page < 4; page++) {
+  for (let page = 0; page < Math.ceil(SKINS.length / 6); page++) {
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 2; col++) {
         shop.onPointerDown(30 + col * 210 + 90, 122 + row * 186 + 80);

@@ -286,9 +286,29 @@ describe('Beat Rush progress and rewards', () => {
     expect(r.coins).toBe(REWARDS.firstClear[0] + 2 * REWARDS.milestone);
     r = recordAttempt(save, 1, 100, 6);
     expect(r.firstClear).toBe(false);
-    expect(r.coins).toBe(REWARDS.repeatClear);
+    expect(r.coins).toBe(REWARDS.repeatClear[0]);
     expect(save.level).toBe(2);
     expect(save.best).toBe(100);
+  });
+
+  it('pays more for replaying harder levels, but always less than the first clear', () => {
+    expect(REWARDS.repeatClear.length).toBe(REWARDS.firstClear.length);
+    for (let i = 0; i < REWARDS.repeatClear.length; i++) {
+      expect(REWARDS.repeatClear[i]).toBeGreaterThanOrEqual(3);
+      expect(REWARDS.repeatClear[i]).toBeLessThan(REWARDS.firstClear[i]);
+      if (i > 0) expect(REWARDS.repeatClear[i]).toBeGreaterThanOrEqual(REWARDS.repeatClear[i - 1]);
+    }
+    const save = defaultGameSave();
+    save.progress['level-16'] = 100;
+    for (const mark of REWARDS.milestones) save.progress[`mark-16-${mark}`] = 1;
+    expect(recordAttempt(save, 16, 100, 16).coins).toBe(REWARDS.repeatClear[15]);
+  });
+
+  it('all one-time coins together are enough for the most expensive design (700)', () => {
+    const levels = REWARDS.firstClear.length;
+    const once =
+      REWARDS.firstClear.reduce((a, b) => a + b, 0) + levels * 3 * REWARDS.secretCoin + levels * REWARDS.milestones.length * REWARDS.milestone;
+    expect(once).toBeGreaterThanOrEqual(700);
   });
 
   it('a secret coin pays only the first time', () => {
