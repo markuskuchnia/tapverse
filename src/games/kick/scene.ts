@@ -921,6 +921,34 @@ export class KickScene implements Scene {
         ctx.restore();
       }
     }
+    // slide tacklers: a yellow circle on the ground shows where they slide in; it gets stronger
+    // as the ball comes near and flashes right before the slide
+    const ball = this.sim.ball;
+    for (const d of this.sim.defs) {
+      if (d.kind !== 'slide') continue;
+      const ready = (d.state === 'idle' && d.cool <= 0) || d.state === 'windup';
+      if (!ready || d.y - d.range > lim || v.y - d.y > 1500) continue;
+      const dist = Math.hypot(ball.x - d.x, ball.y - d.y);
+      const warn = d.range * KICK.slideWarn;
+      const windup = d.state === 'windup';
+      const near = clamp((warn - dist) / (warn - d.range), 0, 1);
+      const pulse = windup ? 0.5 + 0.5 * Math.sin(this.t * 40) : 0;
+      const a = windup ? 0.75 + 0.25 * pulse : 0.16 + 0.5 * near;
+      ctx.beginPath();
+      const n = 40;
+      for (let j = 0; j <= n; j++) {
+        const ang = (j / n) * Math.PI * 2;
+        const q = project(v, d.x + Math.cos(ang) * d.range, Math.min(d.y + Math.sin(ang) * d.range, lim));
+        if (j === 0) ctx.moveTo(q.x, q.y);
+        else ctx.lineTo(q.x, q.y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = `rgba(255,214,40,${windup ? 0.22 + 0.18 * pulse : 0.05 + 0.1 * near})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255,222,60,${a})`;
+      ctx.lineWidth = Math.max(1, (windup ? 4 : 2 + near) * kAt(v, Math.min(d.y, lim)));
+      ctx.stroke();
+    }
     // watch cones on the ground
     for (const d of this.sim.defs) {
       if (d.kind !== 'watch' || d.state === 'down') continue;
@@ -1086,7 +1114,8 @@ export class KickScene implements Scene {
     ctx.ellipse(q.x, q.y, rr * 1.05, rr * 1.05 * fl, 0, 0, Math.PI * 2);
     ctx.fill();
     if (d.state !== 'down' && d.state !== 'lying') {
-      ctx.strokeStyle = d.state === 'windup' ? 'rgba(255,230,80,0.9)' : 'rgba(255,60,70,0.55)';
+      // slide tacklers wear a yellow ring, all others a red one
+      ctx.strokeStyle = d.state === 'windup' ? 'rgba(255,230,80,0.95)' : d.kind === 'slide' ? 'rgba(255,214,40,0.7)' : 'rgba(255,60,70,0.55)';
       ctx.lineWidth = Math.max(1, (d.state === 'windup' ? 2.2 : 1.4) * k);
       ctx.beginPath();
       ctx.ellipse(q.x, q.y, rr * 1.2, rr * 1.2 * fl, 0, 0, Math.PI * 2);

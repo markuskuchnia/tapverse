@@ -98,6 +98,32 @@ describe('Kick Flick simulation', () => {
     expect(def.state).toBe('down');
   });
 
+  it('a slide tackler who misses the ball breaks his ankles and stays down', () => {
+    const sim = new Sim(level({}, (b) => b.slide(MID + 100, 700)));
+    const def = sim.defs[0];
+    let breaks = 0;
+    let slid = false;
+    run(
+      sim,
+      (s) => {
+        for (const e of s.events) if (e.type === 'break') breaks++;
+        s.events.length = 0;
+        if (def.state === 'lunge') slid = true;
+        // dribble up until he winds up, then run away from him
+        return def.state === 'idle' && !slid ? key(0, -1) : key(-1, 1);
+      },
+      3,
+    );
+    expect(slid).toBe(true);
+    expect(sim.status).toBe('play');
+    expect(def.state).toBe('down');
+    expect(breaks).toBe(1);
+    expect(sim.points).toBeGreaterThanOrEqual(KICK.breakPoints);
+    // he does not get up again
+    run(sim, key(0, -1), 3);
+    expect(def.state).toBe('down');
+  });
+
   it('ice lets the ball slide much further, sand and mud slow it down', () => {
     const rollOut = (build: (b: LevelBuilder) => void): { dist: number; top: number } => {
       const sim = new Sim(level({ length: 1600 }, build));

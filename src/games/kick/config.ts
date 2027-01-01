@@ -136,10 +136,11 @@ export const KICK = {
   watchHalfAngle: 0.5,
   watchChase: 2.0,
   slideRange: 118,
+  /** The yellow warning ring around a slide tackler shows up when the ball is this many times his range away. */
+  slideWarn: 1.7,
   slideWindup: 0.34,
   slideTime: 0.34,
   slideSpeed: 430,
-  slideLie: 1.1,
   bossSpeed: 190,
   bossRange: 230,
   bossLungeRange: 92,

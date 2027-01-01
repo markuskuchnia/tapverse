@@ -4,7 +4,8 @@ import { silentAudio } from '../audio/types';
 import type { AppContext, Scene } from '../core/scene';
 import { defaultSave } from '../core/storage';
 import { GAMES } from '../games/registry';
-import { CHEAT_CODE, CHEAT_HOTSPOT, CheatScene, setGameCoins } from './cheat';
+import { CHEAT_CODE, CHEAT_HOTSPOT, CHEAT_HOTSPOT_START, CheatScene, setGameCoins } from './cheat';
+import { DeviceSelectScene } from './deviceSelect';
 import { GameSelectScene } from './gameSelect';
 
 function fakeCtx(): CanvasRenderingContext2D {
@@ -52,6 +53,17 @@ describe('cheat menu', () => {
     home.render(fakeCtx());
     home.onPointerDown(CHEAT_HOTSPOT.x + 30, CHEAT_HOTSPOT.y + 30);
     expect(app.scene).toBeInstanceOf(CheatScene);
+  });
+
+  it('opens from the invisible button on the T of the logo on the first screen', () => {
+    const app = fakeApp();
+    const first = new DeviceSelectScene(app);
+    first.render(fakeCtx());
+    first.onPointerDown(CHEAT_HOTSPOT_START.x + 35, CHEAT_HOTSPOT_START.y + 40);
+    expect(app.scene).toBeInstanceOf(CheatScene);
+    // leaving the cheat menu goes back to the first screen
+    (app.scene as CheatScene).onBack();
+    expect(app.scene).toBeInstanceOf(DeviceSelectScene);
   });
 
   it('sets the coins of the chosen game with the right code', () => {

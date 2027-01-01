@@ -6,7 +6,8 @@ import { GAMES } from '../games/registry';
 import type { GameCard } from '../games/types';
 
 /**
- * Secret cheat menu, opened by an invisible button on the last "E" of the logo on the home screen.
+ * Secret cheat menu, opened by an invisible button on the last "E" of the logo on the home screen
+ * or on the "T" of the logo on the first screen (device select).
  * Step 1: pick a game. Step 2: type a coin amount. Step 3: type the cheat code.
  * The right code sets that game's coins to the amount. Everything has a hacker look.
  */
@@ -19,6 +20,17 @@ export const CHEAT_MAX_DIGITS = 9;
  * (the letter spans about x 313..343, y 34..70), with some room around it for a finger.
  */
 export const CHEAT_HOTSPOT = { x: 300, y: 18, w: 60, h: 70 } as const;
+
+/**
+ * The same invisible button on the very first screen ("Wie spielst du?"): on the "T" of the big
+ * TAPVERSE logo (the letter spans about x 56..97, y 177..223), with some room for a finger.
+ */
+export const CHEAT_HOTSPOT_START = { x: 42, y: 160, w: 70, h: 82 } as const;
+
+/** Is the point inside the hotspot? */
+export function inHotspot(h: { x: number; y: number; w: number; h: number }, x: number, y: number): boolean {
+  return x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h;
+}
 
 type Step = 'game' | 'amount' | 'code' | 'done';
 

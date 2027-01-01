@@ -33,7 +33,7 @@ src/
   scenes/
     deviceSelect.ts       Gerätewahl
     gameSelect.ts         Startseite: neun Kacheln im 3×3-Raster, unsichtbarer Cheat-Knopf auf dem letzten „E“ des Logos
-    cheat.ts              Geheimes Cheat-Menü (Spiel, Betrag, Code) im Hacker-Look
+    cheat.ts              Geheimes Cheat-Menü (Spiel, Betrag, Code) im Hacker-Look; zweiter unsichtbarer Knopf auf dem „T“ des Logos im ersten Bildschirm (deviceSelect.ts)
     shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von beiden Spielen
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack

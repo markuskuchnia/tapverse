@@ -13,6 +13,7 @@ import {
   type Button,
 } from '../core/ui';
 import { BUILD_ID } from '../core/update';
+import { CHEAT_HOTSPOT_START, CheatScene, inHotspot } from './cheat';
 import { GameSelectScene } from './gameSelect';
 
 interface Option {
@@ -91,6 +92,11 @@ export class DeviceSelectScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
+    // the secret, invisible cheat button on the "T" of the logo (no sound, nothing drawn)
+    if (inHotspot(CHEAT_HOTSPOT_START, x, y)) {
+      this.app.setScene(new CheatScene(this.app, () => this.app.setScene(new DeviceSelectScene(this.app))));
+      return;
+    }
     clickButtons(this.buttons(), x, y, this.app.audio);
   }
 }

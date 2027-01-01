@@ -694,9 +694,8 @@ export class Sim {
           }
         } else if (d.state === 'lunge') {
           this.slideMove(d, KICK.slideSpeed * (1 - (d.st / KICK.slideTime) * 0.5), dt);
-          if (d.st > KICK.slideTime) this.setState(d, 'lying', i);
-        } else if (d.state === 'lying') {
-          if (d.st > KICK.slideLie) this.setState(d, 'return', i);
+          // he slid past the ball: his ankles are broken, he stays down (counts as an ankle break)
+          if (d.st > KICK.slideTime) this.ankleBreak(d, i);
         } else {
           this.walkHome(d, dt, i);
           if ((d.state as DefState) === 'idle') d.cool = 0.9;
