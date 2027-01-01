@@ -6,7 +6,7 @@ import { GAMES } from '../games/registry';
 import type { GameCard } from '../games/types';
 
 /**
- * Secret cheat menu, opened by an invisible button at the top right of the home screen.
+ * Secret cheat menu, opened by an invisible button on the last "E" of the logo on the home screen.
  * Step 1: pick a game. Step 2: type a coin amount. Step 3: type the cheat code.
  * The right code sets that game's coins to the amount. Everything has a hacker look.
  */
@@ -14,8 +14,11 @@ export const CHEAT_CODE = '12346';
 /** Largest amount that can be typed (9 digits). */
 export const CHEAT_MAX_DIGITS = 9;
 
-/** Where the invisible button sits on the home screen. */
-export const CHEAT_HOTSPOT = { x: 378, y: 0, w: 72, h: 72 } as const;
+/**
+ * Where the invisible button sits on the home screen: on the last "E" of the TAPVERSE logo
+ * (the letter spans about x 313..343, y 34..70), with some room around it for a finger.
+ */
+export const CHEAT_HOTSPOT = { x: 300, y: 18, w: 60, h: 70 } as const;
 
 type Step = 'game' | 'amount' | 'code' | 'done';
 

@@ -46,7 +46,7 @@ function type(scene: CheatScene, digits: string): void {
 }
 
 describe('cheat menu', () => {
-  it('opens from the invisible button at the top right of the home screen', () => {
+  it('opens from the invisible button on the last E of the logo', () => {
     const app = fakeApp();
     const home = new GameSelectScene(app);
     home.render(fakeCtx());
