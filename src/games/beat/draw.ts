@@ -69,7 +69,7 @@ function groundTile(pal: Palette, scenery: Scenery): Layer {
     // tiles with bevels
     for (let row = 0; row * S + top < GROUND_H; row++) {
       const y = top + row * S;
-      const shift = scenery === 'jungle' && row % 2 ? S / 2 : 0;
+      const shift = (scenery === 'jungle' || scenery === 'temple') && row % 2 ? S / 2 : 0;
       for (let x = -S + shift; x < GROUND_W; x += S) {
         const fade = Math.max(0, 1 - row * 0.16);
         if (scenery === 'party') {
@@ -177,6 +177,57 @@ function detail(c: Ctx, scenery: Scenery, pal: Palette, x: number, y: number, fa
       c.lineTo(x + 8 + k * 12, y + S - 3);
       c.stroke();
       break;
+    case 'ice':
+      // frost cracks
+      c.strokeStyle = rgba(pal.line, (k < 0.35 ? 0.22 : 0.09) * a);
+      c.lineWidth = 1;
+      c.beginPath();
+      c.moveTo(x + 6 + k * 16, y + 5);
+      c.lineTo(x + 14 + k * 8, y + 15);
+      c.lineTo(x + 9 + k * 14, y + S - 4);
+      c.moveTo(x + 14 + k * 8, y + 15);
+      c.lineTo(x + S - 5, y + 12 + k * 8);
+      c.stroke();
+      if (k < 0.3 && y < 20) drawCircle(c, x + 8 + k * 50, y + 3, 1.4, 'rgba(255,255,255,0.35)');
+      break;
+    case 'temple':
+      // sandstone with a carved sign here and there
+      if (k < 0.3) {
+        c.strokeStyle = rgba(pal.line, 0.16 * a);
+        c.lineWidth = 1.2;
+        c.beginPath();
+        if (k < 0.15) c.arc(x + S / 2, y + S / 2, 5, 0, Math.PI * 1.6);
+        else c.ellipse(x + S / 2, y + S / 2, 6, 3, 0, 0, Math.PI * 2);
+        c.stroke();
+      }
+      c.fillStyle = `rgba(255,220,160,${0.05 * a})`;
+      c.fillRect(x + 3, y + 4 + k * 20, S - 8, 1);
+      break;
+    case 'space':
+      // moon rock with small craters
+      if (k < 0.55) {
+        const cx = x + 8 + k * 30;
+        const cy = y + 10 + k * 20;
+        const rr = 3 + k * 6;
+        c.fillStyle = `rgba(0,0,0,${0.22 * a})`;
+        c.beginPath();
+        c.ellipse(cx, cy, rr, rr * 0.6, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = rgba(pal.far, 0.14 * a);
+        c.lineWidth = 1;
+        c.beginPath();
+        c.ellipse(cx, cy, rr, rr * 0.6, 0, 0.2, Math.PI - 0.2);
+        c.stroke();
+      }
+      break;
+    case 'clouds':
+      // soft cloud stone: a puffy rim
+      c.strokeStyle = `rgba(255,255,255,${0.09 * a})`;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      for (let i = 0; i < 3; i++) c.arc(x + 7 + i * 9, y + 12 + k * 8, 5, Math.PI, 0);
+      c.stroke();
+      break;
   }
 }
 
@@ -262,6 +313,56 @@ function blockCell(pal: Palette, scenery: Scenery): Layer {
         c.moveTo(12, 14);
         c.lineTo(24, 11);
         c.lineTo(29, 22);
+        c.stroke();
+        break;
+      case 'ice':
+        // facets of clear ice
+        c.beginPath();
+        c.moveTo(0, 12);
+        c.lineTo(12, 0);
+        c.moveTo(6, S);
+        c.lineTo(S, 8);
+        c.moveTo(18, 20);
+        c.lineTo(26, 28);
+        c.stroke();
+        c.fillStyle = 'rgba(255,255,255,0.1)';
+        c.beginPath();
+        c.moveTo(0, 12);
+        c.lineTo(12, 0);
+        c.lineTo(20, 0);
+        c.lineTo(0, 20);
+        c.closePath();
+        c.fill();
+        break;
+      case 'temple':
+        // carved eye sign in a frame
+        c.strokeRect(4.5, 4.5, S - 9, S - 9);
+        c.beginPath();
+        c.ellipse(16, 16, 7, 3.5, 0, 0, Math.PI * 2);
+        c.stroke();
+        drawCircle(c, 16, 16, 1.8, rgba(pal.line, 0.35));
+        break;
+      case 'space':
+        for (const [cx, cy, rr] of [
+          [10, 11, 5],
+          [23, 22, 3.5],
+        ]) {
+          c.fillStyle = 'rgba(0,0,0,0.2)';
+          c.beginPath();
+          c.arc(cx, cy, rr, 0, Math.PI * 2);
+          c.fill();
+          c.beginPath();
+          c.arc(cx, cy, rr, 0.3, Math.PI - 0.3);
+          c.stroke();
+        }
+        break;
+      case 'clouds':
+        c.strokeStyle = 'rgba(255,255,255,0.14)';
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.arc(9, 20, 5, Math.PI, 0);
+        c.arc(17, 17, 5, Math.PI, 0);
+        c.arc(25, 20, 4, Math.PI, 0);
         c.stroke();
         break;
     }
@@ -369,10 +470,9 @@ export function drawRoof(ctx: Ctx, pal: Palette, v: View, x0: number, x1: number
 
 // ------------------------------------------------------------------ obstacles
 
-/** A solid block (screen coordinates of its top-left corner): patterned face, bevel, glossy edge. */
-export function drawBlock(ctx: Ctx, pal: Palette, x: number, y: number, w: number, h: number, pulse: number): void {
+/** The palette's pieces, with the block face pattern made on first use. */
+function kitWithPattern(ctx: Ctx, pal: Palette): Kit {
   const kit = kitFor(pal);
-  const r = Math.min(6, w / 2, h / 2);
   if (kit.pattern === undefined) {
     kit.pattern = null;
     if (kit.cell.img && typeof ctx.createPattern === 'function') {
@@ -381,6 +481,13 @@ export function drawBlock(ctx: Ctx, pal: Palette, x: number, y: number, w: numbe
       kit.pattern = p ?? null;
     }
   }
+  return kit;
+}
+
+/** A solid block (screen coordinates of its top-left corner): patterned face, bevel, glossy edge. */
+export function drawBlock(ctx: Ctx, pal: Palette, x: number, y: number, w: number, h: number, pulse: number): void {
+  const kit = kitWithPattern(ctx, pal);
+  const r = Math.min(6, w / 2, h / 2);
   // outer glow
   ctx.fillStyle = rgba(pal.line, 0.1 + pulse * 0.08);
   roundRect(ctx, x - 3, y - 3, w + 6, h + 6, r + 3);
@@ -413,6 +520,65 @@ export function drawBlock(ctx: Ctx, pal: Palette, x: number, y: number, w: numbe
   // gloss
   fillRoundRect(ctx, x + 4, y + 3, w - 8, 2.5, 1.2, 'rgba(255,255,255,0.55)');
   fillRoundRect(ctx, x + 3, y + 5, 2, Math.min(h - 10, 18), 1, 'rgba(255,255,255,0.25)');
+}
+
+/**
+ * A sloped corridor wall (arrow parts): one shape over a row of stepped blocks. pts are screen
+ * points along its edge (left to right), base = screen y of the floor or ceiling it grows from.
+ * The slope always covers the blocks, so nothing deadly is ever hidden.
+ */
+export function drawSlopeWall(ctx: Ctx, pal: Palette, pts: [number, number][], base: number, pulse: number): void {
+  if (pts.length < 2) return;
+  const kit = kitWithPattern(ctx, pal);
+  const path = (grow: number) => {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0] - grow, base);
+    for (const [x, y] of pts) ctx.lineTo(x, y + (y < base ? -grow : grow));
+    ctx.lineTo(pts[pts.length - 1][0] + grow, base);
+    ctx.closePath();
+  };
+  // outer glow
+  ctx.fillStyle = rgba(pal.line, 0.1 + pulse * 0.08);
+  path(4);
+  ctx.fill();
+  // the face pattern moves with the wall
+  ctx.save();
+  ctx.translate(pts[0][0], base);
+  ctx.fillStyle = kit.pattern ?? pal.block;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  for (const [x, y] of pts) ctx.lineTo(x - pts[0][0], y - base);
+  ctx.lineTo(pts[pts.length - 1][0] - pts[0][0], 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // darker towards the floor or ceiling
+  const top = Math.min(...pts.map((p) => p[1]), base);
+  const bottom = Math.max(...pts.map((p) => p[1]), base);
+  ctx.save();
+  path(0);
+  ctx.clip();
+  const up = pts[0][1] <= base;
+  vgrad(ctx, pts[0][0], top, pts[pts.length - 1][0] - pts[0][0], bottom - top, up
+    ? [
+        [0, 'rgba(255,255,255,0.1)'],
+        [1, 'rgba(0,0,0,0.4)'],
+      ]
+    : [
+        [0, 'rgba(0,0,0,0.4)'],
+        [1, 'rgba(255,255,255,0.1)'],
+      ]);
+  ctx.restore();
+  // bright edge along the slope
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = rgba(pal.line, 0.75 + pulse * 0.25);
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
 }
 
 function spikeSprite(pal: Palette, size: number, dir: Grav): Layer {
@@ -678,12 +844,168 @@ export function drawRing(ctx: Ctx, x: number, y: number, t: number, used: boolea
 export function portalColor(p: PortalObj): string {
   if (p.mode === 'jet') return '#ff9a3d';
   if (p.mode === 'cube') return '#3dff9a';
+  if (p.mode === 'arrow') return '#ff4fd8';
+  if (p.mode === 'ball') return '#ff4d5e';
+  if (p.mode === 'flap') return '#b98cff';
+  if (p.speed !== undefined) return speedColor(p.speed);
   if (p.grav === -1) return '#ffe14d';
   return '#4dc3ff';
 }
 
+/** Speed portals: blue = slow, green = normal, yellow-orange = fast, red = turbo. */
+export function speedColor(mul: number): string {
+  if (mul < 0.95) return '#5ab8ff';
+  if (mul < 1.1) return '#5dff8a';
+  if (mul < 1.4) return '#ffc23d';
+  return '#ff4a3d';
+}
+
+/** How many chevrons a speed portal shows (slow shows one pointing back). */
+function speedArrows(mul: number): number {
+  return mul < 0.95 ? 1 : mul < 1.1 ? 1 : mul < 1.4 ? 2 : 3;
+}
+
+/** Speed portal ("Tempo-Portal"): a glowing gate of chevrons instead of an oval. */
+export function drawSpeedPortal(ctx: Ctx, p: PortalObj, x: number, y: number, h: number, t: number): void {
+  const mul = p.speed ?? 1;
+  const color = speedColor(mul);
+  const n = speedArrows(mul);
+  const dir = mul < 0.95 ? -1 : 1;
+  glow(ctx, x, y, h * 0.7, color, 0.45);
+  ctx.save();
+  ctx.translate(x, y);
+  // frame: two bars with caps
+  for (const side of [-1, 1]) {
+    fillRoundRect(ctx, side * 18 - 3, -h / 2, 6, h, 3, shade(color, -0.5));
+    fillRoundRect(ctx, side * 18 - 1.5, -h / 2 + 4, 3, h - 8, 1.5, color);
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  // chevrons stream through the gate
+  const rows = 3;
+  for (let r = 0; r < rows; r++) {
+    const yy = (r - (rows - 1) / 2) * (h / 3.2);
+    for (let i = 0; i < n; i++) {
+      const k = mod(t * 2.2 * dir + i / n, 1);
+      const xx = (-12 + i * 9 + (k - 0.5) * 6) * dir;
+      ctx.strokeStyle = rgba(i === n - 1 ? '#ffffff' : color, 0.55 + 0.45 * (1 - Math.abs(k - 0.5) * 2));
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(xx - 5 * dir, yy - 8);
+      ctx.lineTo(xx + 3 * dir, yy);
+      ctx.lineTo(xx - 5 * dir, yy + 8);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/**
+ * Drum wall ("Trommelwand"): a tall carved frame with three big drums. x = left face (screen),
+ * y = screen y of the surface. progress 0..1 cracks it, hit 0..1 flashes the drums on a tap.
+ * Broken walls are not drawn (the scene shows the pieces).
+ */
+export function drawGate(ctx: Ctx, pal: Palette, x: number, y: number, progress: number, t: number, pulse: number, active: boolean, hit = 0): void {
+  const w = GATE_W;
+  const h = GATE_H;
+  const top = y - h;
+  const shake = active ? (hash(Math.floor(t * 60)) - 0.5) * 5 * (0.3 + progress) * (0.4 + hit) : 0;
+  ctx.save();
+  ctx.translate(x + shake, 0);
+  glow(ctx, w / 2, y - h / 2, h * 0.75, pal.accent, 0.3 + pulse * 0.2 + (active ? 0.25 + hit * 0.3 : 0));
+  // carved frame: dark wood with a golden trim
+  const wood = ctx.createLinearGradient(0, 0, w, 0);
+  wood.addColorStop(0, '#3a1f0c');
+  wood.addColorStop(0.5, '#7a4520');
+  wood.addColorStop(1, '#2e1808');
+  fillRoundRect(ctx, -4, top - 10, w + 8, 14, 5, '#ffd45e');
+  fillRoundRect(ctx, 0, top, w, h, 6, wood);
+  fillRoundRect(ctx, -4, y - 6, w + 8, 8, 3, '#c99a2e');
+  ctx.strokeStyle = 'rgba(255,212,94,0.7)';
+  ctx.lineWidth = 2;
+  roundRect(ctx, 3, top + 3, w - 6, h - 6, 5);
+  ctx.stroke();
+  // three drums, the skins light up on the beat and on every tap
+  const drums = 3;
+  const dh = (h - 16) / drums;
+  for (let i = 0; i < drums; i++) {
+    const cy = top + 8 + dh * (i + 0.5);
+    const r = Math.min(w / 2 - 5, dh / 2 - 4);
+    const lit = Math.max(pulse * 0.6, active ? hit : 0);
+    drawCircle(ctx, w / 2, cy, r + 3, '#c99a2e');
+    drawCircle(ctx, w / 2, cy, r, mix('#f6e7c8', pal.accent, 0.12 + lit * 0.45));
+    drawCircle(ctx, w / 2 - r * 0.25, cy - r * 0.3, r * 0.35, 'rgba(255,255,255,0.35)');
+    // painted ring and dot
+    ctx.strokeStyle = rgba(pal.line, 0.95);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(w / 2, cy, r * 0.55, 0, Math.PI * 2);
+    ctx.stroke();
+    drawCircle(ctx, w / 2, cy, r * 0.18, rgba(pal.line, 0.95));
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + 0.3;
+      drawCircle(ctx, w / 2 + Math.cos(a) * (r + 1.5), cy + Math.sin(a) * (r + 1.5), 1.4, '#fff2b0');
+    }
+  }
+  // cracks grow with the taps
+  if (progress > 0.04) {
+    ctx.strokeStyle = `rgba(30,10,2,${0.55 + progress * 0.45})`;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    const cracks = Math.ceil(progress * 8);
+    for (let i = 0; i < cracks; i++) {
+      let cx = w * (0.15 + hash(i * 3.1) * 0.7);
+      let cy = top + h * (0.05 + hash(i * 7.7) * 0.9);
+      ctx.moveTo(cx, cy);
+      for (let k = 0; k < 4; k++) {
+        cx += (hash(i * 9 + k) - 0.5) * 20;
+        cy += (hash(i * 5 + k * 2.3) - 0.4) * 26 * (0.4 + progress);
+        ctx.lineTo(Math.max(2, Math.min(w - 2, cx)), cy);
+      }
+    }
+    ctx.stroke();
+    // light shines through the cracks near the end
+    if (progress > 0.6) {
+      ctx.strokeStyle = rgba(pal.accent, (progress - 0.6) * 2);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+  }
+  // glowing edge
+  ctx.strokeStyle = rgba(pal.line, 0.75 + pulse * 0.25);
+  ctx.lineWidth = 2;
+  roundRect(ctx, 1, top + 1, w - 2, h - 2, 6);
+  ctx.stroke();
+  // a drumstick sign above the wall, bouncing on the beat
+  if (!active) {
+    const by = top - 34 - pulse * 6;
+    drawCircle(ctx, w / 2, by, 15, rgba(pal.accent, 0.9));
+    drawCircle(ctx, w / 2, by, 12, '#1a1020');
+    ctx.strokeStyle = '#f6e7c8';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (const d of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 6 * d, by + 6);
+      ctx.lineTo(w / 2 + 5 * d, by - 6);
+      ctx.stroke();
+      drawCircle(ctx, w / 2 + 5 * d, by - 6, 2.6, '#f6e7c8');
+    }
+  }
+  ctx.restore();
+}
+
+/** Size of a drum wall (drawing only). */
+export const GATE_W = 52;
+export const GATE_H = S * 5.5;
+
 /** Portal: (x, y) screen center, h = height. A metal frame around a swirling vortex. */
 export function drawPortal(ctx: Ctx, p: PortalObj, x: number, y: number, h: number, t: number): void {
+  if (p.speed !== undefined && !p.mode && !p.grav) {
+    drawSpeedPortal(ctx, p, x, y, h, t);
+    return;
+  }
   const color = portalColor(p);
   const w = 26;
   const ry = h / 2;
@@ -771,6 +1093,34 @@ export function drawPortal(ctx: Ctx, p: PortalObj, x: number, y: number, h: numb
     ctx.fill();
   } else if (p.mode === 'cube') {
     fillRoundRect(ctx, -8, -8, 16, 16, 4, '#ffffff');
+  } else if (p.mode === 'arrow') {
+    // a little zigzag with an arrow head
+    ctx.beginPath();
+    ctx.moveTo(-9, 6);
+    ctx.lineTo(-3, -4);
+    ctx.lineTo(2, 4);
+    ctx.lineTo(8, -6);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(3, -7);
+    ctx.lineTo(9, -7);
+    ctx.lineTo(9, -1);
+    ctx.stroke();
+  } else if (p.mode === 'ball') {
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, -12);
+    ctx.lineTo(0, 12);
+    ctx.stroke();
+  } else if (p.mode === 'flap') {
+    for (const d of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(d * 5, -2, 6, 3, d * -0.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    fillRoundRect(ctx, -3, -1, 6, 8, 2, '#ffffff');
   } else {
     const d = p.grav === -1 ? -1 : 1;
     ctx.beginPath();

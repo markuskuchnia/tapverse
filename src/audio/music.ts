@@ -5,7 +5,20 @@
  */
 import { hash, mod } from '../core/math';
 
-export type StyleId = 'lofi' | 'house' | 'synthwave' | 'chiptune' | 'dnb' | 'ambient' | 'trap' | 'world' | 'electro';
+export type StyleId =
+  | 'lofi'
+  | 'house'
+  | 'synthwave'
+  | 'chiptune'
+  | 'dnb'
+  | 'ambient'
+  | 'trap'
+  | 'world'
+  | 'electro'
+  | 'futurebass'
+  | 'phonk'
+  | 'garage'
+  | 'hardstyle';
 
 interface SynthPart {
   /** 16 chars, 'x' = note on this 16th step. */
@@ -191,6 +204,70 @@ export const STYLES: Record<StyleId, Style> = {
     lead: part({ pattern: 'x.x..x.x..x.x.x.', wave: 'sawtooth', octave: 1, cutoff: 3800, gain: 0.08, length: 2, fx: 0.35 }),
     pump: true,
   },
+  // half-time drums, wide pumping chords and a chopped, bright lead
+  futurebass: {
+    swing: 0,
+    kick: 'x.........x.....',
+    snare: '........x.......',
+    clap: '........x.......',
+    hat: '..x...x...x...xx',
+    openHat: NONE,
+    perc: NONE,
+    hatGain: 0.13,
+    bass: part({ pattern: 'x.........x..x..', wave: 'sawtooth', octave: -2, cutoff: 650, gain: 0.32, length: 6 }),
+    pad: { wave: 'sawtooth', cutoff: 2600, gain: 0.09 },
+    arp: part({ pattern: 'x.x.x.x.x.x.x.x.', wave: 'square', octave: 1, cutoff: 3400, gain: 0.04, fx: 0.5 }),
+    lead: part({ pattern: 'x..x..x...x.x...', wave: 'square', octave: 1, cutoff: 3600, gain: 0.08, length: 2, fx: 0.45 }),
+    pump: true,
+  },
+  // dark, bouncy: 808 bass, rolling hats and a bell-like percussion
+  phonk: {
+    swing: 0.04,
+    kick: 'x.....x...x.x...',
+    snare: '....x.......x...',
+    clap: NONE,
+    hat: 'x.xxx.x.x.xxx.x.',
+    openHat: NONE,
+    perc: 'x..x..x...x..x..',
+    hatGain: 0.12,
+    bass: part({ pattern: 'x.....x...x.x...', wave: 'sine', octave: -2, cutoff: 360, gain: 0.55, length: 4 }),
+    pad: { wave: 'triangle', cutoff: 1100, gain: 0.06 },
+    arp: null,
+    lead: part({ pattern: 'x...x.x.x...x.x.', wave: 'square', octave: 1, cutoff: 2200, gain: 0.07, length: 2, fx: 0.3 }),
+    pump: false,
+  },
+  // shuffled two-step beat with a wobbly bass
+  garage: {
+    swing: 0.12,
+    kick: 'x......x..x.....',
+    snare: '....x.......x...',
+    clap: NONE,
+    hat: '..x...x...x..xx.',
+    openHat: '......x.......x.',
+    perc: NONE,
+    hatGain: 0.15,
+    bass: part({ pattern: 'x..x......x.x...', wave: 'sawtooth', octave: -2, cutoff: 800, gain: 0.3, length: 2 }),
+    pad: { wave: 'triangle', cutoff: 1600, gain: 0.1 },
+    arp: part({ pattern: 'x..x..x..x..x...', wave: 'sine', octave: 1, cutoff: 3000, gain: 0.07, fx: 0.6, length: 2 }),
+    lead: part({ pattern: 'x.....x.x.....x.', wave: 'sine', octave: 1, cutoff: 4000, gain: 0.13, length: 3, fx: 0.5 }),
+    pump: false,
+  },
+  // four-on-the-floor with an off-beat bass and a screaming lead: the finale sound
+  hardstyle: {
+    swing: 0,
+    kick: 'x...x...x...x...',
+    snare: NONE,
+    clap: '....x.......x...',
+    hat: 'x.x.x.x.x.x.x.x.',
+    openHat: '..x...x...x...x.',
+    perc: NONE,
+    hatGain: 0.12,
+    bass: part({ pattern: '..xx..xx..xx..xx', wave: 'sawtooth', octave: -2, cutoff: 1100, gain: 0.28, length: 1 }),
+    pad: { wave: 'sawtooth', cutoff: 2400, gain: 0.07 },
+    arp: part({ pattern: 'x.xxx.xxx.xxx.xx', wave: 'square', octave: 1, cutoff: 3000, gain: 0.035, fx: 0.35 }),
+    lead: part({ pattern: 'x.x.x...x.x.xx..', wave: 'sawtooth', octave: 1, cutoff: 4200, gain: 0.085, length: 2, fx: 0.4 }),
+    pump: true,
+  },
 };
 
 export const SCALES = {
@@ -256,6 +333,16 @@ export const TRACKS: Record<string, Track> = {
   'beat-4': t('dnb', 170, 55, minor, [0, 5, 6, 4], 54),
   'beat-5': t('synthwave', 120, 59, minor, [0, 5, 3, 6], 55),
   'beat-6': t('electro', 136, 53, phrygianDominant, [0, 1, 6, 1], 56),
+  'beat-7': t('futurebass', 132, 61, major, [0, 4, 5, 3], 57),
+  'beat-8': t('world', 124, 57, phrygianDominant, [0, 1, 0, 6], 58),
+  'beat-9': t('garage', 118, 58, dorian, [0, 3, 6, 4], 59),
+  'beat-10': t('phonk', 150, 53, minor, [0, 5, 6, 4], 60),
+  'beat-11': t('house', 128, 64, major, [0, 5, 3, 4], 65),
+  'beat-12': t('dnb', 174, 55, minor, [0, 6, 5, 4], 66),
+  'beat-13': t('chiptune', 126, 60, major, [0, 5, 3, 4], 67),
+  'beat-14': t('futurebass', 132, 57, minor, [0, 5, 2, 6], 68),
+  'beat-15': t('synthwave', 145, 55, dorian, [0, 3, 6, 4], 69),
+  'beat-16': t('hardstyle', 150, 53, minor, [0, 5, 6, 4], 70),
 
   // Spin Drop: changes every few levels
   'spin-1': t('house', 122, 62, major, [0, 5, 3, 4], 61),

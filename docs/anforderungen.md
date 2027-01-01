@@ -20,15 +20,16 @@ Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt alle
 
 - Unsichtbarer Knopf auf dem letzten „E“ des TAPVERSE-Logos auf der Startseite (60 × 70, kein Ton, nichts zu sehen) öffnet das Cheat-Menü.
 - Derselbe Knopf schon auf dem allerersten Bildschirm („Wie spielst du?“, Computer oder Tablet/Handy): auf dem „T“ des großen Logos (70 × 82). Zurück führt wieder zu diesem Bildschirm.
-- Ablauf: Spiel wählen → Münzbetrag eintippen (bis 9 Stellen) → Cheatcode eintippen (`CHEAT_CODE` in `src/scenes/cheat.ts`). Mit dem richtigen Code wird der Münzstand dieses Spiels auf den Betrag gesetzt, bei falschem Code „Zugriff verweigert“ und nichts ändert sich.
+- Ablauf: Spiel wählen → Münzbetrag eintippen (bis 9 Stellen) und wählen, was er tut: **+ dazu** (Standard), **− weg** (nie unter 0) oder **= setzen** → Cheatcode eintippen (`CHEAT_CODE` in `src/scenes/cheat.ts`). Mit dem richtigen Code ändert sich der Münzstand dieses Spiels, die Seite zeigt die Änderung und den neuen Stand. Bei falschem Code „Zugriff verweigert“ und nichts ändert sich.
+- Tastatur für die Wahl: Plus (Ziffernblock oder „+“-Taste), Minus, „=“ fürs Setzen.
 - Tippen über ein Ziffernfeld auf dem Bildschirm oder mit der Tastatur (Ziffern, Rücktaste, Enter; Escape geht einen Schritt zurück).
 - Alle Cheat-Bildschirme im Hacker-Look: schwarzer Hintergrund mit fallenden grünen Zeichen, Scanlines, grüne Terminal-Schrift.
 
 ## Musik
 
-- Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
+- Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik, Future Bass, Phonk, UK Garage, Hardstyle), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 49 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für Slam Hop (lockerer Lo-Fi-Beat im Menü, Party-House auf dem Platz). Beim Wechsel wird übergeblendet.
+- 59 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechzehn für Beat Rush (eins je Level), vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für Slam Hop (lockerer Lo-Fi-Beat im Menü, Party-House auf dem Platz). Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -123,23 +124,42 @@ Landschaften schaltet man über den **Rekord** dauerhaft frei. Vor dem Flug wäh
 
 - **v4:** auf Wunsch leichter, vor allem die Flugteile: breitere Flugstrecken, sanfterer Jet, kleinere Trefferflächen, Kanten streifen ist kein Crash mehr. Ein Test-Bot mit 0,16 s Reaktionszeit muss alle Flugteile schaffen. Im Übungsmodus zeigt eine Linie den Weg.
 
+- **v5 (16 Level):** zehn neue Level (7–16) mit vier neuen Spielarten, Tempo-Portalen und der Trommelwand. Die Level 1–6 sind unverändert.
+
 - Die Figur läuft automatisch nach rechts. Leertaste oder Tipp = springen, gedrückt halten = bei jeder Landung wieder springen.
 - **Flugteile:** Über Portale wird die Figur zum Jet: halten = steigen, loslassen = sinken. In Level 5 und 6 gibt es Schwerkraft-Portale.
+- **Neue Spielarten (ab Level 7),** jede mit eigener Portalfarbe, eigenem Zeichen und einem Hinweis bei den ersten Versuchen:
+  - **Pfeil** (pinkes Portal, Zickzack-Zeichen): halten = schräg hoch (45°), loslassen = schräg runter. Zieht eine leuchtende Zickzack-Spur durch enge, schräge Gänge. Boden und Decke darf man entlangrutschen, Blöcke und Stacheln sind ein Crash.
+  - **Kugel** (rotes Portal, Kreis-Zeichen): Tippen dreht die Schwerkraft um, aber nur auf Boden oder Decke. Stacheln liegen oben und unten.
+  - **Flügel** (lila Portal, Flügel-Zeichen): jeder Tipp ist ein Flügelschlag nach oben, dazwischen fällt man. Halten hilft nicht.
+  - **Tempo-Portale** (Pfeil-Tor): langsam (0,8×, blau), normal (grün), schnell (1,25×, gelb), Turbo (1,5×, rot). Die Musik läuft weiter im Takt.
+- **Trommelwand:** Eine geschnitzte Wand mit drei Trommeln hält die Figur an. Die Welt steht still, die Musik läuft weiter. Ein großer Zähler und ein Zeitbalken zeigen, wie viele Tipps (oder Leertaste-Schläge) in wie vielen Sekunden nötig sind. Geschafft: Die Wand zerspringt, und es geht auf dem nächsten Schlag weiter. Zu langsam: Crash („Zu langsam! Schneller trommeln!“), im Übungsmodus zurück zum Speicherpunkt. Direkt nach der Wand springt die Figur erst, wenn man einmal loslässt.
 - Hindernisse: Stacheln, Blöcke und Treppen (oben landen ist okay, seitlich ist ein Crash), Plattformen über Stachelgruben, Sägeblätter ab Level 4. Hilfen: Sprungfedern und Sprungringe.
 - **Im Takt:** Alle Hindernisse liegen auf Schlägen der Musik. Jeder Versuch startet die Musik neu. Nach einem Crash geht es nach 0,8 s mit dem nächsten Versuch weiter.
 - Fortschrittsbalken in Prozent; der beste Wert pro Level wird gespeichert. Level N+1 öffnet sich, wenn Level N geschafft ist.
-- **Üben:** Im Übungsmodus gibt es Speicherpunkte, aber keine Münzen und keinen Fortschritt.
-- **Münzen (pink):** 3 versteckte Münzen pro Level (je einmal), Belohnung beim ersten Schaffen eines Levels und beim ersten Erreichen von 25, 50 und 75 %.
-- **Fairness:** Jedes Level hat eine gespeicherte Lösung. Ein Test spielt sie nach und muss 100 % erreichen.
+- **Levelauswahl:** Blättern mit Pfeilen oder direkt über eine Reihe mit 16 Nummern (grün = geschafft, weiß = offen, dunkel = gesperrt). Schwierigkeit als 10 Balken, neue Level zeigen, was sie Neues bringen.
+- **Üben:** Im Übungsmodus gibt es Speicherpunkte (nicht an einer Trommelwand), aber keine Münzen und keinen Fortschritt.
+- **Münzen (pink):** 3 versteckte Münzen pro Level (je einmal), Belohnung beim ersten Schaffen eines Levels (10 bis 80 Münzen, steigend) und beim ersten Erreichen von 25, 50 und 75 %.
+- **Fairness:** Jedes Level hat eine gespeicherte Lösung. Ein Test spielt sie nach und muss 100 % erreichen, auch den Münzweg. Weitere Tests: Jeder Sprung und jeder Kugel-Tipp hat ein Zeitfenster von mindestens 110 ms (ab Level 4), jeder Pfeil-Knick mindestens 100 ms (ab Level 12: 80 ms). Jet- und Flügelteile fliegt ein Test-Pilot mit 0,12 s Reaktionszeit. Trommelwände verlangen 3,9 bis 6 Tipps pro Sekunde.
 
-| Level | Name | Schwierigkeit |
-|---|---|---|
-| 1 | Neon-Start | Leicht |
-| 2 | Pixel-Party | Normal |
-| 3 | Tiefsee-Groove | Normal |
-| 4 | Dschungel-Turbo | Schwer |
-| 5 | Retro-Horizont | Sehr schwer |
-| 6 | Vulkan-Fieber | Extrem |
+| Level | Name | Schwierigkeit | Neu |
+|---|---|---|---|
+| 1 | Neon-Start | Leicht | |
+| 2 | Pixel-Party | Normal | |
+| 3 | Tiefsee-Groove | Normal | |
+| 4 | Dschungel-Turbo | Schwer | |
+| 5 | Retro-Horizont | Sehr schwer | |
+| 6 | Vulkan-Fieber | Extrem | |
+| 7 | Kristall-Zickzack | Extrem | Pfeil |
+| 8 | Trommel-Tempel | Extrem | Trommelwand (20 Tipps in 5 s, 24 in 5,5 s) |
+| 9 | Murmel-Mond | Extrem | Kugel |
+| 10 | Turbo-Tunnel | Wahnsinn | Tempo-Portale |
+| 11 | Wolken-Flattern | Wahnsinn | Flügel (Wand: 22 in 5 s) |
+| 12 | Neon-Gewitter | Wahnsinn | Pfeil + Tempo |
+| 13 | Bonbon-Beben | Irre | Kugel + Flügel + Trommelwand (28 in 6 s) |
+| 14 | Polarlicht-Puls | Irre | alles gemischt (Wand: 30 in 6 s) |
+| 15 | Sternen-Sturm | Legendär | alles, schneller (Wand: 34 in 6,5 s) |
+| 16 | Supernova-Finale | Legendär | großes Finale (Wand: 40 in 7 s) |
 
 Shop: 16 Figuren mit passendem Jet, von Beaty (gratis) bis Majestät.
 

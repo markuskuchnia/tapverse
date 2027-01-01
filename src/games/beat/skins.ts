@@ -435,3 +435,99 @@ export function drawJet(
   fillRoundRect(ctx, -s * 0.3, -s * 0.03, s * 0.5, s * 0.05, s * 0.025, 'rgba(255,255,255,0.45)');
   ctx.restore();
 }
+
+/** The arrow ("Pfeil"): a slim dart in the design's colors, pointing where it flies. */
+export function drawArrowShip(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, pulse = 0): void {
+  const skin = findSkin(id);
+  const s = size;
+  const main = skin.id === 'rainbow' ? `hsl(${(t * 90) % 360}, 90%, 62%)` : skin.color;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  // outer dart
+  ctx.fillStyle = shade(skin.color2, -0.35);
+  ctx.beginPath();
+  ctx.moveTo(s * 0.62, 0);
+  ctx.lineTo(-s * 0.46, -s * 0.42);
+  ctx.lineTo(-s * 0.22, 0);
+  ctx.lineTo(-s * 0.46, s * 0.42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = main;
+  ctx.beginPath();
+  ctx.moveTo(s * 0.52, 0);
+  ctx.lineTo(-s * 0.38, -s * 0.33);
+  ctx.lineTo(-s * 0.18, 0);
+  ctx.lineTo(-s * 0.38, s * 0.33);
+  ctx.closePath();
+  ctx.fill();
+  // glossy upper half and a glowing core
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.moveTo(s * 0.5, -1);
+  ctx.lineTo(-s * 0.36, -s * 0.3);
+  ctx.lineTo(-s * 0.2, -1);
+  ctx.closePath();
+  ctx.fill();
+  drawCircle(ctx, s * 0.06, 0, s * 0.11 + pulse * s * 0.03, skin.color2);
+  drawCircle(ctx, s * 0.06, 0, s * 0.05, '#ffffff');
+  ctx.restore();
+}
+
+/** The ball ("Kugel"): the cube design rolled into a round shell. rot = rolling angle. */
+export function drawBall(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, pulse = 0): void {
+  const skin = findSkin(id);
+  const r = size / 2;
+  ctx.save();
+  ctx.translate(x, y);
+  // shell
+  drawCircle(ctx, 0, 0, r + 2, shade(skin.color2, -0.45));
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.clip();
+  drawSkin(ctx, id, 0, 0, size * 1.02, rot, t, 0, pulse);
+  // spokes on the rim turn with the ball
+  ctx.rotate(rot);
+  ctx.strokeStyle = skin.color2;
+  ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r - 1.5, a, a + 0.7);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // shine
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.35, -r * 0.42, r * 0.38, r * 0.2, -0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Wings ("Flügel"): the cube with two feathered wings. flap = 0..1 wing position (1 = just beat down). */
+export function drawWings(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number, rot = 0, t = 0, flap = 0, pulse = 0): void {
+  const skin = findSkin(id);
+  const s = size;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+  const lift = -0.9 + flap * 1.5;
+  for (const side of [-1, 1]) {
+    ctx.save();
+    ctx.translate(-s * 0.05, -s * 0.05);
+    ctx.scale(1, side === -1 ? 1 : 0.75);
+    ctx.rotate(lift * (side === -1 ? 1 : 0.8));
+    ctx.globalAlpha = side === 1 ? 0.75 : 1;
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = k === 0 ? '#ffffff' : k === 1 ? skin.color2 : shade(skin.color2, -0.25);
+      ctx.beginPath();
+      ctx.ellipse(-s * (0.35 + k * 0.12), -s * (0.2 + k * 0.05), s * (0.42 - k * 0.08), s * 0.12, -0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+  drawSkin(ctx, id, 0, 0, s * 0.8, 0, t, 0, pulse);
+  ctx.restore();
+}

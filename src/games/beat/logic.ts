@@ -6,7 +6,11 @@
 import type { GameSave } from '../../core/storage';
 import { BEAT, REWARDS, STEP, type BeatConfig } from './config';
 
-export type Mode = 'cube' | 'jet';
+/**
+ * cube: tap/hold = jump. jet: hold = rise. arrow ("Pfeil"): hold = diagonally up, release =
+ * diagonally down. ball ("Kugel"): tap = turn gravity around. flap ("Flügel"): tap = wing beat.
+ */
+export type Mode = 'cube' | 'jet' | 'arrow' | 'ball' | 'flap';
 /** 1 = normal (falls down), -1 = upside down (falls up). */
 export type Grav = 1 | -1;
 
@@ -17,6 +21,8 @@ export interface BlockObj {
   y: number;
   w: number;
   h: number;
+  /** Only for drawing: part of a sloped corridor wall (1 = standing on the floor, -1 = hanging from the ceiling). */
+  wall?: Grav;
 }
 
 /** Spike: x = left edge, y = base line. dir 1 points up, -1 hangs down. size 1 or 0.5. */
@@ -60,6 +66,21 @@ export interface PortalObj {
   grav?: Grav;
   /** Height of the ceiling from here on; null = open sky. Undefined = unchanged. */
   roof?: number | null;
+  /** Speed portal: factor on the level speed from here on (see BEAT.speeds). */
+  speed?: number;
+}
+
+/**
+ * Drum wall ("Trommelwand"): the player stops in front of it (the music keeps going) and
+ * must tap `taps` times within `seconds`. Then the wall breaks and the run goes on at the
+ * next beat. Too slow = crash. x = left face of the wall, y = surface the player stands on.
+ */
+export interface GateObj {
+  kind: 'gate';
+  x: number;
+  y: number;
+  taps: number;
+  seconds: number;
 }
 
 /** Secret coin, x/y = center. index 0..2. */
@@ -70,7 +91,7 @@ export interface CoinObj {
   index: number;
 }
 
-export type LevelObj = BlockObj | SpikeObj | SawObj | PadObj | RingObj | PortalObj | CoinObj;
+export type LevelObj = BlockObj | SpikeObj | SawObj | PadObj | RingObj | PortalObj | CoinObj | GateObj;
 
 /** What the simulation needs to know about a level. */
 export interface LevelData {
@@ -104,6 +125,27 @@ export interface RunState {
   finished: boolean;
   /** Small correction to stay in sync with the music (pixels). */
   shift: number;
+  /** Factor on the level speed (speed portals). */
+  speedMul: number;
+  /** x = anchorX + (time - anchorT) × speed × speedMul + shift. Moves at speed portals and drum walls. */
+  anchorX: number;
+  anchorT: number;
+  /** Standing at a drum wall right now, or null. */
+  gate: GateRun | null;
+  /** After a drum wall: holding does not count until the button was released once. */
+  holdLock: boolean;
+}
+
+export interface GateRun {
+  /** Index of the wall in level.objects. */
+  index: number;
+  taps: number;
+  /** Time when the player arrived at the wall. */
+  start: number;
+  /** Time when the wall broke, -1 while still tapping. */
+  broke: number;
+  /** Time when the run goes on (the next beat after breaking). */
+  resume: number;
 }
 
 export interface StepInput {
@@ -120,7 +162,13 @@ export type RunEvent =
   | { type: 'ring'; x: number; y: number }
   | { type: 'portal'; portal: PortalObj }
   | { type: 'coin'; index: number; x: number; y: number }
-  | { type: 'death' }
+  | { type: 'flip' }
+  | { type: 'flap' }
+  | { type: 'gate'; gate: GateObj }
+  | { type: 'gateTap'; taps: number; need: number }
+  | { type: 'gateBreak'; gate: GateObj }
+  | { type: 'gateGo' }
+  | { type: 'death'; cause?: 'gate' }
   | { type: 'finish' };
 
 export interface Rect {
@@ -147,11 +195,26 @@ export function newRun(): RunState {
     dead: false,
     finished: false,
     shift: 0,
+    speedMul: 1,
+    anchorX: 0,
+    anchorT: 0,
+    gate: null,
+    holdLock: false,
   };
 }
 
 export function cloneRun(s: RunState): RunState {
-  return { ...s, used: [...s.used], coins: [...s.coins] };
+  return { ...s, used: [...s.used], coins: [...s.coins], gate: s.gate ? { ...s.gate } : null };
+}
+
+/** Where the player would be at a time, with the current speed (ignores portals ahead). */
+export function expectedX(s: RunState, level: LevelData, time: number): number {
+  return s.anchorX + (time - s.anchorT) * level.speed * s.speedMul;
+}
+
+/** Modes that fly freely (no jumping, block edges are slid along). */
+export function isFlyer(mode: Mode): boolean {
+  return mode === 'jet' || mode === 'flap';
 }
 
 export function overlaps(a: Rect, b: Rect): boolean {
@@ -202,6 +265,8 @@ export function objectSpan(o: LevelObj, cfg: BeatConfig = BEAT): [number, number
       return [o.x - cfg.coinRadius, o.x + cfg.coinRadius];
     case 'portal':
       return [o.x - 20, o.x + 20];
+    case 'gate':
+      return [o.x - 8, o.x + cfg.block * 2];
   }
 }
 
@@ -260,6 +325,42 @@ export function objectsNear(level: LevelData, x0: number, x1: number, cfg: BeatC
   return out;
 }
 
+/** Moves the reference point of the position (speed portals, drum walls). */
+function reanchor(s: RunState, x: number, t: number): void {
+  s.anchorX = x;
+  s.anchorT = t;
+  s.shift = 0;
+}
+
+/** One step while standing at a drum wall: count taps, break the wall, go on at the next beat. */
+function stepGate(level: LevelData, s: RunState, input: StepInput, events: RunEvent[]): void {
+  const g = s.gate!;
+  const wall = level.objects[g.index] as GateObj;
+  if (g.broke < 0) {
+    if (input.press) {
+      g.taps += 1;
+      events.push({ type: 'gateTap', taps: g.taps, need: wall.taps });
+    }
+    if (g.taps >= wall.taps) {
+      g.broke = s.time;
+      g.resume = (Math.ceil(beatAt(s.time, level.bpm) - 1e-6) * 60) / level.bpm;
+      events.push({ type: 'gateBreak', gate: wall });
+    } else if (s.time - g.start >= wall.seconds) {
+      s.dead = true;
+      events.push({ type: 'death', cause: 'gate' });
+      return;
+    }
+  }
+  if (g.broke >= 0 && s.time >= g.resume - 1e-9) {
+    s.used.push(g.index);
+    s.gate = null;
+    reanchor(s, s.x, g.resume);
+    s.buffer = 0;
+    s.holdLock = input.hold;
+    events.push({ type: 'gateGo' });
+  }
+}
+
 /**
  * One simulation step. Changes s and returns what happened (for sounds and effects).
  * The order matters and is the same in the game and in the tests.
@@ -273,8 +374,14 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
   const wasOnGround = s.onGround;
 
   s.time += dt;
-  s.x = s.time * level.speed + s.shift;
   if (input.press) s.buffer = cfg.pressBuffer;
+  if (s.holdLock && !input.hold) s.holdLock = false;
+  if (s.gate) {
+    stepGate(level, s, input, events);
+    return events;
+  }
+  const hold = input.hold && !s.holdLock;
+  s.x = s.anchorX + (s.time - s.anchorT) * level.speed * s.speedMul + s.shift;
   const near = objectsNear(level, Math.min(prevX, s.x) - S * 3, Math.max(prevX, s.x) + S * 3, cfg);
   const objects = level.objects;
 
@@ -284,7 +391,7 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
     if (o.kind !== 'portal' || !(prevX < o.x && o.x <= s.x)) continue;
     if (o.mode && o.mode !== s.mode) {
       s.mode = o.mode;
-      s.vy *= o.mode === 'jet' ? 0.4 : 0.6;
+      s.vy *= o.mode === 'jet' ? 0.4 : o.mode === 'flap' ? 0.3 : 0.6;
     }
     if (o.grav && o.grav !== s.grav) {
       s.grav = o.grav;
@@ -293,15 +400,34 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
       s.coyote = 0;
     }
     if (o.roof !== undefined) s.roof = o.roof;
+    if (o.speed !== undefined && o.speed !== s.speedMul) {
+      reanchor(s, s.x, s.time);
+      s.speedMul = o.speed;
+    }
     events.push({ type: 'portal', portal: o });
   }
 
-  const g = s.grav;
+  // drum walls: stop right in front of one that is still standing
+  for (const i of near) {
+    const o = objects[i];
+    if (o.kind !== 'gate' || s.used.includes(i)) continue;
+    const stop = o.x - S / 2;
+    if (prevX <= stop + 1e-6 && s.x >= stop - 1e-6) {
+      s.x = stop;
+      reanchor(s, stop, s.time);
+      s.vy = 0;
+      s.gate = { index: i, taps: 0, start: s.time, broke: -1, resume: -1 };
+      events.push({ type: 'gate', gate: o });
+      return events;
+    }
+  }
+
   const me = playerRect(s, 0, cfg);
 
   // jump rings (cube only): a fresh press while touching one
   let ringUsed = false;
   if (s.mode === 'cube' && s.buffer > 0) {
+    const g = s.grav;
     near.forEach((i) => {
       const o = objects[i];
       if (ringUsed || o.kind !== 'ring' || s.used.includes(i)) return;
@@ -317,36 +443,74 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
     });
   }
 
-  if (s.mode === 'cube') {
-    if (!ringUsed && (s.onGround || s.coyote > 0) && (input.hold || s.buffer > 0)) {
-      s.vy = cfg.jumpVelocity * g;
-      s.onGround = false;
-      s.buffer = 0;
-      s.coyote = 0;
-      events.push({ type: 'jump' });
+  switch (s.mode) {
+    case 'cube': {
+      const g = s.grav;
+      if (!ringUsed && (s.onGround || s.coyote > 0) && (hold || s.buffer > 0)) {
+        s.vy = cfg.jumpVelocity * g;
+        s.onGround = false;
+        s.buffer = 0;
+        s.coyote = 0;
+        events.push({ type: 'jump' });
+      }
+      s.vy -= cfg.gravity * g * dt;
+      s.vy = g === 1 ? Math.max(s.vy, -cfg.maxFallSpeed) : Math.min(s.vy, cfg.maxFallSpeed);
+      break;
     }
-    s.vy -= cfg.gravity * g * dt;
-    s.vy = g === 1 ? Math.max(s.vy, -cfg.maxFallSpeed) : Math.min(s.vy, cfg.maxFallSpeed);
-  } else {
-    // turning around uses the stronger brake: the jet floats for a moment instead of overshooting
-    const dir = (input.hold ? 1 : -1) * g;
-    const accel = s.vy * dir < 0 ? cfg.jetBrake : cfg.jetAccel;
-    s.vy += dir * accel * dt;
-    s.vy = Math.max(-cfg.jetMaxSpeed, Math.min(cfg.jetMaxSpeed, s.vy));
+    case 'jet': {
+      // turning around uses the stronger brake: the jet floats for a moment instead of overshooting
+      const dir = (hold ? 1 : -1) * s.grav;
+      const accel = s.vy * dir < 0 ? cfg.jetBrake : cfg.jetAccel;
+      s.vy += dir * accel * dt;
+      s.vy = Math.max(-cfg.jetMaxSpeed, Math.min(cfg.jetMaxSpeed, s.vy));
+      break;
+    }
+    case 'arrow':
+      s.vy = (hold ? 1 : -1) * s.grav * level.speed * s.speedMul * cfg.arrowSlope;
+      break;
+    case 'ball': {
+      if ((s.onGround || s.coyote > 0) && s.buffer > 0) {
+        s.grav = s.grav === 1 ? -1 : 1;
+        s.vy = -s.grav * cfg.ballPush;
+        s.onGround = false;
+        s.buffer = 0;
+        s.coyote = 0;
+        events.push({ type: 'flip' });
+      }
+      const g = s.grav;
+      s.vy -= cfg.ballGravity * g * dt;
+      s.vy = g === 1 ? Math.max(s.vy, -cfg.ballMaxFall) : Math.min(s.vy, cfg.ballMaxFall);
+      break;
+    }
+    case 'flap': {
+      const g = s.grav;
+      if (s.buffer > 0) {
+        s.vy = cfg.flapVelocity * g;
+        s.onGround = false;
+        s.buffer = 0;
+        events.push({ type: 'flap' });
+      }
+      s.vy -= cfg.flapGravity * g * dt;
+      s.vy = g === 1 ? Math.max(s.vy, -cfg.flapMaxFall) : Math.min(s.vy, cfg.flapMaxFall);
+      break;
+    }
   }
+  const g = s.grav;
   s.y += s.vy * dt;
   s.buffer = Math.max(0, s.buffer - dt);
   s.onGround = false;
 
-  // blocks, pass 1: land on top (or for the jet: slide along the underside)
-  const jet = s.mode === 'jet';
+  // blocks, pass 1: land on top (or for flyers: slide along the underside). The arrow never lands.
+  const mode = s.mode;
+  const jet = isFlyer(mode);
+  const arrow = mode === 'arrow';
   const snap = jet ? cfg.jetSnap : cfg.landingSnap;
   const blocks: BlockObj[] = [];
   for (const i of near) {
     const o = objects[i];
     if (o.kind !== 'block' || o.x > s.x + S || o.x + o.w < s.x - S) continue;
     blocks.push(o);
-    if (!overlaps(playerRect(s, 0, cfg), o)) continue;
+    if (arrow || !overlaps(playerRect(s, 0, cfg), o)) continue;
     const top = o.y + o.h;
     const bottom = o.y;
     // the jet also slides onto a block edge it only grazes (from the side, less than snap deep)
@@ -384,14 +548,15 @@ export function stepRun(level: LevelData, s: RunState, input: StepInput, dt = ST
   }
 
   if (s.onGround && !wasOnGround) events.push({ type: 'land', speed: Math.abs(prevY - s.y) / dt });
-  s.coyote = s.onGround && !jet ? cfg.coyoteTime : Math.max(0, s.coyote - dt);
+  const grounded = mode === 'cube' || mode === 'ball';
+  s.coyote = s.onGround && grounded ? cfg.coyoteTime : Math.max(0, s.coyote - dt);
 
   // blocks, pass 2: anything still overlapping is a crash
-  const body = playerRect(s, jet ? cfg.jetBlockInset : 0.5, cfg);
+  const body = playerRect(s, arrow ? cfg.arrowInset : jet ? cfg.jetBlockInset : 0.5, cfg);
   let dead = blocks.some((o) => overlaps(body, o));
 
   // hazards and pick-ups
-  const inner = playerRect(s, cfg.hazardInset, cfg);
+  const inner = playerRect(s, arrow ? Math.max(cfg.hazardInset, cfg.arrowInset) : cfg.hazardInset, cfg);
   const full = playerRect(s, 0, cfg);
   near.forEach((i) => {
     const o = objects[i];

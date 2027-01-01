@@ -6,7 +6,7 @@ Live: https://markuskuchnia.github.io/tapverse/
 
 - **Sky Stack**: Staple Blöcke mit perfektem Timing durch zehn Höhenzonen bis ins Tiefe All. Mit blauen Münzen kaufst du neue Blöcke wie Glas, Wackelpudding oder Lava.
 - **Pixel Pilot**: Flieg als Viereck durch enge Lücken, sammle Goldmünzen, kaufe 16 Figuren und schalte zehn Landschaften frei.
-- **Beat Rush**: Spring und flieg im Takt der Musik durch 6 Level.
+- **Beat Rush**: Spring, flieg, zickzacke und trommle im Takt der Musik durch 16 Level.
 - **Spin Drop**: Dreh den Turm, damit der Ball durch die Lücken fällt und nicht auf roten Feldern landet.
 - **Hop Town**: Hüpf über Straßen, Gleise und Flüsse, bevor dich der Pixelsturm einholt.
 - **Rico Shot**: Ziel mit dem Laser, lass Kugeln abprallen und erledige alle Ninjas mit möglichst wenig Schüssen.

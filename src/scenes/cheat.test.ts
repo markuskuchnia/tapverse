@@ -4,7 +4,7 @@ import { silentAudio } from '../audio/types';
 import type { AppContext, Scene } from '../core/scene';
 import { defaultSave } from '../core/storage';
 import { GAMES } from '../games/registry';
-import { CHEAT_CODE, CHEAT_HOTSPOT, CHEAT_HOTSPOT_START, CheatScene, setGameCoins } from './cheat';
+import { CHEAT_CODE, CHEAT_HOTSPOT, CHEAT_HOTSPOT_START, CheatScene, applyCheat, setGameCoins } from './cheat';
 import { DeviceSelectScene } from './deviceSelect';
 import { GameSelectScene } from './gameSelect';
 
@@ -107,7 +107,51 @@ describe('cheat menu', () => {
     expect(app.saves).toBe(0);
     type(s, CHEAT_CODE);
     s.onKeyCode('Enter');
-    expect(app.save.slam.coins).toBe(999);
+    // plus is the default: 50 + 999
+    expect(app.save.slam.coins).toBe(1049);
+  });
+
+  it('can take coins away (never below 0) or set them', () => {
+    const app = fakeApp();
+    app.save.dash.coins = 800_000;
+    const i = GAMES.findIndex((g) => g.id === 'dash');
+    // minus by tapping the "− WEG" button (middle of the row above the keypad)
+    const s1 = new CheatScene(app, () => undefined);
+    s1.onPointerDown(100, 150 + i * 62 + 20);
+    s1.render(fakeCtx());
+    s1.onPointerDown(225, 292 + 26);
+    expect(s1.currentOp).toBe('minus');
+    type(s1, '500000');
+    s1.onKeyCode('Enter');
+    type(s1, CHEAT_CODE);
+    s1.onKeyCode('Enter');
+    expect(app.save.dash.coins).toBe(300_000);
+    // minus more than there is: 0
+    const s2 = new CheatScene(app, () => undefined);
+    s2.onPointerDown(100, 150 + i * 62 + 20);
+    s2.onKeyCode('NumpadSubtract');
+    type(s2, '999999');
+    s2.onKeyCode('Enter');
+    type(s2, CHEAT_CODE);
+    s2.onKeyCode('Enter');
+    expect(app.save.dash.coins).toBe(0);
+    // set with the "= SETZEN" button
+    const s3 = new CheatScene(app, () => undefined);
+    s3.onPointerDown(100, 150 + i * 62 + 20);
+    s3.onPointerDown(350, 292 + 26);
+    expect(s3.currentOp).toBe('set');
+    type(s3, '1234');
+    s3.onKeyCode('Enter');
+    type(s3, CHEAT_CODE);
+    s3.onKeyCode('Enter');
+    expect(app.save.dash.coins).toBe(1234);
+  });
+
+  it('applyCheat adds, takes away and sets', () => {
+    expect(applyCheat(100, 'plus', 50)).toBe(150);
+    expect(applyCheat(100, 'minus', 30)).toBe(70);
+    expect(applyCheat(100, 'minus', 500)).toBe(0);
+    expect(applyCheat(100, 'set', 7)).toBe(7);
   });
 
   it('erase, back and the amount limit work', () => {

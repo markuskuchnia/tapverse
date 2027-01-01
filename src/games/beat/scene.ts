@@ -23,13 +23,17 @@ import {
   drawBlock,
   drawFinish,
   drawFlash,
+  drawGate,
   drawGround,
+  GATE_H,
+  GATE_W,
   drawPad,
   drawPortal,
   drawRing,
   drawRoof,
   drawSaw,
   drawSecretCoin,
+  drawSlopeWall,
   drawSpike,
   portalColor,
   sx,
@@ -44,6 +48,7 @@ import {
   cloneRun,
   coinKey,
   collectSecretCoin,
+  expectedX,
   isUnlocked,
   levelKey,
   newRun,
@@ -54,10 +59,13 @@ import {
   SpanPlayer,
   stepRun,
   type AttemptReward,
+  type BlockObj,
+  type GateObj,
+  type Mode,
   type RunEvent,
   type RunState,
 } from './logic';
-import { drawJet, drawSkin, findSkin } from './skins';
+import { drawArrowShip, drawBall, drawJet, drawSkin, drawWings, findSkin } from './skins';
 
 type State = 'play' | 'dead' | 'done';
 
@@ -113,6 +121,39 @@ interface Rocket {
 /** How far the camera looks further ahead while flying (pixels). */
 const JET_LEAD = 34;
 
+/** Hints the first times a mode or thing appears in a level. */
+const MODE_HINTS: Partial<Record<Mode, string>> = {
+  jet: 'Halten = hoch · Loslassen = runter',
+  arrow: 'PFEIL! · Halten = schräg hoch, Loslassen = runter',
+  ball: 'KUGEL! · Tippen = Schwerkraft umdrehen',
+  flap: 'FLÜGEL! · Jeder Tipp = ein Flügelschlag',
+};
+
+const SPEED_NAMES: [number, string][] = [
+  [0.95, 'Langsamer …'],
+  [1.1, 'Normales Tempo'],
+  [1.4, 'Schneller!'],
+  [9, 'TURBO!'],
+];
+
+/** Camera lead for a mode and speed: flying modes look further ahead, and so does a faster run. */
+function leadFor(run: RunState): number {
+  const flying = run.mode === 'jet' || run.mode === 'arrow' || run.mode === 'flap';
+  return (flying ? JET_LEAD : 0) + (run.speedMul - 1) * 90;
+}
+
+/** Pieces of a broken drum wall (world coordinates). */
+interface Shard {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  spin: number;
+  size: number;
+  color: string;
+}
+
 /** One level of Beat Rush: runs attempt after attempt until the level is done. */
 export class BeatScene implements Scene {
   private readonly app: AppContext;
@@ -136,7 +177,18 @@ export class BeatScene implements Scene {
   private flashColor = '255,255,255';
   private keyHeld = false;
   private pointerHeld = false;
-  private pressQueued = false;
+  /** Presses not yet handed to the simulation (one per step, so fast drumming is never lost). */
+  private pressQueued = 0;
+  /** Wing position for drawing (1 right after a wing beat). */
+  private wing = 0;
+  /** Arrow zigzag trail (world points) and the drum wall pieces. */
+  private zigzag: { x: number; y: number }[] = [];
+  private shards: Shard[] = [];
+  /** Hints already shown in this level (once per visit, also in practice mode). */
+  private readonly hinted = new Set<string>();
+  /** Little punch of the drum wall counter on every tap. */
+  private tapPunch = 0;
+  private goFlash = 0;
   private trailTimer = 0;
   private waves: Wave[] = [];
   private popups: Popup[] = [];
@@ -190,7 +242,7 @@ export class BeatScene implements Scene {
     let k = 0;
     while (!s.dead && !s.finished && s.time < 300) {
       stepRun(this.level.data, s, player.input(s.time));
-      if (s.mode === 'jet' && k++ % 3 === 0) this.guide.push({ x: s.x, y: s.y + S / 2 });
+      if ((s.mode === 'jet' || s.mode === 'arrow' || s.mode === 'flap') && k++ % 3 === 0) this.guide.push({ x: s.x, y: s.y + S / 2 });
     }
   }
 
@@ -219,8 +271,11 @@ export class BeatScene implements Scene {
     this.bestAtStart = this.save.progress[levelKey(this.n)] ?? 0;
     this.trail = [];
     this.rockets = [];
-    this.lead = this.run.mode === 'jet' ? JET_LEAD : 0;
+    this.lead = leadFor(this.run);
     this.camX = this.run.x - BEAT.screenX + this.lead;
+    this.zigzag = [];
+    this.shards = [];
+    this.goFlash = 0;
     if (!this.practice) this.app.audio.restartMusic(this.level.spec.track);
   }
 
@@ -229,7 +284,7 @@ export class BeatScene implements Scene {
   }
 
   private press(): void {
-    if (this.state === 'play') this.pressQueued = true;
+    if (this.state === 'play') this.pressQueued = Math.min(3, this.pressQueued + 1);
     else if (this.state === 'done' && this.timer > 1.2) this.restartLevel();
   }
 
@@ -323,7 +378,8 @@ export class BeatScene implements Scene {
     this.app.persist();
   }
 
-  private die(): void {
+  private die(cause?: 'gate'): void {
+    if (cause === 'gate') this.popups.push({ text: 'Zu langsam! Schneller trommeln!', x: W / 2, y: 330, age: 0, color: '#ffcc66' });
     this.state = 'dead';
     this.timer = 0;
     this.shake = 0.5;
@@ -446,9 +502,12 @@ export class BeatScene implements Scene {
         }));
         break;
       case 'portal': {
-        this.app.audio.sfx('portal');
-        if (e.portal.mode === 'jet' && this.attempts <= 2 && !this.practice) {
-          this.toast = { text: 'Halten = hoch · Loslassen = runter', age: 0 };
+        this.app.audio.sfx(e.portal.speed !== undefined && !e.portal.mode ? 'whoosh' : 'portal');
+        const hintText = e.portal.mode ? MODE_HINTS[e.portal.mode] : undefined;
+        if (e.portal.mode && hintText && (e.portal.mode !== 'jet' || (this.attempts <= 2 && !this.practice))) this.hint(e.portal.mode, hintText);
+        if (e.portal.speed !== undefined) {
+          const name = SPEED_NAMES.find(([limit]) => (e.portal.speed ?? 1) < limit)?.[1] ?? '';
+          this.popups.push({ text: name, x: W / 2, y: 200, age: 0, color: portalColor(e.portal) });
         }
         const color = portalColor(e.portal);
         this.flash = 0.25;
@@ -490,13 +549,115 @@ export class BeatScene implements Scene {
         }));
         break;
       }
+      case 'flip':
+        this.app.audio.sfx('jump', 2);
+        this.stretch = 0.8;
+        this.waves.push({ x: this.run.x, y: this.run.y + S / 2, age: 0, color: '#ff4d5e', size: 30 });
+        break;
+      case 'flap':
+        this.app.audio.sfx('flap');
+        this.wing = 1;
+        this.particles.burst(p.x - 6, p.y + 6, 4, () => ({
+          vx: rand(-120, -30),
+          vy: rand(20, 90),
+          life: rand(0.25, 0.45),
+          size: rand(2, 3.5),
+          color: '#ffffff',
+          shape: 'circle',
+          glow: true,
+        }));
+        break;
+      case 'gate':
+        this.app.audio.sfx('tackle');
+        this.shake = 0.15;
+        this.hint('gate', 'Tippe so schnell du kannst!');
+        break;
+      case 'gateTap': {
+        this.app.audio.sfx('hit', Math.min(12, Math.floor((e.taps / e.need) * 12)));
+        this.tapPunch = 1;
+        this.shake = Math.max(this.shake, 0.06);
+        const gate = this.currentGate();
+        if (gate) {
+          const x = sx(view, gate.x);
+          this.particles.burst(x, p.y + rand(-50, 30), 3, () => ({
+            vx: rand(-160, -20),
+            vy: rand(-160, 40),
+            gravity: 600,
+            life: rand(0.25, 0.5),
+            size: rand(2, 4),
+            color: Math.random() < 0.5 ? '#f3e2c0' : this.level.spec.palette.accent,
+            shape: 'square',
+            spin: rand(-10, 10),
+          }));
+        }
+        break;
+      }
+      case 'gateBreak':
+        this.breakGate(e.gate);
+        break;
+      case 'gateGo':
+        this.goFlash = 1;
+        this.popups.push({ text: 'LOS!', x: BEAT.screenX + 90, y: 380, age: 0, color: '#ffffff' });
+        break;
       case 'death':
-        this.die();
+        this.die(e.cause);
         break;
       case 'finish':
         this.complete();
         break;
     }
+  }
+
+  /** Shows a hint the first three attempts in a level (every mode and thing has its own). */
+  private hint(key: string, text: string): void {
+    const seen = this.attempts <= 3 || !this.hinted.has(key);
+    if (!seen) return;
+    this.hinted.add(key);
+    this.toast = { text, age: 0 };
+  }
+
+  private currentGate(): GateObj | null {
+    const g = this.run.gate;
+    if (!g) return null;
+    const o = this.level.data.objects[g.index];
+    return o.kind === 'gate' ? o : null;
+  }
+
+  /** The drum wall bursts into pieces. */
+  private breakGate(gate: GateObj): void {
+    this.app.audio.sfx('smash');
+    this.app.audio.sfx('boom');
+    this.shake = 0.35;
+    this.flash = 0.45;
+    this.flashColor = '255,236,200';
+    const pal = this.level.spec.palette;
+    for (let i = 0; i < 26; i++) {
+      this.shards.push({
+        x: gate.x + rand(0, GATE_W),
+        y: gate.y + rand(0, GATE_H),
+        vx: rand(120, 520),
+        vy: rand(-80, 420),
+        rot: rand(0, 6),
+        spin: rand(-12, 12),
+        size: rand(6, 16),
+        color: ['#f3e2c0', '#a8683a', '#ffd45e', pal.accent][i % 4],
+      });
+    }
+    this.waves.push({ x: gate.x + GATE_W / 2, y: gate.y + GATE_H / 2, age: 0, color: pal.accent, size: 160 });
+    this.flashes.push({ x: gate.x + GATE_W / 2, y: gate.y + GATE_H / 2, age: 0, life: 0.4, size: 120, color: '#ffffff' });
+    const view = this.view();
+    this.particles.burst(sx(view, gate.x + GATE_W / 2), sy(view, gate.y + GATE_H / 2), 40, (i) => ({
+      vx: rand(0, 520),
+      vy: rand(-380, 260),
+      gravity: 700,
+      drag: 1,
+      life: rand(0.5, 1),
+      size: rand(2, 5),
+      color: i % 3 ? pal.accent : '#ffffff',
+      shape: i % 2 ? 'spark' : 'square',
+      glow: i % 2 === 0,
+      spin: rand(-8, 8),
+    }));
   }
 
   // ------------------------------------------------------------ update
@@ -513,6 +674,16 @@ export class BeatScene implements Scene {
     for (const f of this.flashes) f.age += dt;
     this.flashes = this.flashes.filter((f) => f.age < f.life);
     this.updateRockets(dt);
+    this.wing = Math.max(0, this.wing - dt * 4);
+    this.tapPunch = Math.max(0, this.tapPunch - dt * 8);
+    this.goFlash = Math.max(0, this.goFlash - dt * 2.5);
+    for (const sh of this.shards) {
+      sh.vy -= 1400 * dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      sh.rot += sh.spin * dt;
+    }
+    this.shards = this.shards.filter((sh) => sh.y > -200);
     for (const p of this.popups) p.age += dt;
     this.popups = this.popups.filter((p) => p.age < 1.4);
     if (this.toast) {
@@ -589,39 +760,57 @@ export class BeatScene implements Scene {
 
   private updatePlay(dt: number): void {
     const run = this.run;
-    const input = { hold: this.holding, press: this.pressQueued };
-    this.pressQueued = false;
+    const input = { hold: this.holding, press: this.pressQueued > 0 };
+    this.pressQueued = Math.max(0, this.pressQueued - 1);
 
     // stay in time with the music: nudge the position a little (never jumps)
-    if (!this.practice) {
+    if (!this.practice && !run.gate) {
       const mt = this.app.audio.musicTime();
       if (mt !== null && mt > 0.25) {
-        const err = mt * this.level.data.speed - run.x;
+        const err = expectedX(run, this.level.data, mt) - run.x;
         if (Math.abs(err) > 4 && Math.abs(err) < 240) run.shift += clamp(err * 0.05, -1.2, 1.2);
       }
     }
 
+    const prevMode = run.mode;
     const events = stepRun(this.level.data, run, input, dt);
     const g = run.grav;
-    if (run.mode === 'cube') {
+    if (run.mode !== prevMode) this.rot = run.mode === 'cube' ? Math.round(this.rot / (Math.PI / 2)) * (Math.PI / 2) : 0;
+    if (run.gate) {
+      // standing at the drum wall: settle upright
+      this.rot += (Math.round(this.rot / (Math.PI / 2)) * (Math.PI / 2) - this.rot) * Math.min(1, dt * 20);
+    } else if (run.mode === 'cube') {
       if (run.onGround) {
         const target = Math.round(this.rot / (Math.PI / 2)) * (Math.PI / 2);
         this.rot += (target - this.rot) * Math.min(1, dt * 20);
       } else {
         this.rot += (BEAT.turnPerJump / AIR_TIME) * dt * g;
       }
+    } else if (run.mode === 'ball') {
+      // rolls along its surface
+      this.rot += ((this.level.data.speed * run.speedMul) / (S / 2)) * dt * g;
+    } else if (run.mode === 'arrow') {
+      const target = -Math.atan2(run.vy, this.level.data.speed * run.speedMul);
+      this.rot += (target - this.rot) * Math.min(1, dt * 30);
     } else {
-      const target = -Math.atan2(run.vy, this.level.data.speed) * 0.8;
+      const target = -Math.atan2(run.vy, this.level.data.speed * run.speedMul) * 0.8;
       this.rot += (target - this.rot) * Math.min(1, dt * 14);
     }
     for (const e of events) this.onEvent(e);
     if (this.state !== 'play') return;
 
-    // camera: looks a bit further ahead while flying
-    this.lead += ((run.mode === 'jet' ? JET_LEAD : 0) - this.lead) * Math.min(1, dt * 3);
+    // camera: looks a bit further ahead while flying and when fast
+    this.lead += (leadFor(run) - this.lead) * Math.min(1, dt * 3);
     this.camX = run.x - BEAT.screenX + this.lead;
     this.trail.push({ x: run.x, y: run.y + S / 2 });
     if (this.trail.length > 26) this.trail.shift();
+    if (run.mode === 'arrow') {
+      const last = this.zigzag[this.zigzag.length - 1];
+      if (!last || run.x - last.x > 3) this.zigzag.push({ x: run.x, y: run.y + S / 2 });
+      while (this.zigzag.length > 0 && run.x - this.zigzag[0].x > 380) this.zigzag.shift();
+    } else if (this.zigzag.length) {
+      this.zigzag.shift();
+    }
     const targetY = run.roof !== null ? Math.max(0, run.roof - 360) : Math.max(0, run.y - BEAT.cameraFollowAbove);
     this.camY += (targetY - this.camY) * Math.min(1, dt * 4);
 
@@ -630,7 +819,9 @@ export class BeatScene implements Scene {
     const skin = findSkin(this.skinId);
     if (this.trailTimer <= 0) {
       const p = this.playerScreen();
-      if (run.mode === 'jet') {
+      if (run.gate || run.mode === 'arrow') {
+        this.trailTimer = 0.05;
+      } else if (run.mode === 'jet') {
         this.trailTimer = 0.016;
         const back = Math.cos(this.rot) * S * 0.7;
         const ex = p.x - back;
@@ -691,7 +882,8 @@ export class BeatScene implements Scene {
     // practice: checkpoints every few seconds in a calm moment
     if (this.practice) {
       this.sinceCheckpoint += dt;
-      if (this.sinceCheckpoint >= BEAT.checkpointEvery && (run.mode === 'jet' || run.onGround)) {
+      const calm = run.mode === 'jet' || run.mode === 'arrow' || run.mode === 'flap' || run.onGround;
+      if (this.sinceCheckpoint >= BEAT.checkpointEvery && calm && !run.gate) {
         this.sinceCheckpoint = 0;
         this.checkpoints.push({ run: cloneRun(run) });
       }
@@ -742,6 +934,8 @@ export class BeatScene implements Scene {
       ctx.restore();
     }
     this.drawTrail(ctx, v);
+    this.drawZigzag(ctx, v);
+    this.drawShards(ctx, v);
     this.particles.render(ctx);
     for (const f of this.flashes) drawFlash(ctx, sx(v, f.x), sy(v, f.y), f.size, f.color, f.age / f.life);
     this.drawPlayer(ctx, pulse);
@@ -760,6 +954,7 @@ export class BeatScene implements Scene {
       ctx.fillStyle = `rgba(${this.flashColor},${this.flash * 0.5})`;
       ctx.fillRect(0, 0, W, H);
     }
+    if (this.goFlash > 0) glow(ctx, BEAT.screenX, BEAT.groundScreenY - 40, 160 + (1 - this.goFlash) * 200, this.level.spec.palette.accent, this.goFlash * 0.5);
     this.drawHud(ctx);
     if (this.state === 'done') this.drawComplete(ctx);
     for (const b of this.buttons()) drawButton(ctx, b);
@@ -784,6 +979,7 @@ export class BeatScene implements Scene {
     const right = v.camX + W + 80;
     const objects = this.level.data.objects;
     const near = objectsNear(this.level.data, left, right);
+    this.drawSlopeWalls(ctx, v, near, left, right, pulse);
     // blocks first, then everything else on top
     for (let pass = 0; pass < 2; pass++) {
       for (const i of near) {
@@ -793,6 +989,7 @@ export class BeatScene implements Scene {
         if ((o.kind === 'block') !== (pass === 0)) continue;
         switch (o.kind) {
           case 'block':
+            if (o.wall) break;
             drawBlock(ctx, pal, sx(v, o.x), sy(v, o.y + o.h), o.w, o.h, pulse);
             break;
           case 'spike':
@@ -814,9 +1011,60 @@ export class BeatScene implements Scene {
             if (this.run.coins.includes(o.index)) break;
             drawSecretCoin(ctx, sx(v, o.x), sy(v, o.y), this.t, this.practice || !!this.save.progress[coinKey(this.n, o.index)]);
             break;
+          case 'gate': {
+            const g = this.run.gate;
+            const here = g?.index === i;
+            if (this.run.used.includes(i) || (here && g.broke >= 0)) break;
+            drawGate(ctx, pal, sx(v, o.x), sy(v, o.y), here ? g.taps / o.taps : 0, this.t, pulse, here, this.tapPunch);
+            break;
+          }
         }
       }
     }
+  }
+
+  /**
+   * Corridor walls of the arrow parts: neighbouring wall blocks become one sloped shape. Every
+   * corner point takes the higher of the two blocks next to it, so the slope covers all blocks.
+   */
+  private drawSlopeWalls(ctx: CanvasRenderingContext2D, v: View, near: number[], left: number, right: number, pulse: number): void {
+    const objects = this.level.data.objects;
+    const walls: BlockObj[] = [];
+    for (const i of near) {
+      const o = objects[i];
+      if (o.kind === 'block' && o.wall && o.x + o.w >= left - 40 && o.x <= right + 40) walls.push(o);
+    }
+    if (!walls.length) return;
+    walls.sort((a, b) => a.wall! - b.wall! || a.x - b.x);
+    let group: BlockObj[] = [];
+    const flush = () => {
+      if (!group.length) return;
+      const dir = group[0].wall!;
+      const baseY = dir === 1 ? group[0].y : group[0].y + group[0].h;
+      const height = (o: BlockObj) => o.h;
+      const pts: [number, number][] = [];
+      const edge = (h: number) => (dir === 1 ? baseY + h : baseY - h);
+      pts.push([sx(v, group[0].x), sy(v, edge(height(group[0])))]);
+      for (let k = 0; k < group.length; k++) {
+        const o = group[k];
+        const next = group[k + 1];
+        const h = next ? Math.max(height(o), height(next)) : height(o);
+        // the flat middle of a wide block stays flat
+        if (o.w > S * 0.75) {
+          if (k > 0) pts.push([sx(v, o.x + S * 0.25), sy(v, edge(height(o)))]);
+          pts.push([sx(v, o.x + o.w - S * 0.25), sy(v, edge(height(o)))]);
+        }
+        pts.push([sx(v, o.x + o.w), sy(v, edge(h))]);
+      }
+      drawSlopeWall(ctx, this.level.spec.palette, pts, sy(v, baseY), pulse);
+      group = [];
+    };
+    for (const o of walls) {
+      const last = group[group.length - 1];
+      if (last && (last.wall !== o.wall || Math.abs(last.x + last.w - o.x) > 0.5)) flush();
+      group.push(o);
+    }
+    flush();
   }
 
   /** Practice mode: faint dots along a safe route through the flying parts (only ahead of the player). */
@@ -836,10 +1084,57 @@ export class BeatScene implements Scene {
     ctx.restore();
   }
 
+  /** The arrow leaves a glowing zigzag line behind it. */
+  private drawZigzag(ctx: CanvasRenderingContext2D, v: View): void {
+    const n = this.zigzag.length;
+    if (n < 2 || this.state === 'done') return;
+    const skin = findSkin(this.skinId);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const head = this.zigzag[n - 1].x;
+    for (const [width, color, alpha] of [
+      [14, skin.color, 0.22],
+      [7, skin.color2, 0.55],
+      [2.5, '#ffffff', 0.9],
+    ] as const) {
+      ctx.lineWidth = width;
+      // fade out towards the tail in a few pieces
+      for (let part = 0; part < 4; part++) {
+        ctx.strokeStyle = rgba(color, alpha * (part + 1) * 0.25);
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < n; i++) {
+          const p = this.zigzag[i];
+          const k = 1 - (head - p.x) / 380;
+          if (k < part * 0.25 - 0.02 || k > (part + 1) * 0.25 + 0.02) continue;
+          if (!started) ctx.moveTo(sx(v, p.x), sy(v, p.y));
+          else ctx.lineTo(sx(v, p.x), sy(v, p.y));
+          started = true;
+        }
+        if (this.state === 'play' && part === 3 && this.run.mode === 'arrow') ctx.lineTo(sx(v, this.run.x), sy(v, this.run.y + S / 2));
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  /** Pieces of a smashed drum wall. */
+  private drawShards(ctx: CanvasRenderingContext2D, v: View): void {
+    for (const sh of this.shards) {
+      ctx.save();
+      ctx.translate(sx(v, sh.x), sy(v, sh.y));
+      ctx.rotate(sh.rot);
+      fillRoundRect(ctx, -sh.size / 2, -sh.size / 3, sh.size, (sh.size * 2) / 3, 2, sh.color);
+      ctx.restore();
+    }
+  }
+
   /** Glowing ribbon behind the player. */
   private drawTrail(ctx: CanvasRenderingContext2D, v: View): void {
     const n = this.trail.length;
-    if (n < 3 || this.state !== 'play') return;
+    if (n < 3 || this.state !== 'play' || this.run.mode === 'arrow' || this.run.gate) return;
     const skin = findSkin(this.skinId);
     const jet = this.run.mode === 'jet';
     const width = jet ? 9 : 7;
@@ -891,10 +1186,19 @@ export class BeatScene implements Scene {
     ctx.translate(p.x, p.y);
     if (this.run.grav === -1) ctx.scale(1, -1);
     const rot = this.run.grav === -1 ? -this.rot : this.rot;
-    if (this.run.mode === 'jet' && this.state === 'play') {
+    const mode = this.state === 'play' ? this.run.mode : 'cube';
+    if (mode === 'jet') {
       drawJet(ctx, this.skinId, 0, 0, S * 1.25, rot, this.t, this.holding ? 1 : 0.3, pulse);
+    } else if (mode === 'arrow') {
+      drawArrowShip(ctx, this.skinId, 0, 0, S * 0.95, rot, this.t, pulse);
+    } else if (mode === 'ball') {
+      drawBall(ctx, this.skinId, 0, 0, S, rot, this.t, pulse);
+    } else if (mode === 'flap') {
+      drawWings(ctx, this.skinId, 0, 0, S * 1.05, rot, this.t, this.wing, pulse);
     } else {
-      drawSkin(ctx, this.skinId, 0, 0, S, rot, this.t, this.stretch, pulse);
+      // at a drum wall the cube squashes on every tap
+      const squash = this.run.gate ? -this.tapPunch * 0.5 : this.stretch;
+      drawSkin(ctx, this.skinId, 0, 0, S, rot, this.t, squash, pulse);
     }
     ctx.restore();
   }
@@ -945,15 +1249,57 @@ export class BeatScene implements Scene {
       if (owned || now) drawCoin(ctx, cx, cy, 9, 0, 'pink');
       else drawCircle(ctx, cx, cy, 9, 'rgba(255,255,255,0.15)');
     }
+    this.drawGateHud(ctx);
     if (this.toast) {
       const a = Math.min(1, this.toast.age * 4) * (1 - smoothstep(2.4, 3, this.toast.age));
-      drawText(ctx, this.toast.text, W / 2, 128, { size: this.toast.text.length > 26 ? 19 : 22, color: '#7cffb2', outline: 'rgba(0,0,0,0.5)', alpha: a });
+      // long hints are split into two lines at the "·"
+      const lines = this.toast.text.split(' · ');
+      lines.forEach((line, i) => {
+        drawText(ctx, line, W / 2, 128 + i * 28, { size: line.length > 26 ? 19 : 22, color: '#7cffb2', outline: 'rgba(0,0,0,0.5)', alpha: a });
+      });
     }
     if (this.state === 'play' && this.attempts <= 2 && this.run.time < 4) {
       const a = 1 - smoothstep(3.2, 4, this.run.time);
       drawText(ctx, this.app.isTouch ? 'Tippen = Springen' : 'Leertaste = Springen', W / 2, 690, { size: 22, alpha: a, outline: 'rgba(0,0,0,0.45)', outlineWidth: 5 });
       drawText(ctx, 'Gedrückt halten = Fliegen', W / 2, 722, { size: 17, weight: 700, alpha: a * 0.85, outline: 'rgba(0,0,0,0.45)', outlineWidth: 5 });
     }
+  }
+
+  /** At a drum wall: big tap counter and a time bar. */
+  private drawGateHud(ctx: CanvasRenderingContext2D): void {
+    const g = this.run.gate;
+    const wall = this.currentGate();
+    if (!g || !wall || this.state !== 'play') return;
+    const left = Math.max(0, wall.seconds - (this.run.time - g.start));
+    const done = g.broke >= 0;
+    const cx = W / 2;
+    const cy = 250;
+    fillRoundRect(ctx, cx - 150, cy - 86, 300, 170, 26, 'rgba(8,6,20,0.62)');
+    ctx.strokeStyle = rgba(this.level.spec.palette.accent, 0.8);
+    ctx.lineWidth = 2;
+    roundRect(ctx, cx - 150, cy - 86, 300, 170, 26);
+    ctx.stroke();
+    drawText(ctx, done ? 'GESCHAFFT!' : 'TROMMELWAND', cx, cy - 58, { size: 20, weight: 900, color: done ? '#7cffb2' : '#ffd45e' });
+    const shown = Math.min(g.taps, wall.taps);
+    drawText(ctx, `${shown} / ${wall.taps}`, cx, cy - 4, {
+      size: 58 * (1 + this.tapPunch * 0.12),
+      weight: 900,
+      color: '#ffffff',
+      outline: 'rgba(0,0,0,0.5)',
+      outlineWidth: 8,
+    });
+    // time bar: green, then yellow, then red
+    const k = left / wall.seconds;
+    const bw = 240;
+    fillRoundRect(ctx, cx - bw / 2, cy + 42, bw, 16, 8, 'rgba(255,255,255,0.15)');
+    const color = done ? '#7cffb2' : k > 0.5 ? '#7cffb2' : k > 0.25 ? '#ffd45e' : '#ff5a4d';
+    if (k > 0) fillRoundRect(ctx, cx - bw / 2 + 2, cy + 44, Math.max(8, (bw - 4) * k), 12, 6, color);
+    const blink = !done && k < 0.25 && mod(this.t * 6, 1) < 0.5;
+    drawText(ctx, done ? 'Gleich geht es weiter …' : `${left.toFixed(1)} s · ${this.app.isTouch ? 'Tippen, tippen, tippen!' : 'Leertaste hämmern!'}`, cx, cy + 74, {
+      size: 15,
+      weight: 800,
+      color: blink ? '#ff5a4d' : '#ffffff',
+    });
   }
 
   private drawComplete(ctx: CanvasRenderingContext2D): void {

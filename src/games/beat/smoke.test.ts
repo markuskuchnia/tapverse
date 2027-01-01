@@ -8,7 +8,7 @@ import type { ShopScene } from '../../scenes/shop';
 import { beatCard } from './card';
 import { STEP } from './config';
 import { BeatHubScene } from './hub';
-import { LEVELS, getLevel } from './levels';
+import { LEVELS, getLevel, levelSeconds } from './levels';
 import { SpanPlayer } from './logic';
 import { BeatScene } from './scene';
 import { beatShop } from './shop';
@@ -64,7 +64,8 @@ function playSolution(scene: BeatScene, n: number, ctx: CanvasRenderingContext2D
   const level = getLevel(n);
   const player = new SpanPlayer(level.solution, level.spec.bpm);
   let t = 0;
-  const steps = Math.ceil((level.data.length / level.data.speed + 1) / STEP);
+  // drum walls and speed portals: the level lasts as long as its music, not length / speed
+  const steps = Math.ceil((levelSeconds(level.spec) + 1) / STEP);
   for (let i = 0; i < steps; i++) {
     const inp = player.input(t);
     if (inp.press) scene.onAction();
@@ -184,12 +185,12 @@ describe('Beat Rush smoke test', () => {
 
   it('the card shows the stars and draws its preview in both sizes', () => {
     const save = defaultSave();
-    expect(beatCard.stat(save)).toBe('⭐ 0 / 6');
+    expect(beatCard.stat(save)).toBe('⭐ 0 / 16');
     expect(beatCard.isNew(save)).toBe(true);
     save.beat.progress['level-1'] = 100;
     save.beat.progress['level-2'] = 40;
     save.beat.progress.sel = 200;
-    expect(beatCard.stat(save)).toBe('⭐ 1 / 6');
+    expect(beatCard.stat(save)).toBe('⭐ 1 / 16');
     const ctx = fakeCtx();
     for (let t = 0; t < 4; t += 0.1) {
       beatCard.preview(ctx, save, { x: 10, y: 10, w: 186, h: 176 }, t);

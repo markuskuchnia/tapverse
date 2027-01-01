@@ -36,6 +36,28 @@ export const BEAT = {
   /** The jet only crashes into a block side when it is more than this deep inside. */
   jetBlockInset: 4,
 
+  /**
+   * Arrow ("Pfeil"): held it flies diagonally up, released diagonally down. Vertical speed =
+   * horizontal speed × arrowSlope (1 = exactly 45°). Floor and ceiling are safe to slide on,
+   * blocks and spikes are not. Small hitbox: the arrow is a thin dart.
+   */
+  arrowSlope: 1,
+  arrowInset: 10,
+
+  /** Ball ("Kugel"): every tap on a surface turns gravity around. */
+  ballGravity: 3000,
+  /** Small push towards the new side, so the flip starts at once. */
+  ballPush: 170,
+  ballMaxFall: 900,
+
+  /** Wings ("Flügel"): every tap is a wing beat upwards, gravity pulls gently down. */
+  flapGravity: 1900,
+  flapVelocity: 470,
+  flapMaxFall: 540,
+
+  /** Speed portals ("Tempo-Portale"): factor on the level speed. */
+  speeds: { slow: 0.8, normal: 1, fast: 1.25, turbo: 1.5 },
+
   /** A falling player that is at most this far inside a block lands on top instead of crashing. */
   landingSnap: 9,
   /** Hazards (spikes, saws) use a smaller player hitbox, so near misses feel fair (was 6). */
@@ -68,8 +90,8 @@ export type BeatConfig = typeof BEAT;
 /** Rewards in pink coins. Secret coins are each collectable once ever. */
 export const REWARDS = {
   secretCoin: 5,
-  /** First completion of level 1..6. */
-  firstClear: [10, 12, 15, 18, 22, 30],
+  /** First completion of level 1..16. */
+  firstClear: [10, 12, 15, 18, 22, 30, 32, 35, 38, 42, 46, 50, 55, 60, 70, 80],
   /** Completing a level again. */
   repeatClear: 3,
   /** First time reaching 25 %, 50 % and 75 % in a level. */

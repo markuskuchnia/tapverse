@@ -8,8 +8,8 @@ import type { GameCard } from '../games/types';
 /**
  * Secret cheat menu, opened by an invisible button on the last "E" of the logo on the home screen
  * or on the "T" of the logo on the first screen (device select).
- * Step 1: pick a game. Step 2: type a coin amount. Step 3: type the cheat code.
- * The right code sets that game's coins to the amount. Everything has a hacker look.
+ * Step 1: pick a game. Step 2: type a coin amount and choose plus (add), minus (take away) or
+ * equals (set). Step 3: type the cheat code. The right code changes that game's coins. Everything has a hacker look.
  */
 export const CHEAT_CODE = '54321';
 /** Largest amount that can be typed (9 digits). */
@@ -33,6 +33,22 @@ export function inHotspot(h: { x: number; y: number; w: number; h: number }, x: 
 }
 
 type Step = 'game' | 'amount' | 'code' | 'done';
+
+/** What the amount does: add it, take it away or set the coins to it. */
+export type CheatOp = 'plus' | 'minus' | 'set';
+
+/** New coin count after applying op with amount to the current coins (never below 0). */
+export function applyCheat(current: number, op: CheatOp, amount: number): number {
+  if (op === 'plus') return current + amount;
+  if (op === 'minus') return Math.max(0, current - amount);
+  return amount;
+}
+
+const OPS: Array<{ op: CheatOp; label: string }> = [
+  { op: 'plus', label: '+ DAZU' },
+  { op: 'minus', label: '− WEG' },
+  { op: 'set', label: '= SETZEN' },
+];
 
 const GREEN = '#39ff6a';
 const GREEN_DIM = 'rgba(57,255,106,0.35)';
@@ -129,6 +145,10 @@ export class CheatScene implements Scene {
   private step: Step = 'game';
   private game: GameCard | null = null;
   private amount = '';
+  private op: CheatOp = 'plus';
+  /** Coins before and after the cheat (for the done screen). */
+  private before = 0;
+  private after = 0;
   private code = '';
   private wrongFor = 0;
 
@@ -142,9 +162,25 @@ export class CheatScene implements Scene {
     return this.step;
   }
 
+  /** The chosen operation, for tests. */
+  get currentOp(): CheatOp {
+    return this.op;
+  }
+
+  setOp(op: CheatOp): void {
+    if (this.step === 'amount') this.op = op;
+  }
+
+  /** The amount with its sign, e.g. "+500.000", "−500.000" or "= 500.000". */
+  private signed(): string {
+    const n = formatNumber(Number(this.amount));
+    return this.op === 'plus' ? `+${n}` : this.op === 'minus' ? `−${n}` : `= ${n}`;
+  }
+
   private pickGame(g: GameCard): void {
     this.game = g;
     this.amount = '';
+    this.op = 'plus';
     this.step = 'amount';
   }
 
@@ -179,7 +215,9 @@ export class CheatScene implements Scene {
       this.step = 'code';
     } else if (this.step === 'code') {
       if (this.code === CHEAT_CODE && this.game) {
-        setGameCoins(this.app.save, this.game.id, Number(this.amount));
+        this.before = this.game.coins(this.app.save);
+        this.after = applyCheat(this.before, this.op, Number(this.amount));
+        setGameCoins(this.app.save, this.game.id, this.after);
         this.app.persist();
         this.app.audio.sfx('buy');
         this.step = 'done';
@@ -250,8 +288,29 @@ export class CheatScene implements Scene {
     const gap = 14;
     const left = (W - 3 * kw - 2 * gap) / 2;
     const top = 372;
+    // plus / minus / set, only while typing the amount
+    const ops: Button[] =
+      this.step !== 'amount'
+        ? []
+        : OPS.map((o, i) => ({
+            x: left + i * (kw + gap),
+            y: 292,
+            w: kw,
+            h: 52,
+            label: o.label,
+            size: 17,
+            onClick: () => this.setOp(o.op),
+            draw: (ctx: CanvasRenderingContext2D, b: Button) => {
+              const on = this.op === o.op;
+              const color = o.op === 'minus' ? RED : o.op === 'plus' ? GREEN : '#3bd8ff';
+              if (on) fillRoundRect(ctx, b.x, b.y, b.w, b.h, 8, color);
+              else hackButton(ctx, b, color);
+              if (on) text(ctx, b.label, b.x + b.w / 2, b.y + b.h / 2 + 1, 17, '#001a08');
+            },
+          }));
     return [
       back,
+      ...ops,
       ...keys.map((k, i) => ({
         x: left + (i % 3) * (kw + gap),
         y: top + Math.floor(i / 3) * (kh + gap),
@@ -301,11 +360,12 @@ export class CheatScene implements Scene {
     if (this.step === 'game') {
       this.header(ctx, '> CHEAT_MODUS.exe', 'Wähle ein Spiel');
     } else if (this.step === 'amount' && g) {
-      this.header(ctx, `> ${g.title}`, 'Wie viele Münzen willst du?');
-      this.inputBox(ctx, 'MÜNZEN', this.amount === '' ? '' : formatNumber(Number(this.amount)), 200);
+      const label = this.op === 'plus' ? 'MÜNZEN DAZU' : this.op === 'minus' ? 'MÜNZEN WEG' : 'MÜNZEN SETZEN AUF';
+      this.header(ctx, `> ${g.title}`, `Jetzt: ${formatNumber(g.coins(this.app.save))} Münzen`);
+      this.inputBox(ctx, label, this.amount === '' ? '' : this.signed(), 200);
       drawCoin(ctx, 78, 237, 13, this.t * 2, g.coinKind);
     } else if (this.step === 'code' && g) {
-      this.header(ctx, '> ZUGRIFF ANFORDERN', `${formatNumber(Number(this.amount))} Münzen für ${g.title}`);
+      this.header(ctx, '> ZUGRIFF ANFORDERN', `${this.signed()} Münzen für ${g.title}`);
       this.inputBox(ctx, this.wrongFor > 0 ? '!! FALSCHER CODE !!' : 'CHEATCODE EINGEBEN', '*'.repeat(this.code.length), 200);
       if (this.wrongFor > 0) text(ctx, 'ZUGRIFF VERWEIGERT', W / 2, 318, 22, RED);
     } else if (this.step === 'done' && g) {
@@ -316,7 +376,10 @@ export class CheatScene implements Scene {
       ctx.restore();
       text(ctx, g.title, W / 2, 330, 24);
       drawCoin(ctx, W / 2, 400, 22, this.t * 3, g.coinKind);
-      text(ctx, `${formatNumber(Number(this.amount))} Münzen`, W / 2, 460, 26);
+      const diff = this.after - this.before;
+      const change = diff >= 0 ? `+${formatNumber(diff)}` : `−${formatNumber(-diff)}`;
+      text(ctx, change, W / 2, 452, 22, diff < 0 ? RED : GREEN);
+      text(ctx, `Jetzt: ${formatNumber(this.after)} Münzen`, W / 2, 492, 24);
     }
     for (const b of this.buttons()) drawButton(ctx, b);
   }
@@ -329,6 +392,9 @@ export class CheatScene implements Scene {
     const m = /^(?:Digit|Numpad)([0-9])$/.exec(code);
     if (m) this.digit(m[1]);
     else if (code === 'Backspace') this.erase();
+    else if (code === 'NumpadAdd' || code === 'BracketRight') this.setOp('plus');
+    else if (code === 'NumpadSubtract' || code === 'Minus' || code === 'Slash') this.setOp('minus');
+    else if (code === 'Equal') this.setOp('set');
     else if (code === 'Enter' || code === 'NumpadEnter') this.confirm();
   }
 

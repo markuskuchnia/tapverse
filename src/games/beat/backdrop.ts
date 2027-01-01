@@ -1,10 +1,12 @@
 /**
- * Detailed parallax backgrounds for Beat Rush: one scenery per level (neon city, pixel party,
- * deep sea, jungle, retro sunset, volcano). Everything that does not move by itself is painted
- * once into offscreen canvases ("layers") and only copied every frame. Moving details (lights,
- * plants, particles) are drawn live but kept cheap. Pure decoration: nothing here changes the rules.
+ * Detailed parallax backgrounds for Beat Rush. Ten sceneries (neon city, pixel party, deep sea,
+ * jungle, retro sunset, volcano, crystal cave / aurora ice field, drum temple, marble moon in space,
+ * above the clouds); levels can share a scenery, and a level's palette gives it its own look.
+ * Everything that does not move by itself is painted once into offscreen canvases ("layers") and
+ * only copied every frame. Moving details (lights, flames, drifting things, particles) are drawn
+ * live but kept cheap. Pure decoration: nothing here changes the rules.
  */
-import { mix, rgba, shade } from '../../core/color';
+import { hexToRgb, mix, rgba, shade } from '../../core/color';
 import { hash, mod } from '../../core/math';
 import { H, W, drawCircle } from '../../core/ui';
 import type { View } from './draw';
@@ -1518,9 +1520,1535 @@ function volcano(pal: Palette): Backdrop {
   };
 }
 
+// ============================================================== helpers for the newer sceneries
+
+/** Like mix(), but returns #rrggbb, so the result can go into rgba(), glow() and beam(). */
+function hexMix(a: string, b: string, t: number): string {
+  const A = hexToRgb(a);
+  const B = hexToRgb(b);
+  const k = Math.max(0, Math.min(1, t));
+  return `#${A.map((n, i) => Math.round(n + (B[i] - n) * k).toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Calls fn with the on-screen x of a point in a tiled layer (width w >= screen width, parallax p). */
+function eachCopy(v: View, p: number, w: number, tx: number, margin: number, fn: (x: number) => void): void {
+  const x = tileX(v, p, w, tx);
+  if (x < W + margin) fn(x);
+  if (x - w > -margin) fn(x - w);
+}
+
+/** Screen y of the foot line of a standing layer (see drawStanding). */
+function footY(v: View, p: number, lift: number): number {
+  return v.groundY + v.camY * p - lift;
+}
+
+interface Facets {
+  lit: string;
+  body: string;
+  dark: string;
+  edge: string;
+}
+
+/** A pointed crystal standing at (x, y): three facets (lit, body, shade) that meet in a sharp tip. */
+function crystal(c: Ctx, x: number, y: number, h: number, w: number, lean: number, f: Facets): void {
+  c.save();
+  c.translate(x, y);
+  c.rotate(lean);
+  const xs = [-w / 2, -w * 0.12, w * 0.24, w / 2];
+  const shoulder = (ex: number) => -h + w * 0.75 + Math.abs(ex) * 0.5;
+  [f.lit, f.body, f.dark].forEach((col, i) => {
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(xs[i], w * 0.2);
+    c.lineTo(xs[i], shoulder(xs[i]));
+    c.lineTo(0, -h);
+    c.lineTo(xs[i + 1], shoulder(xs[i + 1]));
+    c.lineTo(xs[i + 1], w * 0.2);
+    c.closePath();
+    c.fill();
+  });
+  c.strokeStyle = f.edge;
+  c.lineWidth = 1;
+  c.beginPath();
+  for (const ex of [xs[1], xs[2]]) {
+    c.moveTo(ex, 0);
+    c.lineTo(ex, shoulder(ex));
+    c.lineTo(0, -h);
+  }
+  c.stroke();
+  c.restore();
+}
+
+/** A soft flame (teardrop) standing at (x, y). */
+function teardrop(ctx: Ctx, x: number, y: number, w: number, h: number, tipX: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x - w, y);
+  ctx.quadraticCurveTo(x - w, y - h * 0.55, x + tipX, y - h);
+  ctx.quadraticCurveTo(x + w, y - h * 0.55, x + w, y);
+  ctx.quadraticCurveTo(x, y + w * 0.9, x - w, y);
+  ctx.fill();
+}
+
+/** Cross-shaped sparkle. */
+function sparkle(ctx: Ctx, x: number, y: number, size: number, color: string, a: number): void {
+  if (a <= 0.02) return;
+  ctx.fillStyle = rgba(color, a);
+  ctx.fillRect(x - size, y - 0.6, size * 2, 1.2);
+  ctx.fillRect(x - 0.6, y - size, 1.2, size * 2);
+  ctx.fillRect(x - 1.2, y - 1.2, 2.4, 2.4);
+}
+
+// ============================================================== 7: crystal cave / aurora ice field
+
+interface Shard {
+  x: number;
+  h: number;
+  w: number;
+  lean: number;
+  main: boolean;
+}
+
+function ice(pal: Palette): Backdrop {
+  const r = rng(77);
+  // a greenish far colour turns the crystal cave into an open ice field under the aurora
+  const [, fg, fb] = hexToRgb(pal.far);
+  const open = fg > fb;
+  const snow = hexMix(pal.far, '#ffffff', 0.75);
+  const stars = layer(900, 420, (c) => {
+    softBlob(c, 300, 120, 200, rgba(pal.far, 0.07));
+    softBlob(c, 700, 200, 160, rgba(pal.accent, 0.06));
+    paintStars(c, 900, 420, open ? 240 : 150, r, '#e6fbff');
+  });
+
+  // aurora: vertical rays along two waving ribbons, bright lower edge (far) fading up into accent
+  const AW = 900;
+  const AH = 330;
+  const aurora = layer(AW, AH, (c) => {
+    for (const rb of [
+      { base: 230, amp: 46, len: 160, ph: 0.4, a: 1 },
+      { base: 160, amp: 30, len: 110, ph: 2.2, a: 0.55 },
+    ]) {
+      for (let x = 0; x < AW; x += 3) {
+        const y = rb.base + ridge(AW, x, [[1, rb.amp, rb.ph], [3, rb.amp * 0.45, rb.ph * 2], [7, 7, 1]]);
+        const len = rb.len * (0.7 + 0.3 * Math.sin((x / AW) * Math.PI * 10 + rb.ph));
+        const k = rb.a * (0.3 + 0.7 * (0.5 + 0.5 * Math.sin((x / AW) * Math.PI * 8 + rb.ph))) * (0.55 + 0.45 * hash(Math.floor(x / 3) * 1.7 + rb.ph));
+        const g = c.createLinearGradient(0, y - len, 0, y + 12);
+        g.addColorStop(0, rgba(pal.accent, 0));
+        g.addColorStop(0.45, rgba(pal.accent, 0.26 * k));
+        g.addColorStop(0.82, rgba(pal.far, 0.5 * k));
+        g.addColorStop(0.92, rgba(hexMix(pal.far, '#ffffff', 0.45), 0.7 * k));
+        g.addColorStop(1, rgba(pal.far, 0));
+        c.fillStyle = g;
+        c.fillRect(x, y - len, 3, len + 12);
+      }
+    }
+  });
+
+  // far: jagged glacier peaks with lit faces
+  const farCol = hexMix(pal.skyBottom, pal.skyTop, 0.55);
+  const pts: [number, number][] = [];
+  for (let x = -30, up = true; x < 960; up = !up) {
+    pts.push([x, 230 - (up ? 80 + r() * 95 : 30 + r() * 45)]);
+    x += 24 + r() * 46;
+  }
+  const far = layer(900, 230 + FOOT, (c) => {
+    wrap(900, 0, (off) => {
+      c.save();
+      c.translate(off, 0);
+      c.fillStyle = farCol;
+      c.beginPath();
+      c.moveTo(pts[0][0], 230 + FOOT);
+      for (const [x, y] of pts) c.lineTo(x, y);
+      c.lineTo(pts[pts.length - 1][0], 230 + FOOT);
+      c.closePath();
+      c.fill();
+      c.fillStyle = rgba(pal.far, 0.13);
+      for (let i = 1; i < pts.length - 1; i++) {
+        const [x, y] = pts[i];
+        const [px, py] = pts[i - 1];
+        const [nx] = pts[i + 1];
+        if (y >= py) continue;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(px, py);
+        c.lineTo(px + (x - px) * 0.6, 230);
+        c.lineTo(x + (nx - x) * 0.2, 230);
+        c.closePath();
+        c.fill();
+        // snow cap
+        c.fillStyle = rgba(snow, 0.22);
+        c.beginPath();
+        c.moveTo(x, y);
+        c.lineTo(x - 14, y + 20);
+        c.lineTo(x - 4, y + 15);
+        c.lineTo(x + 3, y + 24);
+        c.lineTo(x + 12, y + 17);
+        c.closePath();
+        c.fill();
+        c.fillStyle = rgba(pal.far, 0.13);
+      }
+      c.strokeStyle = rgba(pal.far, 0.35);
+      c.lineWidth = 1.2;
+      c.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? c.moveTo(x, y) : c.lineTo(x, y)));
+      c.stroke();
+      c.restore();
+    });
+    const haze = c.createLinearGradient(0, 90, 0, 230);
+    haze.addColorStop(0, rgba(pal.far, 0));
+    haze.addColorStop(1, rgba(pal.far, 0.2));
+    c.fillStyle = haze;
+    c.fillRect(0, 90, 900, 140);
+    c.fillStyle = rgba(pal.far, 0.2);
+    c.fillRect(0, 230, 900, FOOT);
+  });
+
+  // mid: crystal clusters, an ice arch and a frozen waterfall; their glow lives in midLights
+  const MW = 1000;
+  const MH = 330;
+  const ic: Facets = {
+    lit: hexMix(pal.block, pal.far, 0.5),
+    body: hexMix(pal.block, pal.far, 0.2),
+    dark: hexMix(pal.block, pal.skyTop, 0.45),
+    edge: rgba(pal.line, 0.5),
+  };
+  const shards: Shard[] = [];
+  for (const [cx, big] of [
+    [40, 190],
+    [175, 110],
+    [290, 240],
+    [640, 150],
+    [730, 100],
+    [955, 150],
+  ] as const) {
+    const n = 3 + Math.floor(r() * 4);
+    for (let k = 0; k < n; k++) {
+      const h = k === 0 ? big : big * (0.28 + r() * 0.45);
+      shards.push({ x: cx + (k === 0 ? 0 : (r() - 0.5) * 60), h, w: 10 + h * 0.15, lean: k === 0 ? (r() - 0.5) * 0.2 : (r() - 0.5) * 1.2, main: k === 0 });
+    }
+  }
+  shards.sort((a, b) => b.h - a.h);
+  const tips = shards.filter((s) => s.main || s.h > 70).map((s) => [s.x + Math.sin(s.lean) * s.h, MH - 4 - Math.cos(s.lean) * s.h] as const);
+  const ARCH = { x: 470, rx: 92, ry: 190 };
+  const FALL = { x: 845, top: 70, w: 54 };
+  const mid = layer(MW, MH + FOOT, (c) => {
+    // cliff with the frozen waterfall
+    c.fillStyle = ic.dark;
+    c.beginPath();
+    c.moveTo(FALL.x - 80, MH + FOOT);
+    c.lineTo(FALL.x - 74, FALL.top + 40);
+    c.lineTo(FALL.x - 50, FALL.top + 6);
+    c.lineTo(FALL.x - 20, FALL.top - 8);
+    c.lineTo(FALL.x + 30, FALL.top + 2);
+    c.lineTo(FALL.x + 62, FALL.top - 14);
+    c.lineTo(FALL.x + 88, FALL.top + 30);
+    c.lineTo(FALL.x + 96, MH + FOOT);
+    c.closePath();
+    c.fill();
+    const fg2 = c.createLinearGradient(0, FALL.top, 0, MH);
+    fg2.addColorStop(0, hexMix(pal.far, pal.block, 0.35));
+    fg2.addColorStop(1, hexMix(pal.far, pal.block, 0.65));
+    c.fillStyle = fg2;
+    c.beginPath();
+    c.moveTo(FALL.x - FALL.w / 2, FALL.top);
+    c.lineTo(FALL.x + FALL.w / 2, FALL.top + 2);
+    c.quadraticCurveTo(FALL.x + FALL.w / 2 + 6, MH - 60, FALL.x + FALL.w / 2 + 26, MH);
+    c.lineTo(FALL.x - FALL.w / 2 - 24, MH);
+    c.quadraticCurveTo(FALL.x - FALL.w / 2 - 6, MH - 60, FALL.x - FALL.w / 2, FALL.top);
+    c.fill();
+    c.strokeStyle = 'rgba(255,255,255,0.16)';
+    c.lineWidth = 1.5;
+    for (let k = 0; k < 8; k++) {
+      const x0 = FALL.x - FALL.w / 2 + 5 + k * ((FALL.w - 10) / 7);
+      c.beginPath();
+      c.moveTo(x0, FALL.top + 4);
+      c.quadraticCurveTo(x0 + Math.sin(k * 2) * 4, MH - 80, x0 + (x0 - FALL.x) * 0.8, MH);
+      c.stroke();
+    }
+    // ice arch
+    c.strokeStyle = ic.body;
+    c.lineWidth = 26;
+    c.beginPath();
+    c.ellipse(ARCH.x, MH, ARCH.rx, ARCH.ry, 0, Math.PI, 0);
+    c.stroke();
+    c.strokeStyle = ic.lit;
+    c.lineWidth = 6;
+    c.beginPath();
+    c.ellipse(ARCH.x, MH, ARCH.rx + 10, ARCH.ry + 10, 0, Math.PI, Math.PI * 1.45);
+    c.stroke();
+    c.fillStyle = ic.body;
+    for (let k = 0; k < 11; k++) {
+      const a = Math.PI + 0.2 + (k / 10) * (Math.PI - 0.4);
+      const x = ARCH.x + Math.cos(a) * (ARCH.rx - 12);
+      const y = MH + Math.sin(a) * (ARCH.ry - 12);
+      const len = 10 + hash(k * 3.7) * 30;
+      c.beginPath();
+      c.moveTo(x - 4, y - 2);
+      c.lineTo(x + 4, y - 2);
+      c.lineTo(x, y + len);
+      c.closePath();
+      c.fill();
+    }
+    // crystals
+    for (const s of shards) wrap(MW, s.x, (x) => crystal(c, x, MH - 4, s.h, s.w, s.lean, ic));
+    // snow mound along the foot
+    c.fillStyle = ic.dark;
+    for (let x = 0; x < MW; x += 2) {
+      const h = 22 + ridge(MW, x, [[4, 8, 0.5], [9, 5, 2], [23, 2, 0]]);
+      c.fillRect(x, MH - h, 2, h + FOOT);
+    }
+    c.fillStyle = rgba(snow, 0.3);
+    for (let x = 0; x < MW; x += 2) {
+      const h = 22 + ridge(MW, x, [[4, 8, 0.5], [9, 5, 2], [23, 2, 0]]);
+      c.fillRect(x, MH - h, 2, 1.5);
+    }
+  });
+  const midLights = layer(MW, MH, (c) => {
+    for (const s of shards) {
+      if (s.h < 40) continue;
+      wrap(MW, s.x, (x) => {
+        c.save();
+        c.translate(x, MH - 4);
+        c.rotate(s.lean);
+        softBlob(c, 0, -s.h * 0.35, s.w * 1.6, rgba(pal.far, 0.2));
+        if (s.h < 75) {
+          c.restore();
+          return;
+        }
+        c.strokeStyle = rgba(hexMix(pal.far, '#ffffff', 0.3), 0.38);
+        c.lineWidth = Math.max(1, s.w * 0.07);
+        c.beginPath();
+        c.moveTo(-s.w * 0.12, -4);
+        c.lineTo(-s.w * 0.12, -s.h + s.w * 0.81);
+        c.lineTo(0, -s.h);
+        c.stroke();
+        c.restore();
+      });
+    }
+    softBlob(c, FALL.x, MH - 40, 80, rgba(pal.far, 0.25));
+    c.strokeStyle = rgba(pal.far, 0.35);
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(ARCH.x, MH, ARCH.rx - 12, ARCH.ry - 12, 0, Math.PI, 0);
+    c.stroke();
+  });
+
+  // near: snow drift with small crystal shards
+  const nf: Facets = {
+    lit: hexMix(pal.ground, pal.far, 0.32),
+    body: hexMix(pal.ground, pal.block, 0.7),
+    dark: hexMix(pal.ground, pal.skyTop, 0.3),
+    edge: rgba(pal.line, 0.3),
+  };
+  const near = layer(700, 100 + FOOT, (c) => {
+    for (let i = 0; i < 16; i++) {
+      const x = r() * 700;
+      const h = 12 + r() * r() * 60;
+      const lean = (r() - 0.5) * 1.1;
+      wrap(700, x, (xx) => crystal(c, xx, 92, h, 5 + h * 0.2, lean, nf));
+    }
+    const col = hexMix(pal.ground, pal.block, 0.45);
+    for (let x = 0; x < 700; x += 2) {
+      const h = 16 + ridge(700, x, [[3, 8, 1], [7, 4, 0], [15, 2, 2]]);
+      c.fillStyle = col;
+      c.fillRect(x, 100 - h, 2, h + FOOT);
+      c.fillStyle = rgba(snow, 0.28);
+      c.fillRect(x, 100 - h, 2, 1.5);
+    }
+  });
+
+  // cave ceiling with icicles (only in the cave version)
+  const canopy = layer(800, 190, (c) => {
+    const col = hexMix(pal.ground, pal.skyTop, 0.3);
+    c.fillStyle = col;
+    for (let x = 0; x < 800; x += 4) c.fillRect(x, 0, 4, 18 + ridge(800, x, [[3, 9, 0.4], [8, 5, 1.2], [17, 3, 0]]));
+    for (let i = 0; i < 70; i++) {
+      const x = r() * 800;
+      const len = 8 + r() * r() * 150;
+      const w = 3 + len * 0.07;
+      const tip = (r() - 0.5) * 4;
+      wrap(800, x, (xx) => {
+        c.fillStyle = col;
+        c.beginPath();
+        c.moveTo(xx - w, 12);
+        c.lineTo(xx + w, 12);
+        c.lineTo(xx + tip, 12 + len);
+        c.closePath();
+        c.fill();
+        c.fillStyle = rgba(pal.far, 0.2);
+        c.beginPath();
+        c.moveTo(xx - w, 14);
+        c.lineTo(xx - w * 0.4, 14);
+        c.lineTo(xx + tip, 12 + len);
+        c.closePath();
+        c.fill();
+      });
+    }
+    for (let i = 0; i < 6; i++) {
+      const x = r() * 800;
+      const h = 40 + r() * 50;
+      const lean = Math.PI + (r() - 0.5) * 0.6;
+      wrap(800, x, (xx) => crystal(c, xx, 14, h, 9 + h * 0.15, lean, nf));
+    }
+  });
+
+  return {
+    back(ctx, v, t, beat) {
+      const pulse = pulseOf(beat);
+      sky(ctx, v, shade(pal.skyTop, -0.4), pal.skyTop, pal.skyBottom);
+      drawTiled(ctx, stars, v.camX * 0.02, -40 + v.camY * 0.03);
+      // aurora: two copies drifting apart, the second one slowly stretching
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const ay = -60 + v.camY * 0.05;
+      const strength = (open ? 0.95 : 0.5) + pulse * 0.12;
+      ctx.globalAlpha = strength;
+      drawTiled(ctx, aurora, v.camX * 0.02 + t * 7, ay);
+      ctx.globalAlpha = strength * 0.5;
+      const st = 1 + Math.sin(t * 0.4) * 0.12;
+      for (let x = -mod(v.camX * 0.03 - t * 4 + 450, AW); x < W; x += AW) drawSprite(ctx, aurora, x, ay - 70 - (st - 1) * AH, AW, AH * st);
+      ctx.restore();
+      if (!open) {
+        // pale light falling through cracks in the cave roof
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < 3; i++) {
+          const x = tileX(v, 0.1, 900, 120 + i * 300) - 200;
+          beam(ctx, x, -30 + v.camY * 0.1, Math.PI / 2 - 0.18 + Math.sin(t * 0.25 + i) * 0.03, 720, 0.06, pal.far, 0.07 + pulse * 0.03);
+        }
+        ctx.restore();
+      }
+      drawStanding(ctx, far, v, 0.06, 150);
+      band(ctx, v.groundY + v.camY - 240, 140, pal.far, 0.1);
+      drawStanding(ctx, mid, v, 0.2, 32);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.5 + pulse * 0.5;
+      const midTop = footY(v, 0.2, 32) - MH;
+      drawTiled(ctx, midLights, v.camX * 0.2, midTop);
+      ctx.restore();
+      // crystal tips sparkle on the beat
+      const b = Math.floor(beat);
+      tips.forEach(([tx, ty], i) => {
+        const on = hash(b * 7.3 + i * 1.9) < 0.35 ? pulse : 0;
+        const idle = 0.25 + 0.25 * Math.sin(t * 2.3 + i * 1.7);
+        eachCopy(v, 0.2, MW, tx, 20, (x) => {
+          if (on > 0.05) glow(ctx, x, midTop + ty, 16, pal.far, on * 0.7);
+          sparkle(ctx, x, midTop + ty, 3 + on * 9, '#ffffff', Math.max(idle * 0.5, on));
+        });
+      });
+      band(ctx, v.groundY + v.camY - 110, 130, pal.far, 0.13);
+      drawStanding(ctx, near, v, 0.45, -8);
+      if (!open) drawTiled(ctx, canopy, v.camX * 0.45, -16 + v.camY * 0.45);
+      // snow
+      specks(ctx, v, t, { count: 22, seed: 17, p: 0.25, vx: -10, vy: 24, color: snow, size: 1, top: 0 });
+      specks(ctx, v, t, { count: 10, seed: 23, p: 0.5, vx: -16, vy: 42, color: '#ffffff', size: 1.7, top: 0 });
+      specks(ctx, v, t, { count: 10, seed: 27, p: 0.3, vx: 3, vy: -4, color: pal.accent, size: 1, glow: true, flicker: 2.5 });
+    },
+    front(ctx, v, t) {
+      specks(ctx, v, t, { count: 5, seed: 29, p: 1.3, vx: -24, vy: 60, color: '#f4fcff', size: 2.4, top: 0 });
+      vignette(ctx, 0.45);
+    },
+  };
+}
+
+// ============================================================== 8: drum temple in the desert
+
+function temple(pal: Palette): Backdrop {
+  const r = rng(88);
+  const dusk = hexMix(pal.skyTop, '#24103c', 0.4);
+  const stars = layer(900, 240, (c) => paintStars(c, 900, 240, 60, r, '#fff4e0'));
+  const sun = layer(220, 220, (c) => {
+    softBlob(c, 110, 110, 110, rgba(pal.far, 0.5));
+    const g = c.createRadialGradient(100, 96, 8, 110, 110, 64);
+    g.addColorStop(0, '#fffbe6');
+    g.addColorStop(0.6, hexMix(pal.far, '#ffffff', 0.4));
+    g.addColorStop(1, pal.far);
+    drawCircle(c, 110, 110, 60, g);
+    c.fillStyle = rgba(pal.skyBottom, 0.6);
+    for (let k = 0; k < 4; k++) {
+      const y = 124 + k * 11;
+      const half = Math.sqrt(Math.max(0, 60 * 60 - (y - 110) * (y - 110)));
+      c.fillRect(110 - half - 14 + k * 6, y, half * 2 + 20, 2 + k * 0.9);
+    }
+  });
+
+  // far: dunes with sunlit crests and two small pyramids
+  const duneBack = hexMix(pal.skyBottom, pal.skyTop, 0.35);
+  const duneFront = hexMix(pal.skyBottom, pal.skyTop, 0.55);
+  const dunes = layer(900, 180 + FOOT, (c) => {
+    c.fillStyle = hexMix(pal.skyBottom, pal.skyTop, 0.22);
+    for (const [x, s] of [
+      [150, 60],
+      [225, 38],
+      [640, 50],
+    ] as const) {
+      wrap(900, x, (xx) => {
+        c.beginPath();
+        c.moveTo(xx - s, 110);
+        c.lineTo(xx, 110 - s * 0.9);
+        c.lineTo(xx + s, 110);
+        c.fill();
+      });
+    }
+    const rows: [string, number, [number, number, number][]][] = [
+      [duneBack, 100, [[2, 26, 0.5], [5, 12, 1.4], [11, 4, 0.2]]],
+      [duneFront, 55, [[3, 20, 2.1], [7, 9, 0.3], [13, 3, 1]]],
+    ];
+    for (const [col, base, waves] of rows) {
+      for (let x = 0; x < 900; x += 2) {
+        const y = 180 - base - ridge(900, x, waves);
+        const slope = 180 - base - ridge(900, x + 2, waves) - y;
+        c.fillStyle = col;
+        c.fillRect(x, y, 2, 180 + FOOT - y);
+        c.fillStyle = slope > 0 ? 'rgba(0,0,0,0.1)' : rgba(pal.far, 0.07);
+        c.fillRect(x, y, 2, 24);
+        c.fillStyle = rgba(pal.far, slope > 0 ? 0.18 : 0.42);
+        c.fillRect(x, y, 2, 1.3);
+      }
+    }
+  });
+
+  // the temple: stepped pyramid, shrine with a huge gong, drums on the terraces, banners
+  const TW = 1200;
+  const TH = 400;
+  const CX = 600;
+  const STEP = 28;
+  const STEPS = 8;
+  const tier = (k: number) => ({ w: 560 - k * 58, y: TH - (k + 1) * STEP });
+  const TOP = TH - STEPS * STEP;
+  const GONG = { x: CX, y: TOP - 40, r: 25 };
+  const drums = [-1, 1].map((side) => ({ x: CX + side * 190, y: tier(1).y, r: 24 }));
+  const torches: [number, number][] = [];
+  for (const k of [1, 4]) for (const side of [-1, 1]) torches.push([CX + side * (tier(k).w / 2 - 12), tier(k).y]);
+  for (const side of [-1, 1]) torches.push([CX + side * 92, TOP]);
+  const stone = hexMix(pal.skyTop, pal.block, 0.42);
+  const cloth = hexMix(pal.block, pal.accent, 0.45);
+  const temple = layer(TW, TH + FOOT, (c) => {
+    // obelisks beside the temple
+    for (const side of [-1, 1]) {
+      const ox = CX + side * 340;
+      c.fillStyle = stone;
+      c.beginPath();
+      c.moveTo(ox - 13, TH + FOOT);
+      c.lineTo(ox - 10, TH - 170);
+      c.lineTo(ox, TH - 188);
+      c.lineTo(ox + 10, TH - 170);
+      c.lineTo(ox + 13, TH + FOOT);
+      c.fill();
+      c.fillStyle = rgba(pal.far, 0.3);
+      c.fillRect(ox - 10, TH - 170, 1.5, 170);
+      c.fillStyle = rgba(pal.line, 0.18);
+      for (let y = TH - 150; y < TH - 20; y += 18) c.fillRect(ox - 4, y, 8, 3);
+    }
+    // terraces
+    for (let k = 0; k < STEPS; k++) {
+      const { w, y } = tier(k);
+      c.fillStyle = k % 2 ? shade(stone, 0.04) : stone;
+      c.fillRect(CX - w / 2, y, w, STEP + (k === 0 ? FOOT : 0));
+      c.fillStyle = rgba(pal.far, 0.35);
+      c.fillRect(CX - w / 2, y, w, 1.5);
+      c.fillStyle = 'rgba(0,0,0,0.18)';
+      c.fillRect(CX - w / 2, y + STEP - 5, w, 5);
+      // carved glyph row
+      c.fillStyle = rgba(pal.line, 0.12);
+      c.strokeStyle = rgba(pal.line, 0.12);
+      c.lineWidth = 1.5;
+      for (let x = CX - w / 2 + 12; x < CX + w / 2 - 14; x += 24) {
+        if (Math.abs(x - CX) < 44) continue;
+        const gy = y + 13;
+        const kind = Math.floor(hash(x * 0.37 + k * 11) * 4);
+        c.beginPath();
+        if (kind === 0) c.arc(x + 4, gy, 4, 0, Math.PI * 1.6);
+        else if (kind === 1) {
+          c.moveTo(x, gy + 3);
+          c.lineTo(x + 3, gy - 3);
+          c.lineTo(x + 5, gy + 3);
+          c.lineTo(x + 8, gy - 3);
+        } else if (kind === 2) {
+          c.ellipse(x + 4, gy, 5, 2.6, 0, 0, Math.PI * 2);
+          c.fillRect(x + 3, gy - 1, 2, 2);
+        } else {
+          c.moveTo(x + 4, gy - 5);
+          c.lineTo(x + 4, gy + 5);
+          c.moveTo(x, gy - 2);
+          c.lineTo(x + 8, gy - 2);
+        }
+        c.stroke();
+      }
+    }
+    // stairs in the middle
+    c.fillStyle = shade(stone, 0.08);
+    c.fillRect(CX - 32, TOP, 64, TH - TOP + FOOT);
+    c.fillStyle = 'rgba(0,0,0,0.22)';
+    for (let y = TOP + 6; y < TH; y += 7) c.fillRect(CX - 32, y, 64, 2);
+    c.fillStyle = stone;
+    c.fillRect(CX - 38, TOP, 6, TH - TOP);
+    c.fillRect(CX + 32, TOP, 6, TH - TOP);
+    // shrine
+    c.fillStyle = stone;
+    c.fillRect(CX - 70, TOP - 84, 140, 84);
+    c.fillRect(CX - 82, TOP - 96, 164, 14);
+    c.fillRect(CX - 62, TOP - 106, 124, 10);
+    c.fillRect(CX - 40, TOP - 114, 80, 8);
+    c.fillStyle = rgba(pal.far, 0.35);
+    c.fillRect(CX - 82, TOP - 96, 164, 1.5);
+    c.fillRect(CX - 62, TOP - 106, 124, 1.5);
+    c.fillStyle = hexMix(pal.skyTop, '#000000', 0.45);
+    c.fillRect(CX - 36, TOP - 72, 72, 72);
+    // gong frame and gong
+    c.fillStyle = stone;
+    c.fillRect(CX - 33, TOP - 72, 4, 72);
+    c.fillRect(CX + 29, TOP - 72, 4, 72);
+    c.fillRect(CX - 33, TOP - 72, 66, 4);
+    c.strokeStyle = rgba(pal.line, 0.5);
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(GONG.x - 10, TOP - 68);
+    c.lineTo(GONG.x - 8, GONG.y - GONG.r + 2);
+    c.moveTo(GONG.x + 10, TOP - 68);
+    c.lineTo(GONG.x + 8, GONG.y - GONG.r + 2);
+    c.stroke();
+    const gg = c.createRadialGradient(GONG.x - 6, GONG.y - 6, 2, GONG.x, GONG.y, GONG.r);
+    gg.addColorStop(0, hexMix(pal.line, '#ffffff', 0.4));
+    gg.addColorStop(0.5, hexMix(pal.far, pal.block, 0.2));
+    gg.addColorStop(1, hexMix(pal.far, pal.block, 0.6));
+    drawCircle(c, GONG.x, GONG.y, GONG.r, gg);
+    c.strokeStyle = 'rgba(0,0,0,0.25)';
+    for (const rr of [GONG.r * 0.35, GONG.r * 0.7]) {
+      c.beginPath();
+      c.arc(GONG.x, GONG.y, rr, 0, Math.PI * 2);
+      c.stroke();
+    }
+    drawCircle(c, GONG.x, GONG.y, 5, hexMix(pal.far, pal.block, 0.5));
+    // banners hanging from the shrine roof
+    for (const side of [-1, 1]) {
+      const bx = CX + side * 60 - 8;
+      c.fillStyle = cloth;
+      c.beginPath();
+      c.moveTo(bx, TOP - 82);
+      c.lineTo(bx + 16, TOP - 82);
+      c.lineTo(bx + 16, TOP + 30);
+      c.lineTo(bx + 8, TOP + 20);
+      c.lineTo(bx, TOP + 30);
+      c.closePath();
+      c.fill();
+      c.fillStyle = rgba(pal.line, 0.45);
+      c.fillRect(bx + 2, TOP - 78, 12, 1.5);
+      for (let y = TOP - 66; y < TOP + 10; y += 18) {
+        c.fillRect(bx + 5, y, 6, 2);
+        c.fillRect(bx + 7, y - 3, 2, 8);
+      }
+    }
+    // long banners on the lowest terrace
+    for (const side of [-1, 1]) {
+      const bx = CX + side * 120 - 7;
+      c.fillStyle = cloth;
+      c.fillRect(bx, tier(2).y + 4, 14, 58);
+      c.fillStyle = rgba(pal.line, 0.35);
+      c.fillRect(bx + 3, tier(2).y + 14, 8, 2);
+      c.fillRect(bx + 3, tier(2).y + 30, 8, 2);
+    }
+    // drums
+    for (const d of drums) {
+      // barrel with a slight bulge, two rims and zigzag lacing
+      const top = d.y - 44;
+      c.fillStyle = hexMix(pal.block, pal.skyTop, 0.2);
+      c.beginPath();
+      c.moveTo(d.x - d.r, top);
+      c.quadraticCurveTo(d.x - d.r - 6, top + 22, d.x - d.r + 3, d.y);
+      c.lineTo(d.x + d.r - 3, d.y);
+      c.quadraticCurveTo(d.x + d.r + 6, top + 22, d.x + d.r, top);
+      c.closePath();
+      c.fill();
+      c.fillStyle = 'rgba(0,0,0,0.25)';
+      c.fillRect(d.x + d.r * 0.3, top + 4, d.r * 0.6, 38);
+      c.fillStyle = rgba(pal.far, 0.18);
+      c.fillRect(d.x - d.r + 2, top + 4, 3, 38);
+      c.fillStyle = hexMix(pal.line, pal.block, 0.5);
+      c.fillRect(d.x - d.r - 1, top + 2, d.r * 2 + 2, 4);
+      c.fillRect(d.x - d.r + 2, d.y - 6, d.r * 2 - 4, 4);
+      c.strokeStyle = rgba(pal.line, 0.45);
+      c.lineWidth = 1.2;
+      c.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const x0 = d.x - d.r + 3 + (k / 6) * (d.r * 2 - 6);
+        const x1 = x0 + (d.r * 2 - 6) / 12;
+        c.moveTo(x0, top + 6);
+        c.lineTo(x1, d.y - 6);
+        c.lineTo(x0 + (d.r * 2 - 6) / 6, top + 6);
+      }
+      c.stroke();
+      c.beginPath();
+      c.ellipse(d.x, top + 1, d.r + 1, 7, 0, 0, Math.PI * 2);
+      c.fillStyle = hexMix(pal.far, pal.block, 0.3);
+      c.fill();
+      c.strokeStyle = hexMix(pal.line, pal.block, 0.4);
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    // torch poles
+    c.fillStyle = hexMix(pal.skyTop, '#000000', 0.3);
+    for (const [x, y] of torches) {
+      c.fillRect(x - 1.5, y - 16, 3, 16);
+      c.fillRect(x - 5, y - 19, 10, 4);
+    }
+  });
+  const templeLights = layer(TW, TH, (c) => {
+    softBlob(c, GONG.x, GONG.y, 60, rgba(pal.far, 0.45));
+    c.strokeStyle = rgba(hexMix(pal.line, '#ffffff', 0.4), 0.7);
+    c.lineWidth = 2;
+    c.beginPath();
+    c.arc(GONG.x, GONG.y, GONG.r - 1, 0, Math.PI * 2);
+    c.stroke();
+    for (const d of drums) {
+      c.beginPath();
+      c.ellipse(d.x, d.y - 43, d.r - 3, 4.5, 0, 0, Math.PI * 2);
+      c.fillStyle = rgba(pal.line, 0.45);
+      c.fill();
+    }
+  });
+
+  // mid: ruined colonnade with braziers
+  const MW = 1000;
+  const MH = 240;
+  const colCol = hexMix(pal.ground, pal.block, 0.55);
+  const braziers: [number, number][] = [];
+  const pillars: { x: number; h: number; broken: boolean }[] = [];
+  for (let x = 30; x < MW - 30; ) {
+    const broken = r() < 0.35;
+    pillars.push({ x, h: broken ? 50 + r() * 70 : 130 + r() * 50, broken });
+    x += 70 + r() * 90;
+  }
+  const colonnade = layer(MW, MH + FOOT, (c) => {
+    pillars.forEach((p, i) => {
+      wrap(MW, p.x, (x) => {
+        const top = MH - p.h;
+        c.fillStyle = colCol;
+        c.fillRect(x - 19, MH - 12, 38, 12 + FOOT);
+        c.fillRect(x - 13, top, 26, p.h);
+        if (p.broken) {
+          c.beginPath();
+          c.moveTo(x - 13, top);
+          c.lineTo(x - 6, top - 8);
+          c.lineTo(x + 2, top - 3);
+          c.lineTo(x + 8, top - 12);
+          c.lineTo(x + 13, top);
+          c.fill();
+        } else {
+          c.fillRect(x - 19, top - 10, 38, 10);
+          c.fillRect(x - 15, top - 14, 30, 4);
+        }
+        c.fillStyle = 'rgba(0,0,0,0.2)';
+        for (let k = -8; k <= 8; k += 8) c.fillRect(x + k - 1, top + 2, 2, p.h - 14);
+        c.fillStyle = rgba(pal.far, 0.2);
+        c.fillRect(x - 13, top, 2, p.h);
+        if (!p.broken) c.fillRect(x - 19, top - 14, 38, 1.2);
+      });
+      if (!p.broken && i % 2 === 0) braziers.push([p.x, MH - p.h - 14]);
+    });
+    // fallen stones
+    c.fillStyle = colCol;
+    for (let i = 0; i < 9; i++) {
+      const x = r() * MW;
+      const w = 14 + r() * 26;
+      const h = 8 + r() * 10;
+      wrap(MW, x, (xx) => {
+        c.save();
+        c.translate(xx, MH - h / 2 - 2);
+        c.rotate((r() - 0.5) * 0.4);
+        c.fillRect(-w / 2, -h / 2, w, h);
+        c.restore();
+      });
+    }
+    // sand piled against the pillars
+    c.fillStyle = hexMix(pal.ground, pal.far, 0.12);
+    for (let x = 0; x < MW; x += 2) {
+      const h = 10 + Math.abs(ridge(MW, x, [[5, 10, 0.5], [11, 5, 2]]));
+      c.fillRect(x, MH - h, 2, h + FOOT);
+    }
+  });
+  const bowls = layer(MW, MH, (c) => {
+    c.fillStyle = colCol;
+    for (const [bx, by] of braziers) {
+      wrap(MW, bx, (x) => {
+        c.beginPath();
+        c.moveTo(x - 14, by - 10);
+        c.lineTo(x + 14, by - 10);
+        c.lineTo(x + 8, by);
+        c.lineTo(x - 8, by);
+        c.closePath();
+        c.fill();
+      });
+    }
+  });
+
+  // near: sand drift with stones
+  const near = layer(700, 110 + FOOT, (c) => {
+    const col = hexMix(pal.ground, pal.block, 0.4);
+    c.fillStyle = shade(col, -0.1);
+    for (let i = 0; i < 12; i++) {
+      const x = r() * 700;
+      const w = 8 + r() * 20;
+      wrap(700, x, (xx) => {
+        c.beginPath();
+        c.ellipse(xx, 96, w, w * 0.6, 0, Math.PI, 0);
+        c.fill();
+      });
+    }
+    for (let x = 0; x < 700; x += 2) {
+      const h = 14 + ridge(700, x, [[2, 10, 1], [5, 5, 0], [13, 2, 2]]);
+      c.fillStyle = col;
+      c.fillRect(x, 110 - h, 2, h + FOOT);
+      c.fillStyle = rgba(pal.far, 0.2);
+      c.fillRect(x, 110 - h, 2, 1.2);
+    }
+    c.fillStyle = rgba(pal.far, 0.06);
+    for (let i = 0; i < 40; i++) c.fillRect(r() * 700, 104 + r() * 20, 8 + r() * 14, 1);
+  });
+
+  const flame = (ctx: Ctx, x: number, y: number, t: number, i: number, s: number) => {
+    const f = 0.85 + 0.15 * Math.sin(t * 13 + i * 1.7) + 0.1 * Math.sin(t * 23 + i);
+    const sway = Math.sin(t * 7 + i * 2.3) * 2.5 * s;
+    glow(ctx, x, y - 8 * s, 34 * s * f, pal.far, 0.4);
+    ctx.fillStyle = rgba(pal.far, 0.9);
+    teardrop(ctx, x, y, 6 * s, 20 * s * f, sway);
+    ctx.fillStyle = rgba(hexMix(pal.line, '#ffffff', 0.5), 0.95);
+    teardrop(ctx, x, y, 3.2 * s, 11 * s * f, sway * 0.5);
+  };
+
+  return {
+    back(ctx, v, t, beat) {
+      const pulse = pulseOf(beat);
+      const bar = Math.exp(-mod(beat, 4) * 1.6);
+      sky(ctx, v, dusk, mix(pal.skyTop, pal.skyBottom, 0.45), pal.skyBottom);
+      drawTiled(ctx, stars, v.camX * 0.01, -20 + v.camY * 0.03);
+      const sunY = v.groundY + v.camY * 0.05 - 330;
+      glow(ctx, W * 0.5, sunY, 300, pal.far, 0.3);
+      drawSprite(ctx, sun, W * 0.5 - 110, sunY - 110);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 6; i++) {
+        beam(ctx, W * 0.5, sunY, -Math.PI / 2 + (i - 2.5) * 0.42 + Math.sin(t * 0.15 + i) * 0.04, 520, 0.05, pal.far, 0.05 + pulse * 0.02);
+      }
+      ctx.restore();
+      drawStanding(ctx, dunes, v, 0.05, 160);
+      band(ctx, v.groundY + v.camY - 250, 90, pal.far, 0.18);
+      // temple with glowing gong and drums
+      // (shifted, so the temple stands in front of the sun when a level starts)
+      const tTop = footY(v, 0.12, 60) - TH;
+      const tScroll = v.camX * 0.12 + 350;
+      drawTiled(ctx, temple, tScroll, tTop);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.3 + bar * 0.7;
+      drawTiled(ctx, templeLights, tScroll, tTop);
+      ctx.restore();
+      const drumHit = [Math.exp(-mod(beat, 2) * 5), Math.exp(-mod(beat + 1, 2) * 5)];
+      const gx = mod(GONG.x - tScroll, TW);
+      [gx, gx - TW].forEach((x) => {
+        if (x < -320 || x > W + 320) return;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        glow(ctx, x, tTop + GONG.y, 50 + bar * 40, pal.far, 0.3 + bar * 0.5);
+        // sound rings spread from the gong on every bar
+        const k = mod(beat, 4) / 4;
+        ctx.lineWidth = 2;
+        for (let j = 0; j < 2; j++) {
+          const kk = k + j * 0.12;
+          if (kk > 1) continue;
+          ctx.strokeStyle = rgba(pal.line, 0.5 * (1 - kk) * (1 - kk));
+          ctx.beginPath();
+          ctx.arc(x, tTop + GONG.y, GONG.r + kk * 120, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        drums.forEach((d, i) => glow(ctx, x + d.x - GONG.x, tTop + d.y - 43, 26 + drumHit[i] * 16, pal.line, 0.15 + drumHit[i] * 0.6));
+        ctx.restore();
+        torches.forEach(([tx, ty], i) => flame(ctx, x + tx - GONG.x, tTop + ty - 18, t, i, 0.6));
+      });
+      band(ctx, v.groundY + v.camY - 160, 130, pal.far, 0.14);
+      drawStanding(ctx, colonnade, v, 0.25, 26);
+      const cTop = footY(v, 0.25, 26) - MH;
+      braziers.forEach(([bx, by], i) => eachCopy(v, 0.25, MW, bx, 40, (x) => flame(ctx, x, cTop + by - 8, t, i + 10, 1)));
+      drawTiled(ctx, bowls, v.camX * 0.25, cTop);
+      drawStanding(ctx, near, v, 0.45, -8);
+      // drifting sand and embers
+      const gy = v.groundY + v.camY;
+      specks(ctx, v, t, { count: 34, seed: 41, p: 0.3, vx: -70, vy: 6, color: pal.far, size: 0.8, top: gy - 330 });
+      specks(ctx, v, t, { count: 12, seed: 43, p: 0.25, vx: -10, vy: -26, color: pal.line, size: 1.1, glow: true, flicker: 5, top: gy - 420 });
+    },
+    front(ctx, v, t) {
+      specks(ctx, v, t, { count: 7, seed: 47, p: 1.3, vx: -150, vy: 10, color: pal.far, size: 1.5, top: v.groundY + v.camY - 260 });
+      vignette(ctx, 0.45);
+    },
+  };
+}
+
+// ============================================================== 9: marble moon in space
+
+function space(pal: Palette): Backdrop {
+  const r = rng(99);
+  const nebula = layer(900, 560, (c) => {
+    // a glowing band of gas across the sky, with dark dust lanes
+    for (let i = 0; i < 34; i++) {
+      const x = r() * 900;
+      const y = 250 + ridge(900, x, [[1, 110, 0.5], [2, 40, 1]]) + (r() - 0.5) * 90;
+      const rad = 50 + r() * 130;
+      const col = i % 3 === 0 ? pal.accent : i % 3 === 1 ? pal.far : hexMix(pal.skyBottom, pal.far, 0.45);
+      const a = i % 3 === 0 ? 0.05 + r() * 0.05 : 0.09 + r() * 0.11;
+      wrap(900, x, (xx) => softBlob(c, xx, y, rad, rgba(col, a)));
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = r() * 900;
+      const y = 250 + ridge(900, x, [[1, 110, 0.5], [2, 40, 1]]) + (r() - 0.5) * 40;
+      const rad = 30 + r() * 60;
+      wrap(900, x, (xx) => softBlob(c, xx, y, rad, 'rgba(0,0,0,0.35)'));
+    }
+    paintStars(c, 900, 560, 260, r, '#ffffff');
+  });
+  const stars = layer(900, 520, (c) => paintStars(c, 900, 520, 70, r, hexMix(pal.line, '#ffffff', 0.6)));
+  const twinkles = Array.from({ length: 14 }, (_, i) => ({ x: hash(i * 4.7 + 1) * 900, y: 30 + hash(i * 8.3 + 2) * 380 }));
+
+  // ringed planet
+  const PR = 52;
+  const planet = layer(270, 200, (c) => {
+    const cx = 135;
+    const cy = 100;
+    softBlob(c, cx, cy, 110, rgba(pal.far, 0.16));
+    const ring = (front: boolean) => {
+      c.save();
+      c.translate(cx, cy);
+      c.rotate(-0.32);
+      c.beginPath();
+      c.rect(-140, front ? 0 : -100, 280, 100);
+      c.clip();
+      for (const [rx, lw, a, col] of [
+        [80, 2, 0.35, pal.accent],
+        [94, 7, 0.6, hexMix(pal.far, '#ffffff', 0.5)],
+        [106, 3, 0.35, pal.far],
+        [117, 6, 0.45, hexMix(pal.accent, '#ffffff', 0.3)],
+      ] as const) {
+        c.strokeStyle = rgba(col, a);
+        c.lineWidth = lw;
+        c.beginPath();
+        c.ellipse(0, 0, rx, rx * 0.24, 0, 0, Math.PI * 2);
+        c.stroke();
+      }
+      c.restore();
+    };
+    ring(false);
+    const g = c.createRadialGradient(cx - 18, cy - 20, 6, cx, cy, PR);
+    g.addColorStop(0, hexMix(pal.far, '#ffffff', 0.55));
+    g.addColorStop(0.55, pal.far);
+    g.addColorStop(1, hexMix(pal.far, pal.skyTop, 0.6));
+    drawCircle(c, cx, cy, PR, g);
+    c.save();
+    c.beginPath();
+    c.arc(cx, cy, PR, 0, Math.PI * 2);
+    c.clip();
+    c.translate(cx, cy);
+    c.rotate(-0.32);
+    for (let k = 0; k < 8; k++) {
+      c.fillStyle = k % 2 ? rgba(pal.accent, 0.14) : 'rgba(0,0,0,0.12)';
+      c.fillRect(-PR - 10, -PR + k * 13 + r() * 5, PR * 2 + 20, 3 + r() * 6);
+    }
+    c.rotate(0.32);
+    const night = c.createLinearGradient(-PR * 0.2, -PR * 0.2, PR, PR);
+    night.addColorStop(0, 'rgba(0,0,0,0)');
+    night.addColorStop(1, 'rgba(0,0,0,0.6)');
+    c.fillStyle = night;
+    c.fillRect(-PR, -PR, PR * 2, PR * 2);
+    c.restore();
+    ring(true);
+  });
+  const smallMoon = layer(60, 60, (c) => {
+    softBlob(c, 30, 30, 30, rgba(pal.accent, 0.2));
+    const g = c.createRadialGradient(24, 24, 2, 30, 30, 15);
+    g.addColorStop(0, hexMix(pal.accent, '#ffffff', 0.6));
+    g.addColorStop(1, hexMix(pal.accent, pal.skyTop, 0.5));
+    drawCircle(c, 30, 30, 14, g);
+    drawCircle(c, 26, 27, 3, 'rgba(0,0,0,0.15)');
+    drawCircle(c, 35, 34, 2, 'rgba(0,0,0,0.15)');
+  });
+
+  // glass marbles and rocks drifting through space
+  const marble = (col: string) =>
+    layer(48, 48, (c) => {
+      const g = c.createRadialGradient(18, 16, 2, 24, 24, 22);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.25, hexMix(col, '#ffffff', 0.45));
+      g.addColorStop(0.8, col);
+      g.addColorStop(1, hexMix(col, '#000000', 0.55));
+      drawCircle(c, 24, 24, 21, g);
+      c.save();
+      c.beginPath();
+      c.arc(24, 24, 21, 0, Math.PI * 2);
+      c.clip();
+      c.strokeStyle = rgba(hexMix(col, '#000000', 0.4), 0.7);
+      c.lineWidth = 4;
+      c.beginPath();
+      c.moveTo(4, 32);
+      c.bezierCurveTo(16, 10, 30, 46, 44, 16);
+      c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.35)';
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(6, 38);
+      c.bezierCurveTo(18, 18, 32, 48, 44, 26);
+      c.stroke();
+      c.restore();
+      c.fillStyle = 'rgba(255,255,255,0.85)';
+      c.beginPath();
+      c.ellipse(16, 14, 6, 3.2, -0.6, 0, Math.PI * 2);
+      c.fill();
+    });
+  const marbles = [marble(pal.far), marble(pal.accent), marble(pal.line)];
+  const rockCol = hexMix(pal.block, pal.skyTop, 0.3);
+  const rock = layer(40, 40, (c) => {
+    c.fillStyle = rockCol;
+    c.beginPath();
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2;
+      const d = 13 + r() * 6;
+      if (k === 0) c.moveTo(20 + Math.cos(a) * d, 20 + Math.sin(a) * d);
+      else c.lineTo(20 + Math.cos(a) * d, 20 + Math.sin(a) * d);
+    }
+    c.closePath();
+    c.fill();
+    c.strokeStyle = rgba(pal.far, 0.4);
+    c.lineWidth = 1.5;
+    c.stroke();
+    drawCircle(c, 16, 18, 3.5, 'rgba(0,0,0,0.3)');
+    drawCircle(c, 25, 25, 2.5, 'rgba(0,0,0,0.3)');
+  });
+  const drifters = Array.from({ length: 8 }, (_, i) => ({
+    seed: i * 3.7,
+    y: 70 + hash(i * 2.9) * 300,
+    size: i < 5 ? 10 + hash(i * 6.1) * 14 : 14 + hash(i * 6.1) * 10,
+    p: 0.04 + hash(i * 1.3) * 0.1,
+    speed: 6 + hash(i * 5.5) * 10,
+    kind: i < 5 ? i % 3 : -1,
+  }));
+
+  // far: the moon's horizon with crater rims
+  const moonRock = hexMix(pal.far, pal.skyTop, 0.76);
+  const horizon = (x: number) => 64 + ridge(1000, x, [[2, 18, 0.3], [5, 9, 1.1], [13, 4, 0]]) + Math.max(0, 34 - Math.abs(mod(x, 250) - 125) * 0.9) * (hash(Math.floor(x / 250)) < 0.6 ? 1 : 0);
+  const farMoon = layer(1000, 200 + FOOT, (c) => {
+    for (let x = 0; x < 1000; x += 2) {
+      const h = horizon(x);
+      c.fillStyle = moonRock;
+      c.fillRect(x, 200 - h, 2, h + FOOT);
+      c.fillStyle = rgba(pal.line, 0.35);
+      c.fillRect(x, 200 - h, 2, 1.5);
+    }
+    for (let i = 0; i < 26; i++) {
+      const x = r() * 1000;
+      const y = 160 + r() * 38;
+      const w = 10 + r() * 40 * ((y - 150) / 50);
+      wrap(1000, x, (xx) => {
+        c.fillStyle = 'rgba(0,0,0,0.22)';
+        c.beginPath();
+        c.ellipse(xx, y, w, w * 0.22, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = rgba(pal.far, 0.22);
+        c.lineWidth = 1;
+        c.beginPath();
+        c.ellipse(xx, y, w, w * 0.22, 0, 0.1, Math.PI - 0.1);
+        c.stroke();
+      });
+    }
+    const haze = c.createLinearGradient(0, 120, 0, 200);
+    haze.addColorStop(0, rgba(pal.far, 0.12));
+    haze.addColorStop(1, rgba(pal.far, 0));
+    c.fillStyle = haze;
+    c.fillRect(0, 120, 1000, 80);
+  });
+
+  // mid: closer ground with big craters, glass domes with marbles inside and an antenna
+  const MW = 1000;
+  const MH = 180;
+  const midRock = hexMix(pal.block, pal.skyTop, 0.35);
+  const domes = [
+    { x: 260, r: 44 },
+    { x: 330, r: 26 },
+    { x: 760, r: 36 },
+  ];
+  const ANT = { x: 420, h: 110 };
+  const mid = layer(MW, MH + FOOT, (c) => {
+    const edge = (x: number) => 34 + ridge(MW, x, [[3, 10, 0.5], [7, 6, 2], [17, 2, 0]]);
+    // antenna mast with dish
+    c.strokeStyle = midRock;
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(ANT.x - 12, MH - 20);
+    c.lineTo(ANT.x, MH - ANT.h);
+    c.lineTo(ANT.x + 12, MH - 20);
+    c.moveTo(ANT.x - 8, MH - 50);
+    c.lineTo(ANT.x + 8, MH - 50);
+    c.moveTo(ANT.x - 5, MH - 80);
+    c.lineTo(ANT.x + 5, MH - 80);
+    c.stroke();
+    c.fillStyle = midRock;
+    c.beginPath();
+    c.ellipse(ANT.x + 8, MH - ANT.h + 18, 18, 7, -0.6, 0, Math.PI);
+    c.fill();
+    c.strokeStyle = rgba(pal.line, 0.35);
+    c.lineWidth = 1;
+    c.stroke();
+    // domes
+    for (const d of domes) {
+      const base = MH - edge(d.x) + 6;
+      c.fillStyle = rgba(pal.far, 0.12);
+      c.beginPath();
+      c.arc(d.x, base, d.r, Math.PI, 0);
+      c.fill();
+      c.strokeStyle = rgba(pal.line, 0.55);
+      c.lineWidth = 1.5;
+      c.stroke();
+      c.lineWidth = 0.8;
+      c.strokeStyle = rgba(pal.line, 0.25);
+      c.beginPath();
+      for (const k of [0.4, 0.75]) {
+        c.moveTo(d.x - d.r * k, base);
+        c.quadraticCurveTo(d.x - d.r * k * 0.6, base - d.r * 1.05, d.x, base - d.r);
+        c.moveTo(d.x + d.r * k, base);
+        c.quadraticCurveTo(d.x + d.r * k * 0.6, base - d.r * 1.05, d.x, base - d.r);
+      }
+      c.moveTo(d.x - d.r * 0.92, base - d.r * 0.4);
+      c.lineTo(d.x + d.r * 0.92, base - d.r * 0.4);
+      c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.3)';
+      c.beginPath();
+      c.ellipse(d.x - d.r * 0.45, base - d.r * 0.62, d.r * 0.18, d.r * 0.08, -0.7, 0, Math.PI * 2);
+      c.fill();
+    }
+    // ground with craters
+    for (let x = 0; x < MW; x += 2) {
+      const h = edge(x);
+      c.fillStyle = midRock;
+      c.fillRect(x, MH - h, 2, h + FOOT);
+      c.fillStyle = rgba(pal.far, 0.3);
+      c.fillRect(x, MH - h, 2, 1.5);
+    }
+    for (let i = 0; i < 14; i++) {
+      const x = r() * MW;
+      if (domes.some((d) => Math.abs(d.x - x) < d.r + 20)) continue;
+      const y = MH - 8 - r() * 14;
+      const w = 14 + r() * 36;
+      wrap(MW, x, (xx) => {
+        c.fillStyle = 'rgba(0,0,0,0.25)';
+        c.beginPath();
+        c.ellipse(xx, y, w, w * 0.25, 0, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = rgba(pal.far, 0.28);
+        c.lineWidth = 1.2;
+        c.beginPath();
+        c.ellipse(xx, y, w, w * 0.25, 0, 0.15, Math.PI - 0.15);
+        c.stroke();
+        c.strokeStyle = 'rgba(0,0,0,0.3)';
+        c.beginPath();
+        c.ellipse(xx, y - 1, w, w * 0.25, 0, Math.PI + 0.15, -0.15);
+        c.stroke();
+      });
+    }
+  });
+  const domeLights = layer(MW, MH, (c) => {
+    domes.forEach((d, i) => {
+      const base = MH - 34 - ridge(MW, d.x, [[3, 10, 0.5], [7, 6, 2], [17, 2, 0]]) + 6;
+      const col = [pal.accent, pal.far, pal.line][i % 3];
+      softBlob(c, d.x, base - d.r * 0.4, d.r * 1.1, rgba(col, 0.3));
+      drawCircle(c, d.x, base - d.r * 0.3, d.r * 0.24, rgba(hexMix(col, '#ffffff', 0.2), 0.65));
+    });
+  });
+
+  const near = layer(700, 90 + FOOT, (c) => {
+    const col = hexMix(pal.ground, pal.block, 0.5);
+    for (let i = 0; i < 10; i++) {
+      const x = r() * 700;
+      const w = 10 + r() * 24;
+      wrap(700, x, (xx) => {
+        c.fillStyle = col;
+        c.beginPath();
+        c.ellipse(xx, 80, w, w * 0.65, 0, Math.PI, 0);
+        c.fill();
+        c.fillStyle = rgba(pal.far, 0.18);
+        c.beginPath();
+        c.ellipse(xx - w * 0.25, 80 - w * 0.4, w * 0.45, w * 0.18, -0.3, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+    for (let x = 0; x < 700; x += 2) {
+      const h = 14 + ridge(700, x, [[3, 6, 1], [8, 4, 0], [19, 2, 2]]);
+      c.fillStyle = col;
+      c.fillRect(x, 90 - h, 2, h + FOOT);
+      c.fillStyle = rgba(pal.far, 0.22);
+      c.fillRect(x, 90 - h, 2, 1.2);
+    }
+  });
+
+  return {
+    back(ctx, v, t, beat) {
+      const pulse = pulseOf(beat);
+      sky(ctx, v, pal.skyTop, mix(pal.skyTop, pal.skyBottom, 0.35), pal.skyBottom);
+      drawTiled(ctx, nebula, v.camX * 0.015 + t * 1.5, -60 + v.camY * 0.02);
+      drawTiled(ctx, stars, v.camX * 0.03, -30 + v.camY * 0.04);
+      // twinkling stars: a few flash on every beat
+      const b = Math.floor(beat);
+      twinkles.forEach((s, i) => {
+        const x = tileX(v, 0.03, 900, s.x);
+        if (x > W + 10) return;
+        const on = (i + b) % 4 === 0 ? pulse : 0;
+        const a = 0.3 + 0.2 * Math.sin(t * 3 + i * 2.1) + on * 0.7;
+        sparkle(ctx, x, s.y + v.camY * 0.04, 2.5 + on * 7, '#ffffff', Math.min(1, a));
+      });
+      drawSprite(ctx, smallMoon, W * 0.16 - 30, 96 + v.camY * 0.02);
+      drawSprite(ctx, planet, W * 0.7 - 135, 70 + v.camY * 0.035);
+      // star storm: fast streaks falling diagonally
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let pass = 0; pass < 2; pass++) {
+        ctx.strokeStyle = rgba(pass ? pal.accent : pal.far, (pass ? 0.22 : 0.36) + pulse * 0.14);
+        ctx.lineWidth = pass ? 1 : 1.4;
+        ctx.beginPath();
+        for (let i = 0; i < 11; i++) {
+          const k = i + pass * 11;
+          const speed = 220 + hash(k * 1.7) * 260;
+          const x = mod(hash(k * 3.3) * (W + 300) - t * speed - v.camX * 0.1, W + 300) - 100;
+          const y = mod(hash(k * 5.1) * 640 + t * speed * 0.35, 640) - 40 + v.camY * 0.05;
+          const len = 16 + hash(k * 7.7) * 40;
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + len, y - len * 0.35);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+      // a shooting star now and then
+      const k = mod(t, 4.3) / 0.6;
+      if (k < 1) {
+        const x = 420 - k * 280;
+        const y = 50 + k * 110;
+        const g = ctx.createLinearGradient(x, y, x + 70, y - 28);
+        g.addColorStop(0, 'rgba(255,255,255,0.95)');
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.strokeStyle = g;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + 70, y - 28);
+        ctx.stroke();
+      }
+      // marbles and rocks
+      drifters.forEach((d, i) => {
+        const x = mod(hash(d.seed) * (W + 200) - t * d.speed - v.camX * d.p, W + 200) - 100;
+        const y = d.y + Math.sin(t * 0.6 + i) * 10 + v.camY * d.p;
+        if (d.kind < 0) {
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.rotate(t * (0.3 + hash(i) * 0.5) + i);
+          drawSprite(ctx, rock, -d.size / 2, -d.size / 2, d.size, d.size);
+          ctx.restore();
+        } else {
+          drawSprite(ctx, marbles[d.kind], x - d.size / 2, y - d.size / 2, d.size, d.size);
+        }
+      });
+      drawStanding(ctx, farMoon, v, 0.07, 110);
+      band(ctx, v.groundY + v.camY - 160, 120, pal.far, 0.1);
+      drawStanding(ctx, mid, v, 0.2, 28);
+      const mTop = footY(v, 0.2, 28) - MH;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.55 + pulse * 0.45;
+      drawTiled(ctx, domeLights, v.camX * 0.2, mTop);
+      ctx.restore();
+      eachCopy(v, 0.2, MW, ANT.x, 20, (x) => {
+        const on = b % 2 === 0 ? 0.3 + pulse * 0.7 : 0.25;
+        glow(ctx, x, mTop + MH - ANT.h, 10, '#ff4d6a', on);
+        drawCircle(ctx, x, mTop + MH - ANT.h, 1.6, '#ffc0cc');
+      });
+      drawStanding(ctx, near, v, 0.45, -8);
+      specks(ctx, v, t, { count: 18, seed: 51, p: 0.25, vx: -6, vy: -3, color: pal.line, size: 0.9, glow: true, flicker: 2 });
+    },
+    front(ctx, v, t) {
+      specks(ctx, v, t, { count: 4, seed: 57, p: 1.3, vx: -30, vy: 4, color: pal.accent, size: 2, glow: true, flicker: 2 });
+      vignette(ctx, 0.5);
+    },
+  };
+}
+
+// ============================================================== 11: above the clouds
+
+function clouds(pal: Palette): Backdrop {
+  const r = rng(111);
+  const lit = hexMix('#ffffff', pal.skyBottom, 0.15);
+
+  /** A cumulus: many round puffs, a shaded underside and a lit top. */
+  const cumulus = (c: Ctx, x: number, baseY: number, w: number, h: number, top: string, under: string, rr: () => number) => {
+    const n = Math.max(4, Math.ceil(w / 16));
+    const puffs: [number, number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const q = i / (n - 1);
+      const dome = Math.sin(Math.PI * q);
+      const rad = (0.35 + 0.65 * dome) * h * (0.55 + 0.45 * rr());
+      puffs.push([x + (q - 0.5) * w, baseY - rad * 0.55 - dome * h * 0.35, rad]);
+    }
+    c.save();
+    c.beginPath();
+    c.rect(x - w, baseY - h * 3, w * 2, h * 3);
+    c.clip();
+    for (const [px, py, rad] of puffs) drawCircle(c, px, py, rad, under);
+    c.fillRect(x - w / 2, baseY - h * 0.3, w, h * 0.3);
+    for (const [px, py, rad] of puffs) drawCircle(c, px - rad * 0.08, py - rad * 0.2, rad * 0.82, top);
+    c.restore();
+  };
+
+  const sun = layer(160, 160, (c) => {
+    softBlob(c, 80, 80, 80, 'rgba(255,255,255,0.5)');
+    drawCircle(c, 80, 80, 34, '#fffdf0');
+    softBlob(c, 80, 80, 44, rgba(pal.line, 0.35));
+  });
+  const cirrus = layer(900, 280, (c) => {
+    for (let i = 0; i < 26; i++) {
+      const x = r() * 900;
+      const y = 20 + r() * 240;
+      const w = 60 + r() * 140;
+      const a = 0.1 + r() * 0.2;
+      wrap(900, x, (xx) => {
+        c.fillStyle = `rgba(255,255,255,${a})`;
+        c.beginPath();
+        c.ellipse(xx, y, w, 4 + r() * 5, (r() - 0.5) * 0.1, 0, Math.PI * 2);
+        c.fill();
+      });
+    }
+  });
+  const rainbow = layer(640, 340, (c) => {
+    const cols = ['#ff5a5a', '#ffa64d', '#ffe74d', '#6fe36f', '#5ab8ff', '#9a7bff'];
+    c.lineWidth = 7;
+    cols.forEach((col, i) => {
+      c.strokeStyle = rgba(col, 0.55);
+      c.beginPath();
+      c.arc(320, 340, 300 - i * 7, Math.PI, 0);
+      c.stroke();
+    });
+    // fade both feet
+    c.globalCompositeOperation = 'destination-out';
+    const g = c.createLinearGradient(0, 120, 0, 340);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(1, 'rgba(0,0,0,1)');
+    c.fillStyle = g;
+    c.fillRect(0, 120, 640, 220);
+  });
+
+  // far cloud towers, tinted by the horizon colour
+  const farClouds = layer(1000, 240 + FOOT, (c) => {
+    const top = hexMix('#ffffff', pal.skyBottom, 0.45);
+    const under = hexMix(pal.skyTop, pal.skyBottom, 0.6);
+    for (let i = 0; i < 10; i++) {
+      const x = i * 100 + r() * 50;
+      const w = 80 + r() * 100;
+      const h = 34 + r() * 44;
+      const seed = r() * 100;
+      wrap(1000, x, (xx) => cumulus(c, xx, 236, w, h, top, under, rng(seed)));
+    }
+    c.fillStyle = under;
+    c.fillRect(0, 230, 1000, 10 + FOOT);
+  });
+
+  // floating islands (they bob gently)
+  const rockCol = hexMix(pal.block, pal.skyBottom, 0.3);
+  const rockDark = hexMix(pal.block, pal.ground, 0.35);
+  const grass = hexMix('#63d46e', pal.skyTop, 0.12);
+  const island = (w: number, seed: number) =>
+    layer(w + 40, w * 1.2 + 60, (c) => {
+      const rr = rng(seed);
+      const cx = (w + 40) / 2;
+      const top = 34;
+      // little waterfall off the edge
+      const fx = cx + w * 0.3;
+      const fall = c.createLinearGradient(0, top, 0, top + w * 1.1);
+      fall.addColorStop(0, 'rgba(230,248,255,0.85)');
+      fall.addColorStop(1, 'rgba(230,248,255,0)');
+      c.fillStyle = fall;
+      c.fillRect(fx - 3, top + 4, 6, w * 1.1);
+      // rock body
+      const body = () => {
+        c.beginPath();
+        c.moveTo(cx - w / 2, top + 6);
+        const n = 10;
+        for (let i = 0; i <= n; i++) {
+          const q = i / n;
+          c.lineTo(cx - w / 2 + w * q, top + 12 + Math.sin(q * Math.PI) * w * 0.55 * (0.7 + 0.3 * rr()) * (i % 2 ? 0.85 : 1));
+        }
+        c.lineTo(cx + w / 2, top + 6);
+        c.closePath();
+      };
+      c.fillStyle = rockCol;
+      body();
+      c.fill();
+      c.save();
+      body();
+      c.clip();
+      c.fillStyle = rockDark;
+      c.fillRect(cx + w * 0.05, top, w, w);
+      c.fillStyle = 'rgba(0,0,0,0.12)';
+      for (let k = 0; k < 4; k++) c.fillRect(cx - w / 2, top + 18 + k * w * 0.11, w, 2);
+      c.restore();
+      // hanging roots
+      c.strokeStyle = rockDark;
+      c.lineWidth = 1.2;
+      for (let k = 0; k < 5; k++) {
+        const x = cx - w * 0.3 + rr() * w * 0.5;
+        const y = top + 12 + Math.sin(((x - cx + w / 2) / w) * Math.PI) * w * 0.4;
+        c.beginPath();
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + 4, y + 12, x - 2, y + 18 + rr() * 16);
+        c.stroke();
+      }
+      // grass cap and trees
+      c.fillStyle = grass;
+      c.beginPath();
+      c.ellipse(cx, top + 8, w / 2 + 3, 9, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = hexMix('#ffffff', grass, 0.55);
+      c.beginPath();
+      c.ellipse(cx - w * 0.08, top + 4, w * 0.35, 3, 0, 0, Math.PI * 2);
+      c.fill();
+      for (let k = 0; k < Math.max(1, Math.floor(w / 50)); k++) {
+        const tx = cx - w * 0.3 + rr() * w * 0.5;
+        const th = 14 + rr() * 14;
+        c.fillStyle = rockDark;
+        c.fillRect(tx - 1.5, top + 4 - th, 3, th);
+        drawCircle(c, tx, top + 2 - th, 9 + rr() * 4, hexMix('#3da85a', pal.skyTop, 0.15));
+        drawCircle(c, tx - 3, top - th, 5, hexMix('#7ee08a', pal.skyTop, 0.1));
+      }
+    });
+  const islands = [
+    { L: island(130, 3), tx: 160, y: 330, phase: 0 },
+    { L: island(80, 7), tx: 560, y: 400, phase: 2 },
+    { L: island(170, 11), tx: 900, y: 300, phase: 4 },
+  ];
+
+  // mid clouds: softer, so the play area stays calm
+  const midClouds = layer(900, 190 + FOOT, (c) => {
+    const top = hexMix(pal.skyTop, lit, 0.5);
+    const under = hexMix(pal.skyTop, pal.block, 0.15);
+    for (let i = 0; i < 8; i++) {
+      const x = i * 112 + r() * 40;
+      const w = 90 + r() * 110;
+      const h = 40 + r() * 60;
+      const seed = r() * 100;
+      wrap(900, x, (xx) => cumulus(c, xx, 190, w, h, top, under, rng(seed)));
+    }
+    c.fillStyle = under;
+    c.fillRect(0, 186, 900, 4 + FOOT);
+  });
+  // the sea of clouds right behind the track: mid blue, so white spikes stand out
+  const sea = layer(800, 90 + FOOT, (c) => {
+    const top = hexMix(pal.skyTop, '#ffffff', 0.12);
+    const under = hexMix(pal.skyTop, pal.block, 0.75);
+    for (let i = 0; i < 12; i++) {
+      const x = i * 68 + r() * 30;
+      const w = 70 + r() * 70;
+      const h = 26 + r() * 34;
+      const seed = r() * 100;
+      wrap(800, x, (xx) => cumulus(c, xx, 90, w, h, top, under, rng(seed)));
+    }
+    c.fillStyle = under;
+    c.fillRect(0, 84, 800, 6 + FOOT);
+  });
+  const planeCol = '#ffffff';
+
+  return {
+    back(ctx, v, t, beat) {
+      const pulse = pulseOf(beat);
+      sky(ctx, v, hexMix(pal.skyTop, '#0b2a80', 0.35), pal.skyTop, hexMix(pal.skyTop, pal.skyBottom, 0.55));
+      const sx0 = W * 0.24;
+      const sy0 = 110 + v.camY * 0.04;
+      glow(ctx, sx0, sy0, 240, '#ffffff', 0.3);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 7; i++) {
+        beam(ctx, sx0, sy0, 0.15 + i * 0.36 + t * 0.03, 700, 0.06, '#fff6d0', 0.06 + pulse * 0.03);
+      }
+      ctx.restore();
+      drawSprite(ctx, sun, sx0 - 80, sy0 - 80);
+      drawTiled(ctx, cirrus, v.camX * 0.02 + t * 3, 10 + v.camY * 0.03);
+      ctx.globalAlpha = 0.42;
+      eachCopy(v, 0.03, 1600, 300, 340, (x) => drawSprite(ctx, rainbow, x - 320, v.groundY + v.camY * 0.05 - 520));
+      ctx.globalAlpha = 1;
+      // warm glow where the cloud sea meets the sky
+      band(ctx, v.groundY + v.camY * 0.05 - 280, 160, pal.skyBottom, 0.55);
+      ctx.globalAlpha = 0.9;
+      drawStanding(ctx, farClouds, v, 0.05, 200);
+      ctx.globalAlpha = 1;
+      islands.forEach((isl) => {
+        eachCopy(v, 0.1, 1300, isl.tx, isl.L.w, (x) => {
+          drawSprite(ctx, isl.L, x - isl.L.w / 2, v.groundY + v.camY * 0.1 - isl.y + Math.sin(t * 0.7 + isl.phase) * 6);
+        });
+      });
+      // birds
+      ctx.strokeStyle = hexMix(pal.ground, pal.skyTop, 0.35);
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      const fx = mod(-t * 22 - v.camX * 0.15 + 300, W + 200) - 100;
+      const fy = 200 + Math.sin(t * 0.5) * 20 + v.camY * 0.1;
+      for (let i = 0; i < 5; i++) {
+        const bx = fx + i * 16 + (i % 2) * 4;
+        const by = fy + Math.abs(i - 2) * 7;
+        const flap = Math.sin(t * 9 + i * 1.3) * 3.5;
+        ctx.moveTo(bx - 6, by - flap);
+        ctx.quadraticCurveTo(bx - 2, by - 2, bx, by);
+        ctx.quadraticCurveTo(bx + 2, by - 2, bx + 6, by - flap);
+      }
+      ctx.stroke();
+      drawStanding(ctx, midClouds, v, 0.18, 86);
+      // paper planes gliding by
+      for (let i = 0; i < 2; i++) {
+        const px = mod(t * (30 + i * 14) - v.camX * 0.25 + i * 320, W + 160) - 80;
+        const py = 250 + i * 70 + Math.sin(t * 0.9 + i * 2) * 22 + v.camY * 0.2;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.cos(t * 0.9 + i * 2) * 0.18);
+        ctx.fillStyle = planeCol;
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-10, -6);
+        ctx.lineTo(-6, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = hexMix(pal.accent, '#ffffff', 0.3);
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(-9, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      drawStanding(ctx, sea, v, 0.35, -2);
+      specks(ctx, v, t, { count: 14, seed: 61, p: 0.3, vx: -8, vy: -6, color: '#ffffff', size: 1.1, glow: true, flicker: 3, top: 60 });
+      specks(ctx, v, t, { count: 6, seed: 67, p: 0.3, vx: -6, vy: 5, color: pal.accent, size: 1.2, glow: true, flicker: 2 });
+    },
+    front(ctx) {
+      vignette(ctx, 0.2);
+    },
+  };
+}
+
 // ============================================================== cache
 
-const MAKERS: Record<Scenery, (pal: Palette) => Backdrop> = { city, party, ocean, jungle, synth, volcano };
+const MAKERS: Record<Scenery, (pal: Palette) => Backdrop> = {
+  city,
+  party,
+  ocean,
+  jungle,
+  synth,
+  volcano,
+  ice,
+  temple,
+  space,
+  clouds,
+};
 
 /** Painting a scenery takes a moment, so the two most recent ones are kept. */
 const cache: { key: string; pal: Palette; backdrop: Backdrop }[] = [];

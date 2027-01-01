@@ -98,29 +98,106 @@ export interface JetOptions {
   saws?: boolean;
 }
 
+/** From this beat on the player moves at speed factor mul starting at x (mul 0 = standing at a drum wall). */
+interface Anchor {
+  t: number;
+  beat: number;
+  x: number;
+  mul: number;
+}
+
+/** A stretch where the coin route (full) presses differently: its own beats instead of the basic ones. */
+export interface CoinWindow {
+  from: number;
+  to: number;
+  beats: number[];
+}
+
+export interface ArrowOptions {
+  /** Ceiling height in blocks. */
+  roof: number;
+  /** Space between the arrow's hitbox and the corridor walls, in pixels. */
+  clearance: number;
+  /** Beats where the arrow turns around. The first turn goes up (hold), the next down (release), ... */
+  turns: number[];
+  /** Different turns for the coin route (full): replaces the turns from beat `from` to beat `to`. */
+  coin?: CoinWindow;
+  /** Spikes on the corridor walls. */
+  spikes?: boolean;
+}
+
+export interface BallOptions {
+  /** Ceiling height in blocks. */
+  roof: number;
+  /** Beats where the ball taps (turns gravity around). */
+  flips: number[];
+  /** Different taps for the coin route (full): replaces the taps from beat `from` to beat `to`. */
+  coin?: CoinWindow;
+  /** Space kept between the ball and the spikes on floor and ceiling (pixels). */
+  margin: number;
+}
+
+export interface FlapOptions {
+  roof: number;
+  clearance: number;
+  /** Target heights in blocks: [beat, height]. The autopilot flaps to follow them. */
+  path: [number, number][];
+  coinPath?: [number, number][];
+  spikes?: boolean;
+  saws?: boolean;
+}
+
+/** Taps per second of the drum wall autopilot (a fast, but normal person). */
+export const GATE_TAP_RATE = 7;
+
 export class Builder {
   readonly objects: LevelObj[] = [];
   readonly data: LevelData;
   private readonly a: RouteSim;
   private readonly b: RouteSim;
   private coinIndex = 0;
+  private readonly anchors: Anchor[] = [{ t: 0, beat: 0, x: 0, mul: 1 }];
 
   constructor(
     readonly name: string,
     readonly bpm: number,
     readonly pxPerBeat: number,
-    lengthBeats: number,
+    readonly lengthBeats: number,
   ) {
-    this.data = { bpm, speed: (pxPerBeat * bpm) / 60, length: lengthBeats * pxPerBeat, objects: this.objects };
+    // the finish line is set in finish(), when speed portals and drum walls are known
+    this.data = { bpm, speed: (pxPerBeat * bpm) / 60, length: Infinity, objects: this.objects };
     this.a = new RouteSim(`${name}/basic`, bpm);
     this.b = new RouteSim(`${name}/full`, bpm);
   }
 
   // ---------------------------------------------------------------- basics
 
-  /** World x where the player's center is at a beat. */
+  private anchorAt(beat: number): Anchor {
+    let k = this.anchors.length - 1;
+    while (k > 0 && this.anchors[k].beat > beat + 1e-9) k--;
+    return this.anchors[k];
+  }
+
+  /** World x where the player's center is at a beat (speed portals and drum walls included). */
   x(beat: number): number {
-    return beat * this.pxPerBeat;
+    const a = this.anchorAt(beat);
+    return a.x + (beat - a.beat) * this.pxPerBeat * a.mul;
+  }
+
+  /** World x of the player's center at a time in seconds. */
+  xAtTime(t: number): number {
+    const a = this.anchorAt(beatAt(t, this.bpm));
+    return a.x + (t - a.t) * this.data.speed * a.mul;
+  }
+
+  /** Records where the position got a new reference point (speed portal, drum wall). */
+  private trackAnchor(): void {
+    const s = this.a.state;
+    const last = this.anchors[this.anchors.length - 1];
+    const mul = s.gate ? 0 : s.speedMul;
+    if (s.anchorT !== last.t || s.anchorX !== last.x || mul !== last.mul) {
+      this.anchors.push({ t: s.anchorT, beat: beatAt(s.anchorT, this.bpm), x: s.anchorX, mul });
+    }
   }
 
   get state(): RunState {
@@ -148,6 +225,7 @@ export class Builder {
   private stepBoth(): void {
     this.a.step(this.data);
     this.b.step(this.data);
+    this.trackAnchor();
   }
 
   tap(beat: number, route: Route = 'both'): this {
@@ -206,9 +284,15 @@ export class Builder {
     const out: TrailPoint[] = [];
     for (const r of [this.a, this.b]) {
       const t = r.trail;
-      const k0 = Math.max(0, Math.floor((x0 - HALF) / this.data.speed / STEP) - 2);
-      const k1 = Math.min(t.length - 1, Math.ceil((x1 + HALF) / this.data.speed / STEP) + 2);
-      for (let k = k0; k <= k1; k++) if (t[k].x + HALF > x0 && t[k].x - HALF < x1) out.push(t[k]);
+      // x never decreases along the trail: binary search for the first point
+      let lo = 0;
+      let hi = t.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (t[mid].x + HALF <= x0) lo = mid + 1;
+        else hi = mid;
+      }
+      for (let k = lo; k < t.length && t[k].x - HALF < x1; k++) if (t[k].x + HALF > x0) out.push(t[k]);
     }
     return out;
   }
@@ -249,7 +333,7 @@ export class Builder {
     return this;
   }
 
-  portal(beat: number, change: { mode?: Mode; grav?: Grav; roof?: number | null }): this {
+  portal(beat: number, change: { mode?: Mode; grav?: Grav; roof?: number | null; speed?: number }): this {
     // drawn around the player, 3 blocks tall, never inside the ground or a ceiling
     const roof = this.a.state.roof ?? change.roof ?? null;
     let y = Math.max(this.a.state.y + HALF, S * 1.5);
@@ -299,7 +383,7 @@ export class Builder {
     if (g !== 1) this.fail('climb only works with normal gravity');
     const tTake = Math.ceil((beat * 60) / this.bpm / STEP - 1e-6) * STEP;
     const air = (2 * BEAT.jumpVelocity) / BEAT.gravity;
-    const left = (tTake + air * 0.45) * this.data.speed + HALF;
+    const left = this.xAtTime(tTake + air * 0.45) + HALF;
     const top = y + dh * S;
     const right = this.x(endBeat) + HALF;
     const bottom = opts.floating ? top - S : 0;
@@ -351,9 +435,13 @@ export class Builder {
    * Fills the space under the recorded paths with stepped blocks (and spikes on top
    * where there is room), between two beats.
    */
-  fillUnder(fromBeat: number, toBeat: number, o: { clearance: number; maxH?: number; spikes?: boolean; base?: number }): this {
+  fillUnder(
+    fromBeat: number,
+    toBeat: number,
+    o: { clearance: number; maxH?: number; spikes?: boolean; base?: number; col?: number; spikeMargin?: number; slope?: boolean },
+  ): this {
     const base = o.base ?? 0;
-    const cols = this.columns(fromBeat, toBeat);
+    const cols = this.columns(fromBeat, toBeat, o.col);
     const heights = cols.map(([x0, x1]) => {
       const pts = this.pointsIn(x0, x1);
       const low = pts.length ? Math.min(...pts.map((p) => p.y)) : Infinity;
@@ -361,20 +449,31 @@ export class Builder {
       if (o.maxH !== undefined) h = Math.min(h, o.maxH);
       return h >= HALF ? h : 0;
     });
-    this.mergeColumns(cols, heights, (x, w, h) => this.block(x, base, w, h));
+    this.mergeColumns(cols, heights, (x, w, h) => {
+      const blk = this.block(x, base, w, h);
+      if (o.slope) blk.wall = 1;
+    });
     if (o.spikes) {
+      const step = Math.round(S / (cols[0] ? cols[0][1] - cols[0][0] : S));
       cols.forEach(([x0], i) => {
-        if (i % 2 === 1) return;
+        if (i % (2 * step) !== 0) return;
+        // a spike needs a flat top one block wide
+        for (let j = 1; j < step; j++) if (heights[i + j] !== heights[i]) return;
         const top = base + heights[i];
-        this.trySpike(x0, top, 1, o.clearance * 0.5);
+        this.trySpike(x0, top, 1, o.spikeMargin ?? o.clearance * 0.5);
       });
     }
     return this;
   }
 
   /** Same as fillUnder, hanging from a ceiling at height roof (pixels). */
-  fillOver(fromBeat: number, toBeat: number, roof: number, o: { clearance: number; maxH?: number; spikes?: boolean }): this {
-    const cols = this.columns(fromBeat, toBeat);
+  fillOver(
+    fromBeat: number,
+    toBeat: number,
+    roof: number,
+    o: { clearance: number; maxH?: number; spikes?: boolean; col?: number; spikeMargin?: number; slope?: boolean },
+  ): this {
+    const cols = this.columns(fromBeat, toBeat, o.col);
     const heights = cols.map(([x0, x1]) => {
       const pts = this.pointsIn(x0, x1);
       const high = pts.length ? Math.max(...pts.map((p) => p.y + S)) : -Infinity;
@@ -382,11 +481,16 @@ export class Builder {
       if (o.maxH !== undefined) h = Math.min(h, o.maxH);
       return h >= HALF ? h : 0;
     });
-    this.mergeColumns(cols, heights, (x, w, h) => this.block(x, roof - h, w, h));
+    this.mergeColumns(cols, heights, (x, w, h) => {
+      const blk = this.block(x, roof - h, w, h);
+      if (o.slope) blk.wall = -1;
+    });
     if (o.spikes) {
+      const step = Math.round(S / (cols[0] ? cols[0][1] - cols[0][0] : S));
       cols.forEach(([x0], i) => {
-        if (i % 2 === 0) return;
-        this.trySpike(x0, roof - heights[i], -1, o.clearance * 0.5);
+        if (i % (2 * step) !== step) return;
+        for (let j = 1; j < step; j++) if (heights[i + j] !== heights[i]) return;
+        this.trySpike(x0, roof - heights[i], -1, o.spikeMargin ?? o.clearance * 0.5);
       });
     }
     return this;
@@ -406,12 +510,12 @@ export class Builder {
     }
   }
 
-  private columns(fromBeat: number, toBeat: number): [number, number][] {
+  private columns(fromBeat: number, toBeat: number, w = S): [number, number][] {
     const cols: [number, number][] = [];
     const x0 = Math.round(this.x(fromBeat) / S) * S;
     // only where the path is already known
     const x1 = Math.min(this.x(toBeat), Math.min(this.a.state.x, this.b.state.x) - HALF - 1);
-    for (let x = x0; x + S <= x1 + 0.01; x += S) cols.push([x, x + S]);
+    for (let x = x0; x + w <= x1 + 0.01; x += w) cols.push([x, x + w]);
     return cols;
   }
 
@@ -504,8 +608,142 @@ export class Builder {
     return bottom;
   }
 
+  // ---------------------------------------------------------------- new modes
+
+  /** Speed portal on a beat (factor from BEAT.speeds). */
+  speed(beat: number, mul: number): this {
+    this.to(beat).sync();
+    this.portal(beat, { speed: mul });
+    return this;
+  }
+
+  /**
+   * Drum wall: the player stops at `beat`, must tap `taps` times within `seconds`, and the run
+   * goes on at the whole beat `resume`. The stored solution drums at GATE_TAP_RATE and its last
+   * tap comes half a beat before `resume`; faster players go on whole beats earlier.
+   */
+  gate(beat: number, taps: number, seconds: number, resume: number): this {
+    this.to(beat - 0.3).sync();
+    const s = this.a.state;
+    if (s.mode !== 'cube' || s.grav !== 1 || !s.onGround) this.fail(`drum wall at beat ${beat} needs the cube standing on the ground`);
+    if (!Number.isInteger(resume)) this.fail('a drum wall must end on a whole beat');
+    const stop = this.x(beat);
+    this.objects.push({ kind: 'gate', x: stop + HALF, y: s.y, taps, seconds });
+    const spb = 60 / this.bpm;
+    const t0 = beat * spb + STEP;
+    const times: number[] = [];
+    for (let i = 0; i < taps - 1; i++) times.push(t0 + 0.2 + i / GATE_TAP_RATE);
+    const last = Math.max(t0 + 0.2 + (taps - 1) / GATE_TAP_RATE, (resume - 0.5) * spb);
+    times.push(last);
+    if (last > t0 + seconds - 0.4) this.fail(`drum wall at beat ${beat}: resume at ${resume} is too late for ${seconds} s`);
+    if (Math.ceil(beatAt(last, this.bpm) - 1e-6) !== resume) this.fail(`drum wall at beat ${beat}: ${taps} taps need more time than until beat ${resume}`);
+    for (const t of times) {
+      const from = beatAt(t, this.bpm);
+      for (const r of [this.a, this.b]) r.add({ from, to: from + beatAt(TAP, this.bpm) });
+    }
+    this.to(resume + 0.02);
+    if (this.a.state.gate || Math.abs(this.a.state.x - this.x(this.beat)) > 4) this.fail(`drum wall at beat ${beat} did not work`);
+    return this;
+  }
+
+  /** Arrow part ("Pfeil"): the arrow zigzags on the given turns, a corridor is built around its path. */
+  arrow(fromBeat: number, toBeat: number, o: ArrowOptions): this {
+    this.to(fromBeat).sync();
+    const roof = o.roof * S;
+    this.portal(fromBeat, { mode: 'arrow', roof });
+    const holds = (turns: number[]): Span[] => {
+      const out: Span[] = [];
+      for (let i = 0; i < turns.length; i += 2) out.push({ from: turns[i], to: turns[i + 1] ?? toBeat + 0.5 });
+      return out;
+    };
+    const full = mergeBeats(o.turns, o.coin);
+    if (full.length % 2 !== o.turns.length % 2) this.fail('the coin route must end up flying in the same direction');
+    for (const span of holds(o.turns)) this.a.add(span);
+    for (const span of holds(full)) this.b.add(span);
+    this.to(toBeat);
+    const inner0 = fromBeat + 0.6;
+    const inner1 = toBeat - 0.4;
+    // clearance is measured from the arrow's small hitbox, the walls from its full box
+    const c = Math.max(4, o.clearance - BEAT.arrowInset);
+    // spikes are checked against a bigger box than the arrow's: keep them about as far away as the walls
+    const spikeMargin = Math.max(2, o.clearance - (BEAT.arrowInset - DESIGN_INSET) - 6);
+    this.fillUnder(inner0, inner1, { clearance: c, spikes: o.spikes, col: HALF, spikeMargin, slope: true });
+    this.fillOver(inner0, inner1, roof, { clearance: c, spikes: o.spikes, col: HALF, spikeMargin, slope: true });
+    if (o.coin) this.coinAtDetour(o.coin.from, o.coin.to);
+    this.portal(toBeat, { mode: 'cube', roof: null });
+    return this;
+  }
+
+  /** Ball part ("Kugel"): every tap turns gravity around; spikes line floor and ceiling wherever the ball is not. */
+  ball(fromBeat: number, toBeat: number, o: BallOptions): this {
+    this.to(fromBeat).sync();
+    const roof = o.roof * S;
+    this.portal(fromBeat, { mode: 'ball', roof });
+    const full = mergeBeats(o.flips, o.coin);
+    for (const f of o.flips) this.a.add({ from: f, to: f + beatAt(TAP, this.bpm) });
+    for (const f of full) this.b.add({ from: f, to: f + beatAt(TAP, this.bpm) });
+    this.to(toBeat);
+    if (this.a.state.grav !== 1 || this.b.state.grav !== 1) this.fail(`ball part ending at beat ${toBeat} must end on the floor`);
+    for (const [x0] of this.columns(fromBeat + 0.7, toBeat - 0.3)) {
+      for (const [y, dir] of [
+        [0, 1],
+        [roof, -1],
+      ] as const) {
+        const spike = { kind: 'spike' as const, x: x0, y, dir, size: 1 };
+        try {
+          this.assertClear(designSpike(spike), o.margin, 'spike');
+          this.objects.push(spike);
+        } catch {
+          // the ball rolls here
+        }
+      }
+    }
+    if (o.coin) this.coinAtDetour(o.coin.from, o.coin.to);
+    this.portal(toBeat, { mode: 'cube', roof: null });
+    return this;
+  }
+
+  /** Wings part ("Flügel"): the autopilot flaps to follow the target heights, a tunnel is built around the path. */
+  flap(fromBeat: number, toBeat: number, o: FlapOptions): this {
+    this.to(fromBeat).sync();
+    const roof = o.roof * S;
+    this.portal(fromBeat, { mode: 'flap', roof });
+    const pilots: [RouteSim, [number, number][]][] = [
+      [this.a, o.path],
+      [this.b, mergePath(o.path, o.coinPath)],
+    ];
+    const since = [1, 1];
+    while (beatAt(this.a.state.time + STEP, this.bpm) < toBeat) {
+      const b1 = beatAt(this.a.state.time + STEP, this.bpm);
+      pilots.forEach(([sim, path], i) => {
+        since[i] += STEP;
+        const s = sim.state;
+        if (s.mode !== 'flap') return;
+        const target = targetAt(path, b1) * S;
+        // where the wings will be in a moment without a new beat: flap when that is below the path
+        const look = 0.1;
+        const ahead = s.y + s.vy * look - 0.5 * BEAT.flapGravity * look * look;
+        if (ahead < target - 16 && since[i] >= 0.16) {
+          since[i] = 0;
+          const from = b1 - 1e-7;
+          sim.add({ from, to: from + beatAt(TAP, this.bpm) });
+        }
+      });
+      this.stepBoth();
+    }
+    const inner0 = fromBeat + 0.6;
+    const inner1 = toBeat - 0.4;
+    this.fillUnder(inner0, inner1, { clearance: o.clearance, spikes: o.spikes });
+    this.fillOver(inner0, inner1, roof, { clearance: o.clearance, spikes: o.spikes });
+    if (o.saws) this.tunnelSaws(inner0, inner1, roof, o.clearance);
+    if (o.coinPath) this.coinAtDetour(o.coinPath[0][0], o.coinPath[o.coinPath.length - 1][0]);
+    this.portal(toBeat, { mode: 'cube', roof: null });
+    return this;
+  }
+
   /** Runs to the end, then replays both routes from scratch with the final level. */
   finish(): { data: LevelData; solution: Span[]; basic: Span[] } {
+    this.data.length = this.x(this.lengthBeats);
     while (!(this.a.state.finished && this.b.state.finished)) {
       if (this.a.state.time > 300) this.fail('never reaches the finish');
       if (!this.a.state.finished) this.a.step(this.data);
@@ -591,6 +829,12 @@ function targetAt(path: [number, number][], beat: number): number {
     }
   }
   return path[path.length - 1][1];
+}
+
+/** The beats of the coin route: the window's own beats instead of the basic ones inside it. */
+function mergeBeats(beats: number[], coin?: CoinWindow): number[] {
+  if (!coin) return beats;
+  return [...beats.filter((b) => b < coin.from), ...coin.beats, ...beats.filter((b) => b > coin.to)];
 }
 
 /** Replaces the part of path between the first and last key of coinPath. */

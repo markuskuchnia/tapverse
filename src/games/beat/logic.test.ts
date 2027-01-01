@@ -304,3 +304,176 @@ describe('Beat Rush progress and rewards', () => {
     expect(progressPercent(2000, 1000)).toBe(100);
   });
 });
+
+describe('Beat Rush new modes', () => {
+  const portal = (x: number, change: Partial<Extract<LevelObj, { kind: 'portal' }>>): LevelObj => ({ kind: 'portal', x, y: 48, ...change });
+
+  it('the arrow flies diagonally at 45 degrees: up while held, down when released', () => {
+    const lv = level([portal(10, { mode: 'arrow', roof: 8 * S })]);
+    const s = newRun();
+    runFor(lv, s, 0.1);
+    expect(s.mode).toBe('arrow');
+    const y0 = s.y;
+    runFor(lv, s, 0.25, true);
+    expect(s.y - y0).toBeCloseTo(SPEED * 0.25, -1);
+    expect(s.vy).toBeCloseTo(SPEED);
+    const y1 = s.y;
+    runFor(lv, s, 0.1, false);
+    expect(y1 - s.y).toBeCloseTo(SPEED * 0.1, -1);
+    expect(s.vy).toBeCloseTo(-SPEED);
+  });
+
+  it('the arrow slides safely along floor and ceiling, holding keeps it up there', () => {
+    const lv = level([portal(10, { mode: 'arrow', roof: 6 * S })]);
+    const s = newRun();
+    runFor(lv, s, 1.5, true);
+    expect(s.dead).toBe(false);
+    expect(s.y).toBe(6 * S - S);
+    runFor(lv, s, 1.5, false);
+    expect(s.dead).toBe(false);
+    expect(s.y).toBe(0);
+  });
+
+  it('the arrow crashes into blocks (no landing on them) and has a small hitbox', () => {
+    const wall: LevelObj = { kind: 'block', x: xAt(0.5), y: 0, w: S * 4, h: S * 2 };
+    const s = newRun();
+    runFor(level([portal(10, { mode: 'arrow', roof: 8 * S }), wall]), s, 0.6, false);
+    expect(s.dead).toBe(true);
+    // the same block just below the arrow's box edge is no crash: the dart is thinner than its box
+    const low: LevelObj = { kind: 'block', x: xAt(0.5), y: 0, w: S * 4, h: BEAT.arrowInset - 2 };
+    const t = newRun();
+    const lv = level([portal(10, { mode: 'arrow', roof: 8 * S }), low]);
+    runFor(lv, t, 1, false);
+    expect(t.dead).toBe(false);
+    expect(t.y).toBe(0);
+    expect(BEAT.arrowInset).toBeGreaterThan(BEAT.hazardInset);
+  });
+
+  it('the ball turns gravity around on every tap, but only on a surface', () => {
+    const lv = level([portal(10, { mode: 'ball', roof: 5 * S })]);
+    const s = newRun();
+    runFor(lv, s, 0.1);
+    expect(s.mode).toBe('ball');
+    const events = runFor(lv, s, 0.5, false, true);
+    expect(events.filter((e) => e.type === 'flip')).toHaveLength(1);
+    expect(s.grav).toBe(-1);
+    expect(s.onGround).toBe(true);
+    expect(s.y).toBe(5 * S - S);
+    // a tap in the air does nothing (after the press buffer runs out)
+    runFor(lv, s, STEP, false, true);
+    expect(s.grav).toBe(1);
+    runFor(lv, s, 0.08, false, false);
+    const mid = stepRun(lv, s, { hold: false, press: true });
+    expect(mid.some((e) => e.type === 'flip')).toBe(false);
+    runFor(lv, s, 0.5);
+    expect(s.onGround).toBe(true);
+    expect(s.y).toBe(0);
+  });
+
+  it('holding does not make the ball flip again and again', () => {
+    const lv = level([portal(10, { mode: 'ball', roof: 5 * S })]);
+    const s = newRun();
+    runFor(lv, s, 0.1);
+    const events = runFor(lv, s, 1.5, true, true);
+    expect(events.filter((e) => e.type === 'flip')).toHaveLength(1);
+  });
+
+  it('wings: every tap is one wing beat upwards, without taps they sink slowly', () => {
+    const lv = level([portal(10, { mode: 'flap', roof: 8 * S })]);
+    const s = newRun();
+    runFor(lv, s, 0.1);
+    expect(s.mode).toBe('flap');
+    const events = runFor(lv, s, 0.25, false, true);
+    expect(events.filter((e) => e.type === 'flap')).toHaveLength(1);
+    const top = s.y;
+    expect(top).toBeGreaterThan(S * 1.5);
+    runFor(lv, s, 2);
+    expect(s.y).toBe(0);
+    expect(s.dead).toBe(false);
+    // falling is limited, so it stays steerable
+    const t = newRun();
+    runFor(lv, t, 0.1);
+    for (let i = 0; i < 6; i++) runFor(lv, t, 0.15, false, true);
+    let fastest = 0;
+    for (let i = 0; i < 120; i++) {
+      stepRun(lv, t, { hold: false, press: false });
+      fastest = Math.min(fastest, t.vy);
+    }
+    expect(fastest).toBeGreaterThanOrEqual(-BEAT.flapMaxFall);
+    // holding is not a wing beat
+    const u = newRun();
+    runFor(lv, u, 0.1);
+    expect(runFor(lv, u, 0.5, true).some((e) => e.type === 'flap')).toBe(false);
+  });
+
+  it('speed portals change the speed from the portal on, without a jump in position', () => {
+    const lv = level([portal(xAt(0.5), { speed: BEAT.speeds.turbo })]);
+    const s = newRun();
+    runFor(lv, s, 0.5 + STEP);
+    const x0 = s.x;
+    expect(s.speedMul).toBe(BEAT.speeds.turbo);
+    runFor(lv, s, 1);
+    expect(s.x - x0).toBeCloseTo(SPEED * BEAT.speeds.turbo, 0);
+    expect(BEAT.speeds.slow).toBeLessThan(1);
+    expect(BEAT.speeds.fast).toBeGreaterThan(1);
+  });
+
+  it('a drum wall stops the player; enough taps in time break it and the run goes on at the next beat', () => {
+    const wall: LevelObj = { kind: 'gate', x: xAt(0.5) + S / 2, y: 0, taps: 10, seconds: 3 };
+    const lv = level([wall]);
+    const s = newRun();
+    const events: RunEvent[] = [];
+    for (let i = 0; i < 300 && !s.gate; i++) events.push(...stepRun(lv, s, { hold: false, press: false }));
+    expect(s.gate).not.toBeNull();
+    expect(s.x).toBeCloseTo(xAt(0.5));
+    // standing still while the music goes on
+    for (let i = 0; i < 24; i++) stepRun(lv, s, { hold: false, press: false });
+    expect(s.x).toBeCloseTo(xAt(0.5));
+    // taps: 10 in about 1.5 s
+    let broke = -1;
+    for (let k = 0; k < 10; k++) {
+      for (let i = 0; i < 18; i++) {
+        const ev = stepRun(lv, s, { hold: false, press: i === 0 });
+        if (ev.some((e) => e.type === 'gateBreak')) broke = s.time;
+      }
+    }
+    expect(broke).toBeGreaterThan(0);
+    while (s.gate) stepRun(lv, s, { hold: false, press: false });
+    // went on exactly on a beat (120 bpm: every 0.5 s)
+    expect((s.anchorT * 2) % 1).toBeCloseTo(0);
+    expect(s.anchorT).toBeGreaterThanOrEqual(broke);
+    expect(s.anchorT - broke).toBeLessThan(0.5 + 1e-9);
+    runFor(lv, s, 0.5);
+    expect(s.x).toBeGreaterThan(xAt(0.5) + SPEED * 0.4);
+    expect(s.dead).toBe(false);
+  });
+
+  it('a drum wall crashes the player when the time runs out', () => {
+    const wall: LevelObj = { kind: 'gate', x: xAt(0.2) + S / 2, y: 0, taps: 10, seconds: 2 };
+    const lv = level([wall]);
+    const s = newRun();
+    const events: RunEvent[] = [];
+    for (let i = 0; i < 600 && !s.dead; i++) events.push(...stepRun(lv, s, { hold: false, press: i % 40 === 0 }));
+    expect(s.dead).toBe(true);
+    expect(events).toContainEqual({ type: 'death', cause: 'gate' });
+    const taps = events.filter((e) => e.type === 'gateTap').length;
+    expect(taps).toBeLessThan(10);
+  });
+
+  it('holding through the end of a drum wall does not jump at once', () => {
+    const wall: LevelObj = { kind: 'gate', x: xAt(0.2) + S / 2, y: 0, taps: 3, seconds: 3 };
+    const lv = level([wall]);
+    const s = newRun();
+    let seen = false;
+    for (let i = 0; i < 600 && !(seen && !s.gate); i++) {
+      stepRun(lv, s, { hold: !!s.gate, press: !!s.gate && i % 10 === 0 });
+      seen ||= !!s.gate;
+    }
+    expect(seen).toBe(true);
+    const events = runFor(lv, s, 0.3, true);
+    expect(events.some((e) => e.type === 'jump')).toBe(false);
+    // let go and hold again: jumps
+    runFor(lv, s, STEP, false);
+    expect(runFor(lv, s, 0.1, true).some((e) => e.type === 'jump')).toBe(true);
+  });
+});

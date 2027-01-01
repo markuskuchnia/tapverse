@@ -27,7 +27,7 @@ src/
   audio/
     types.ts              Schnittstelle AudioApi, Liste der Sounds, stumme Variante für Tests
     engine.ts             Audio-Graph (Kompressor, Hall, Echo), Musik-Takt, Überblenden, An/Aus
-    music.ts              Musikstile, Tonleitern, 49 Stücke; stepEvents() berechnet die Noten pro Schritt
+    music.ts              Musikstile, Tonleitern, 59 Stücke; stepEvents() berechnet die Noten pro Schritt
     instruments.ts        Synthesizer-Klänge: Kick, Snare, Clap, Hi-Hat, Stimme, Sweep
     sfx.ts                Soundeffekte
   scenes/
@@ -54,8 +54,9 @@ src/
     shop.ts               Figuren-Shop (Goldmünzen)
     scene.ts              Ablauf, Effekte und Zeichnen
   games/beat/             Beat Rush
-    config.ts, logic.ts   Spielwerte, Physik und Kollision
+    config.ts, logic.ts   Spielwerte, Physik (Würfel, Jet, Pfeil, Kugel, Flügel, Tempo, Trommelwand) und Kollision
     builder.ts, levels.ts Level als Bewegungen auf Schlägen; der Builder baut daraus die Hindernisse
+    worlds.ts             Farbwelten der Level 7–16
     backdrop.ts, fx.ts    detaillierte Hintergründe je Level, zwischengespeicherte Lichteffekte
     draw.ts, skins.ts     Hindernisse, Figuren und Jets
     hub.ts, shop.ts, scene.ts, card.ts
@@ -132,7 +133,7 @@ src/
 - `storage.test.ts`: Robustheit des Spielstands und Umzug von Version 1
 - `music.test.ts`: Tonhöhen, Muster und dass jedes Stück spielbare Noten liefert
 - `theme.test.ts`: Höhenzonen von Sky Stack
-- `beat/levels.test.ts`: spielt jedes Level von Beat Rush mit seiner gespeicherten Lösung durch und fliegt die Jet-Teile mit verzögerter Reaktion
+- `beat/levels.test.ts`: spielt jedes Level von Beat Rush mit seiner gespeicherten Lösung durch, fliegt Jet- und Flügelteile mit verzögerter Reaktion und prüft die Zeitfenster für Sprünge, Kugel-Tipps und Pfeil-Knicke sowie das Tempo der Trommelwände
 - `spin/logic.test.ts`: Fairness der Spin-Drop-Level (kein rotes Feld unter einer Lücke) und ein Test-Bot über 60 Level
 - `hop/world.test.ts`: erzeugte Welten sind immer schaffbar
 - `rico/levels.test.ts`: spielt jedes Level mit seiner Lösung und prüft die Sterne-Grenze; `rico/solver.test.ts` ist ein Hilfswerkzeug für Level-Design und läuft nur mit `RICO_SOLVE=1`

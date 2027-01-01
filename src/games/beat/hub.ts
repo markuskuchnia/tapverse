@@ -59,8 +59,14 @@ export class BeatHubScene implements Scene {
   }
 
   private step(delta: number): void {
-    this.index = (this.index + delta + LEVELS.length) % LEVELS.length;
-    this.slide = delta * 40;
+    this.select((this.index + delta + LEVELS.length) % LEVELS.length, delta);
+  }
+
+  /** Jumps to a level (arrows or the number row). */
+  private select(index: number, dir = index > this.index ? 1 : -1): void {
+    if (index === this.index) return;
+    this.index = index;
+    this.slide = dir * 40;
     this.app.audio.playMusic(this.spec.track);
     if (this.unlocked) {
       this.app.save.beat.progress.sel = this.spec.n;
@@ -84,6 +90,7 @@ export class BeatHubScene implements Scene {
       ...audioButtons(this.app, 78, 18),
       { x: 10, y: 361, w: 58, h: 64, label: '◀', size: 24, color: '#ffffff', onClick: () => this.step(-1) },
       { x: 382, y: 361, w: 58, h: 64, label: '▶', size: 24, color: '#ffffff', onClick: () => this.step(1) },
+
       {
         x: 40,
         y: 562,
@@ -153,12 +160,7 @@ export class BeatHubScene implements Scene {
     this.drawLevelCard(ctx, pulse);
     ctx.restore();
 
-    LEVELS.forEach((l, i) => {
-      const x = W / 2 + (i - (LEVELS.length - 1) / 2) * 20;
-      const open = isUnlocked(save.progress, l.n);
-      const color = i === this.index ? '#ffffff' : open ? 'rgba(255,255,255,0.5)' : 'rgba(255,255,255,0.18)';
-      drawCircle(ctx, x, 540, i === this.index ? 6 : 4.5, color);
-    });
+    this.drawLevelRow(ctx);
 
     drawCoinCounter(ctx, save.coins, W - 16, 44, 'pink');
     for (const b of this.buttons()) drawButton(ctx, b);
@@ -167,6 +169,34 @@ export class BeatHubScene implements Scene {
     } else {
       drawText(ctx, '◀ ▶ Level wählen', W / 2, 760, { size: 14, weight: 700, color: 'rgba(255,255,255,0.5)' });
     }
+  }
+
+  /** Tap area of the number chip of level index i (one row of 16 under the card). */
+  private chip(i: number): { x: number; y: number; w: number; h: number } {
+    const step = 26.5;
+    const x = W / 2 + (i - (LEVELS.length - 1) / 2) * step;
+    return { x: x - step / 2, y: 522, w: step, h: 38 };
+  }
+
+  /** Row of level numbers: done = green, open = white, locked = dim, the selected one is big. */
+  private drawLevelRow(ctx: CanvasRenderingContext2D): void {
+    const p = this.app.save.beat.progress;
+    LEVELS.forEach((l, i) => {
+      const c = this.chip(i);
+      const x = c.x + c.w / 2;
+      const y = 541;
+      const open = isUnlocked(p, l.n);
+      const done = (p[levelKey(l.n)] ?? 0) >= 100;
+      const sel = i === this.index;
+      const r = sel ? 12.5 : 10;
+      if (sel) drawGlow(ctx, x, y, 26, rgba(l.palette.line, 0.6));
+      drawCircle(ctx, x, y, r, sel ? '#ffffff' : done ? 'rgba(124,255,178,0.9)' : open ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)');
+      drawText(ctx, `${l.n}`, x, y + 1, {
+        size: sel ? 13 : 11,
+        weight: 900,
+        color: sel ? '#1a1030' : done ? '#0b2a1a' : open ? '#ffffff' : 'rgba(255,255,255,0.35)',
+      });
+    });
   }
 
   /** The selected level's scenery scrolls by behind the menu, a little darker so the text stays readable. */
@@ -227,14 +257,21 @@ export class BeatHubScene implements Scene {
       drawText(ctx, '🔒', px + pw / 2, py + ph / 2, { size: 34 });
     }
     ctx.restore();
+    // what is new in this level, as a little badge on the picture
+    if (spec.news) {
+      ctx.font = '900 12px system-ui, sans-serif';
+      const tw = Math.min(pw - 16, (ctx.measureText?.(spec.news)?.width ?? spec.news.length * 7) + 18);
+      fillRoundRect(ctx, px + 8, py + 8, tw, 20, 10, pal.accent);
+      drawText(ctx, spec.news, px + 8 + tw / 2, py + 18.5, { size: 12, weight: 900, color: '#140a1e' });
+    }
 
     drawText(ctx, `Level ${spec.n}`, x + w / 2, y + 126, { size: 15, weight: 700, color: THEME.textSoft });
     drawText(ctx, spec.name, x + w / 2, y + 152, { size: 27, weight: 900, color: open ? '#ffffff' : '#b8c4d0' });
-    // difficulty: filled bars
-    const dx = x + w / 2 - 58;
-    for (let i = 0; i < 6; i++) {
-      const on = i < spec.n;
-      fillRoundRect(ctx, dx + i * 20, y + 172, 16, 8, 4, on ? pal.line : 'rgba(255,255,255,0.14)');
+    // difficulty: filled bars (1..10)
+    const dx = x + w / 2 - 59;
+    for (let i = 0; i < 10; i++) {
+      const on = i < spec.stars;
+      fillRoundRect(ctx, dx + i * 12, y + 172, 10, 8, 4, on ? (i >= 8 ? '#ff5a8a' : pal.line) : 'rgba(255,255,255,0.14)');
     }
     drawText(ctx, `${spec.difficulty} · ${Math.round(levelSeconds(spec))} s`, x + w / 2, y + 194, {
       size: 14,
@@ -315,7 +352,16 @@ export class BeatHubScene implements Scene {
   }
 
   onPointerDown(x: number, y: number): void {
-    clickButtons(this.buttons(), x, y, this.app.audio);
+    if (clickButtons(this.buttons(), x, y, this.app.audio)) return;
+    // the number row under the card
+    for (let i = 0; i < LEVELS.length; i++) {
+      const c = this.chip(i);
+      if (x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) {
+        this.app.audio.sfx('click');
+        this.select(i);
+        return;
+      }
+    }
   }
 
   onBack(): void {
