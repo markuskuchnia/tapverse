@@ -32,8 +32,7 @@ src/
     sfx.ts                Soundeffekte
   scenes/
     deviceSelect.ts       Gerätewahl
-    gameSelect.ts         Startseite: das erste Spiel der Liste (Nose Up) als breite Kachel oben (`tileBox(0)`), die übrigen neun im 3×3-Raster darunter (`tileBox(1…9)`), unsichtbarer Cheat-Knopf auf dem letzten „E“ des Logos
-    cheat.ts              Geheimes Cheat-Menü (Spiel, Betrag, Code) im Hacker-Look; zweiter unsichtbarer Knopf auf dem „T“ des Logos im ersten Bildschirm (deviceSelect.ts)
+    gameSelect.ts         Startseite: das erste Spiel der Liste (Nose Up) als breite Kachel oben (`tileBox(0)`), die übrigen neun im 3×3-Raster darunter (`tileBox(1…9)`)
     shop.ts               Allgemeiner Shop (Karten, Seiten, Kaufen, Wählen), genutzt von fast allen Spielen. Blättern mit ◀ ▶, Pfeiltasten oder Tipp auf die Seitenpunkte; Karten mit `rarity` bekommen einen farbigen Rahmen (EPISCH, LEGENDÄR); was man sich noch nicht leisten kann, ist abgedunkelt und zeigt einen Balken, wie nah man dran ist
     common.ts             Schalter für Musik und Sound
   games/stack/            Sky Stack
