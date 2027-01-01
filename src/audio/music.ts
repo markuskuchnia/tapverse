@@ -369,6 +369,15 @@ export const TRACKS: Record<string, Track> = {
   'slam-menu': t('lofi', 92, 58, dorian, [0, 3, 4, 3], 121),
   'slam-play': t('house', 124, 57, minor, [0, 5, 2, 6], 122),
 
+  // Nose Up: bouncy chiptune in the menu, one track per height zone
+  'nose-menu': t('chiptune', 132, 64, major, [0, 5, 3, 4], 130),
+  'nose-1': t('house', 120, 64, major, [0, 4, 5, 3], 131),
+  'nose-2': t('futurebass', 126, 62, major, [0, 5, 3, 4], 132),
+  'nose-3': t('garage', 122, 60, dorian, [0, 3, 6, 4], 133),
+  'nose-4': t('synthwave', 110, 57, minor, [0, 5, 2, 6], 134),
+  'nose-5': t('electro', 128, 55, minor, [0, 5, 6, 4], 135),
+  'nose-6': t('dnb', 172, 58, minor, [0, 6, 5, 4], 136),
+
   // Kick Flick: one track per world, plus boss music
   'kick-1': t('house', 124, 62, major, [0, 5, 3, 4], 111),
   'kick-2': t('world', 112, 60, dorian, [0, 3, 6, 4], 112),

@@ -303,9 +303,9 @@ export function drawPanel(
 /**
  * Every game has its own coins: gold = Pixel Pilot, blue = Sky Stack, pink = Beat Rush,
  * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Slam Hop,
- * cyan (türkis) = Kick Flick.
+ * cyan (türkis) = Kick Flick, violet (lila) = Nose Up.
  */
-export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze' | 'cyan';
+export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze' | 'cyan' | 'violet';
 
 const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; text: string }> = {
   gold: { rim: '#d98e00', face: '#ffd23f', mark: '#f0a800', text: '#ffe27a' },
@@ -317,6 +317,7 @@ const COIN_COLORS: Record<CoinKind, { rim: string; face: string; mark: string; t
   silver: { rim: '#7d8ea3', face: '#e4edf7', mark: '#a9b9cc', text: '#e8f1fb' },
   bronze: { rim: '#8a4b1c', face: '#e0955a', mark: '#b86a32', text: '#f5c9a0' },
   cyan: { rim: '#0e8f8a', face: '#4ff0e0', mark: '#14b8ac', text: '#a8fff5' },
+  violet: { rim: '#6a2fd0', face: '#b88cff', mark: '#8a4ff0', text: '#dcc8ff' },
 };
 
 /** Text color that matches a coin kind (for prices and counters). */
@@ -416,6 +417,21 @@ export function drawCoin(
       ctx.quadraticCurveTo(-r * 0.08, 0, -r * 0.3, r * 0.4);
       ctx.moveTo(r * 0.3, -r * 0.4);
       ctx.quadraticCurveTo(r * 0.08, 0, r * 0.3, r * 0.4);
+      ctx.stroke();
+      break;
+    case 'violet':
+      // two chevrons pointing up (jump higher!)
+      ctx.strokeStyle = mark;
+      ctx.lineWidth = r * 0.18;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.38, -r * 0.02);
+      ctx.lineTo(0, -r * 0.4);
+      ctx.lineTo(r * 0.38, -r * 0.02);
+      ctx.moveTo(-r * 0.38, r * 0.36);
+      ctx.lineTo(0, -r * 0.02);
+      ctx.lineTo(r * 0.38, r * 0.36);
       ctx.stroke();
       break;
     case 'cyan': {

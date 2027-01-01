@@ -1,17 +1,17 @@
 # Tapverse – Anforderungen
 
-Stand: 2027-01-01, Version 5
+Stand: 2027-01-01, Version 6
 
-Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt allein. (Version 5: Slam Hop ersetzt das Daumen-Duell, das man zu zweit und online spielen konnte.)
+Tapverse ist eine Spieleseite für den Browser mit zehn Spielen. Man spielt allein. (Version 5: Slam Hop ersetzt das Daumen-Duell, das man zu zweit und online spielen konnte. Version 6: Nose Up kommt als zehntes Spiel dazu.)
 
 ## Allgemein
 
 - **Gerätewahl bei jedem Start:** „Computer" oder „Tablet / Handy". Die letzte Wahl ist markiert. Wer die Leertaste drückt, wählt „Computer".
-- **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle neun Spiele als Kacheln in einem 3×3-Raster, mit animierter Vorschau, Rekord und Münzen. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
-- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Slam Hop ebenfalls (Tipp = hüpfen). Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Menüs bedient man per Klick oder Touch. Escape führt zurück.
+- **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle zehn Spiele als Kacheln mit animierter Vorschau, Rekord und Münzen: das neueste Spiel (Nose Up) als breite Kachel oben, die übrigen neun darunter in einem 3×3-Raster. Die Kachel von Nose Up hat wie seine Münzen einen lila Rand; der Hintergrund bleibt ohne Lila. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
+- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Slam Hop ebenfalls (Tipp = hüpfen). Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Nose Up lenkt man mit Pfeiltasten/A-D, auf dem Handy durch Neigen oder Halten. Menüs bedient man per Klick oder Touch. Escape führt zurück.
 - **Hochformat** mit fester Spielfläche (450 × 800). Sie wird auf jeden Bildschirm skaliert und nutzt die volle Pixeldichte (scharf auf Retina-Bildschirmen).
 - **Speichern:** Rekorde, Münzen, Käufe und Auswahl liegen im Browser (localStorage). Sie gelten **pro Gerät**.
-- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Slam Hop bronze (übernommen vom Daumen-Duell, jetzt mit Basketball-Zeichen), Kick Flick türkis. Münzen aus Version 1 wurden zu Goldmünzen.
+- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Slam Hop bronze (übernommen vom Daumen-Duell, jetzt mit Basketball-Zeichen), Kick Flick türkis, Nose Up lila (mit Doppelpfeil nach oben). Münzen aus Version 1 wurden zu Goldmünzen.
 - **Eigene Ideen:** Die neuen Spiele sind von bekannten Spielarten inspiriert, aber Namen, Figuren, Level, Grafik und Musik sind eigene Erfindungen.
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
@@ -29,7 +29,7 @@ Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt alle
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik, Future Bass, Phonk, UK Garage, Hardstyle), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 59 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechzehn für Beat Rush (eins je Level), vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für Slam Hop (lockerer Lo-Fi-Beat im Menü, Party-House auf dem Platz). Beim Wechsel wird übergeblendet.
+- 66 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechzehn für Beat Rush (eins je Level), vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für Slam Hop (lockerer Lo-Fi-Beat im Menü, Party-House auf dem Platz), sieben für Nose Up (Chiptune im Menü und eins je Höhenzone: House, Future Bass, UK Garage, Synthwave, Electro, Drum & Bass). Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -290,6 +290,76 @@ Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 - **Fairness:** Jedes Level hat eine gespeicherte Lösung, die ein Test durch die echte Simulation abspielt. Nur schießen ohne Dribbeln (bis 8 Schüsse) gewinnt ab Welt 2 höchstens 2 Level.
 - **Münzen (türkis)** für Tore, Sterne und Knöchelbrecher. Shop: 18 Bälle (Klassik gratis, bis Regenbogen 15000), nur Aussehen und Spur.
 - Pause mit Escape oder ✕ ("Weiter"/"Aufgeben").
+
+## Spiel 10: Nose Up (Hochhüpfen, neu in Version 6)
+
+- Spielweise inspiriert von „Doodle Jump" (Wunsch des Spielers: gleicher Inhalt, gleiche Spielweise); Name, Figur, Plattformen, Monster, Grafik, Sounds und Musik sind eigen. Kein Karopapier-Look, sondern ein bunter Himmel, der mit der Höhe wechselt.
+- **Figur „Niesel":** orangefarbenes Bohnen-Wesen mit Glubschaugen, drei Locken, einem Zahn, rot-weißem Ringelschal und lila Turnschuhen. Das Besondere ist die lange, biegsame rosa Nase mit zwei großen Nasenlöchern: Sie biegt sich beim Schießen in Zielrichtung, und Niesel niest Seifenblasen.
+- **Spielweise:** Niesel hüpft von selbst, aber nur, wenn er von oben auf eine Plattform fällt (von unten fliegt er durch). Man lenkt nur nach links und rechts; wer seitlich aus dem Bild läuft, kommt auf der anderen Seite wieder herein. Die Kamera geht nur nach oben. Wer unten aus dem Bild fällt, hat verloren („Oh nein!"). Punkte = erreichte Höhe (4 px = 1 Punkt); der Rekord wird gespeichert und als gestrichelte „Rekord"-Linie im Himmel gezeigt.
+- **Steuerung am Computer:** Pfeiltasten oder A/D lenken; Leertaste oder Pfeil hoch niest nach oben, ein Klick niest in Richtung des Klicks.
+- **Steuerung auf Tablet/Handy:** Auf der Startseite von Nose Up wählt man „📱 Neigen" oder „👆 Tippen" (wird gespeichert). Neigen: Gerät kippen lenkt (ab 2,5°, voll bei 24°), Tippen niest zum Finger. Auf dem iPhone fragt der Browser beim Tipp auf „Spielen" um Erlaubnis; wird sie verweigert oder gibt es keinen Sensor, schaltet das Spiel auf „Tippen" um und sagt das. Kommen im Spiel 1,6 s lang keine Neigedaten, schaltet es ebenfalls um. Tippen: linke oder rechte Bildhälfte halten lenkt, der runde Nies-Knopf unten niest.
+- **Physik:** Schwerkraft 1500 px/s², Sprung 800 px/s (etwa 213 px hoch), seitlich höchstens 390 px/s mit kurzer Beschleunigung. Bis 7 Seifenblasen gleichzeitig, kurze Pause zwischen zwei Niesern.
+- **Plattformen:**
+
+| Plattform | Aussehen | Verhalten | ab Höhe (px) |
+|---|---|---|---|
+| Gummi-Kissen | mintgrün | normal | 0 |
+| Keks | Keks mit Krümeln | zerbricht beim Landen, kein Sprung | 500 |
+| Schiebe-Kissen | blau, Pfeile ↔ | fährt hin und her | 1.400 |
+| Puste-Wolke | kleine Wolke | trägt einmal, dann weg | 2.600 |
+| Fahrstuhl-Kissen | lavendel, Pfeile ↕ | fährt auf und ab | 5.000 |
+| Knallbonbon | Bonbon mit Zündschnur | brennt ab, sobald es im Bild ist, und platzt nach 2,6 s | 9.000 |
+| Geister-Kissen | durchsichtig | trägt, ist aber nur aus der Nähe gut zu sehen | 24.000 |
+
+- **Hilfen:** Sprungfeder (höherer Sprung) und Trampolin (noch höher, mit Salto) auf Plattformen; dazu zum Einsammeln: **Blüten-Kappe** (Propeller-Blume, 2,6 s fliegen), **Brause-Rakete** (zwei Sprudelflaschen auf dem Rücken, 3 s schnell fliegen), **Seifenblase** (9 s Schutz: Monster prallen ab, kein Ufo-Strahl) und der **Riesen-Nieser** (Pfeffer: großer Schub nach oben und ein Nieser, der alle Monster im Bild wegpustet). Beim Fliegen besiegt man Monster durch Berühren.
+- **Monster:** Von oben draufspringen besiegt es (Niesel hüpft dann ab), Berühren von der Seite oder von unten ist das Ende, Seifenblasen besiegen es.
+
+| Monster | Verhalten | Treffer | ab Höhe (px) |
+|---|---|---|---|
+| Glibber | wabbelnder Schleim mit Stielaugen, schwebt auf der Stelle | 1 | 1.700 |
+| Flatter-Auge | Augapfel mit Fledermausflügeln, fliegt hin und her | 1 | 3.200 |
+| Strudel | schwarzes Loch: zieht in der Nähe an, in der Mitte wird man eingesaugt; Seifenblasen verschwinden darin; man muss ausweichen | – | 6.400 |
+| Stachi | stachelig, wippt auf und ab, **nicht** draufspringen | 2 | 9.000 |
+| Brummi | dicke, pelzige Hummel, fliegt langsam | 3 | 12.000 |
+| Saug-Ufo | Strahl zieht Niesel nach oben zum Ufo | 3 | 16.000 |
+
+- **Schwieriger mit der Höhe, immer fair:** Abstände wachsen von etwa 58 auf 158 px, Plattformen werden schmaler (88 → 64 px), es gibt weniger Extra-Plattformen und mehr Monster. Ein garantierter Weg führt immer nach oben: nie mehr als 80 % der Sprunghöhe, immer seitlich erreichbar (auch von der ungünstigsten Stelle bewegter Plattformen), nie über Kekse oder Knallbonbons, nie zwei Puste-Wolken hintereinander, und nach einer Puste-Wolke ist die nächste Plattform auch von der davor erreichbar. Strudel und Ufos werden vor dem Weg gesetzt, und der Weg führt um sie herum. Fliegende Monster kreuzen nie eine Plattform des Wegs. Tests prüfen das über 40 Zufallswelten bis 160.000 px; ein Test-Spieler hüpft minutenlang ohne Absturz.
+- **Höhenzonen** mit eigenem Himmel und eigener Musik, Banner beim Wechsel:
+
+| Zone | ab Punkten | Musik |
+|---|---|---|
+| Wiesenhimmel | 0 | House |
+| Wolkenmeer | 1.000 | Future Bass |
+| Abendrot | 2.500 | UK Garage |
+| Polarlicht | 4.500 | Synthwave |
+| Weltall | 7.000 | Electro |
+| Nebula | 10.000 | Drum & Bass |
+
+- **Münzen (lila):** schweben in Säulen und Bögen am Weg, 1 pro Münze. Sie werden am Ende des Laufs gutgeschrieben (auch bei „Beenden" in der Pause).
+- **Startseite:** Rekord, Demo mit der gewählten Figur, Figur und höchste Zone, Figuren-Shop, auf dem Handy die Lenkwahl, Spielen. **Pause** mit Escape oder II ("Weiter"/"Beenden"). Spielende zeigt, wie es passiert ist (Abgestürzt!, Erwischt!, Autsch, Stacheln!, Eingesaugt!), Punkte, Rekord, besiegte Monster, Zone und Münzen ("Nochmal"/"Menü").
+- **Effekte:** Niesel wird beim Landen gestaucht und beim Springen gestreckt, Plattformen federn, Krümel, Sterne, Wackeln bei Treffern, Punkte-Popups, Salto auf dem Trampolin, Sturz mit Sprechblase „Oh nein!".
+- **Figuren-Shop (18 Figuren, nur Aussehen):**
+
+| Figur | Preis | Besonderheit |
+|---|---|---|
+| Niesel | 0 | orange, Ringelschal |
+| Minzi | 80 | mintgrün mit Keimling |
+| Erdbeer-Niesel | 160 | Erdbeer-Look |
+| Pingu-Nase | 250 | Pinguin |
+| Käpt'n Nies | 350 | Piratenhut und Augenklappe |
+| Koch Schnupf | 450 | Kochmütze |
+| Zauber-Niesel | 600 | Zauberhut mit Sternen |
+| Nasen-Ninja | 750 | Ninja-Stirnband |
+| Robo-Rüssel | 950 | Roboter mit Antenne |
+| Astro-Nase | 1.200 | Raumhelm |
+| Dino-Niesel | 1.500 | Dino-Zacken |
+| Graf Schnief | 1.800 | Vampir-Umhang |
+| Einhorn-Nase | 2.200 | Horn, leuchtet |
+| Iro-Niesel | 2.700 | Irokese |
+| König Hatschi | 3.300 | Krone, leuchtet |
+| Geister-Niesel | 4.000 | halb durchsichtig, leuchtet |
+| Lava-Nase | 5.000 | glühend |
+| Galaxie-Niesel | 6.500 | Sternenhimmel, leuchtet |
 
 ## Bewusst noch nicht umgesetzt
 

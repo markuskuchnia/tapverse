@@ -8,15 +8,20 @@ export interface Scene {
   /** The one game action: space bar, or a tap/click that hit no button. */
   onAction?(): void;
   /** Pointer position in logical game coordinates (450 x 800). */
-  onPointerDown?(x: number, y: number): void;
+  onPointerDown?(x: number, y: number, id?: number): void;
   /** Escape key. */
   onBack?(): void;
   /** Space bar released (for "hold to fly"). Also sent when the window loses focus. */
   onRelease?(): void;
   /** Pointer moved while pressed (drag), in game coordinates. */
-  onPointerMove?(x: number, y: number): void;
+  onPointerMove?(x: number, y: number, id?: number): void;
   /** Pointer released or cancelled, in game coordinates. */
-  onPointerUp?(x: number, y: number): void;
+  onPointerUp?(x: number, y: number, id?: number): void;
+  /**
+   * Several fingers at once: every finger gets its own down/move/up with its pointer id
+   * (e.g. steer with one finger and shoot with another). Without it only one press is tracked.
+   */
+  readonly multiTouch?: boolean;
   /** Arrow keys and W/A/S/D. down = pressed (no key repeat), false = released. */
   onKey?(dir: Direction, down: boolean): void;
   /** Any other key pressed (no key repeat), as KeyboardEvent.code, e.g. 'KeyH'. */

@@ -277,6 +277,127 @@ export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, n
       sweep(ctx, out, t, 220, 620, 0.16, 'square', 0.08);
       sweep(ctx, out, t + 0.05, 620, 300, 0.14, 'sine', 0.12);
       break;
+    case 'sneeze': {
+      // a short "tschi!": a hiss burst plus a bubbly blip, a bit higher each time (pitch)
+      const p = (pitch % 4) * 0.05;
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 3800, dur: 0.09, gain: 0.22 });
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 2200, q: 2, dur: 0.05, gain: 0.16 });
+      sweep(ctx, out, t + 0.01, 520 * (1 + p), 1250 * (1 + p), 0.08, 'sine', 0.16);
+      break;
+    }
+    case 'bigSneeze': {
+      // "Haaa ... TSCHI!": a rising, breathy vowel, then a big hiss and a boom
+      const o = ctx.createOscillator();
+      const f = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(210, t);
+      o.frequency.exponentialRampToValueAtTime(340, t + 0.32);
+      f.type = 'bandpass';
+      f.frequency.value = 900;
+      f.Q.value = 3;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.16, t + 0.12);
+      g.gain.setValueAtTime(0.16, t + 0.28);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+      o.connect(f).connect(g).connect(out);
+      o.start(t);
+      o.stop(t + 0.4);
+      noiseHit(ctx, out, noise, t + 0.02, { type: 'bandpass', freq: 1400, q: 0.7, dur: 0.3, gain: 0.08 });
+      noiseHit(ctx, out, noise, t + 0.36, { type: 'highpass', freq: 3000, dur: 0.28, gain: 0.45 });
+      sweep(ctx, out, t + 0.36, 180, 50, 0.3, 'sine', 0.5);
+      break;
+    }
+    case 'boop': {
+      // the bounce: a round rising "boop", a little higher on a higher streak
+      const p = Math.min(pitch, 6);
+      sweep(ctx, out, t, 330 + p * 25, 660 + p * 50, 0.09, 'triangle', 0.18);
+      voice(ctx, out, t, 1320 + p * 100, 0.02, { wave: 'sine', cutoff: 8000, gain: 0.05, release: 0.08 });
+      break;
+    }
+    case 'crumble':
+      for (let i = 0; i < 5; i++) noiseHit(ctx, out, noise, t + i * 0.03, { type: 'bandpass', freq: 900 + i * 300, q: 1.5, dur: 0.05, gain: 0.22 });
+      sweep(ctx, out, t, 260, 90, 0.2, 'triangle', 0.15);
+      break;
+    case 'puff':
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1800, dur: 0.22, gain: 0.3 });
+      sweep(ctx, out, t, 700, 1200, 0.12, 'sine', 0.06);
+      break;
+    case 'stomp':
+      sweep(ctx, out, t, 420, 90, 0.16, 'square', 0.12);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 700, dur: 0.15, gain: 0.45 });
+      sweep(ctx, out, t + 0.06, 500, 1400, 0.14, 'triangle', 0.1);
+      break;
+    case 'splat':
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 600, q: 0.8, dur: 0.14, gain: 0.4 });
+      sweep(ctx, out, t, 300, 120, 0.12, 'sine', 0.3);
+      break;
+    case 'growl': {
+      const o = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      const f = ctx.createBiquadFilter();
+      const g = ctx.createGain();
+      o.type = 'sawtooth';
+      o.frequency.value = 95 + pitch * 20;
+      lfo.frequency.value = 24;
+      depth.gain.value = 30;
+      lfo.connect(depth).connect(o.frequency);
+      f.type = 'lowpass';
+      f.frequency.value = 900;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.13, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+      o.connect(f).connect(g).connect(out);
+      o.start(t);
+      lfo.start(t);
+      o.stop(t + 0.5);
+      lfo.stop(t + 0.5);
+      break;
+    }
+    case 'ohno':
+      // a long, sad slide whistle down
+      sweep(ctx, out, t, 1400, 180, 0.9, 'sine', 0.16);
+      sweep(ctx, out, t, 1410, 185, 0.9, 'triangle', 0.05);
+      break;
+    case 'fizz':
+      for (let i = 0; i < 8; i++) {
+        voice(ctx, out, t + i * 0.035, 1200 + Math.random() * 1800, 0.015, { wave: 'sine', cutoff: 9000, gain: 0.05, release: 0.05 });
+      }
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 5000, dur: 0.35, gain: 0.18 });
+      sweep(ctx, out, t, 200, 900, 0.35, 'sawtooth', 0.05);
+      break;
+    case 'whirr': {
+      const o = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const depth = ctx.createGain();
+      const g = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = 520;
+      lfo.frequency.value = 30;
+      depth.gain.value = 120;
+      lfo.connect(depth).connect(o.frequency);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.08, t + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g).connect(out);
+      o.start(t);
+      lfo.start(t);
+      o.stop(t + 0.55);
+      lfo.stop(t + 0.55);
+      break;
+    }
+    case 'gulp':
+      sweep(ctx, out, t, 500, 60, 0.6, 'sine', 0.3);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 500, dur: 0.5, gain: 0.3 });
+      break;
+    case 'bubble':
+      sweep(ctx, out, t, 400, 1400, 0.18, 'sine', 0.14);
+      sweep(ctx, out, t + 0.08, 700, 2000, 0.14, 'sine', 0.08);
+      break;
+    case 'tick':
+      voice(ctx, out, t, 1900, 0.012, { wave: 'square', cutoff: 6000, gain: 0.06, release: 0.02 });
+      break;
     case 'post':
       [880, 1320, 1975].forEach((f, i) => voice(ctx, out, t, f, 0.02, { wave: 'sine', cutoff: 9000, gain: 0.16 / (i + 1), release: 0.55 }));
       break;

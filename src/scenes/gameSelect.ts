@@ -24,16 +24,21 @@ import { DeviceSelectScene } from './deviceSelect';
 
 const COLS = 3;
 const TILE_W = 132;
-const TILE_H = 194;
-const TOP = 116;
+const TILE_H = 158;
 const GAP = 10;
+const ROW_GAP = 8;
 const LEFT = (450 - COLS * TILE_W - (COLS - 1) * GAP) / 2;
+/** The wide tile of the newest game on top, then the 3 x 3 grid. */
+const FEATURE = { x: LEFT, y: 106, w: 450 - 2 * LEFT, h: 118 } as const;
+const TOP = FEATURE.y + FEATURE.h + ROW_GAP;
 
-/** Position of the n-th game tile (3 x 3 grid). */
+/** Position of the n-th game tile: 0 = the wide featured tile, 1..9 = the 3 x 3 grid below. */
 export function tileBox(index: number): Box {
+  if (index === 0) return { ...FEATURE };
+  const i = index - 1;
   return {
-    x: LEFT + (index % COLS) * (TILE_W + GAP),
-    y: TOP + Math.floor(index / COLS) * (TILE_H + GAP),
+    x: LEFT + (i % COLS) * (TILE_W + GAP),
+    y: TOP + Math.floor(i / COLS) * (TILE_H + ROW_GAP),
     w: TILE_W,
     h: TILE_H,
   };
@@ -79,7 +84,7 @@ export class GameSelectScene implements Scene {
           ...box,
           label: g.title,
           onClick: () => this.open(g),
-          draw: (ctx: CanvasRenderingContext2D) => this.drawTile(ctx, g, box),
+          draw: (ctx: CanvasRenderingContext2D) => (i === 0 ? this.drawFeature(ctx, g, box) : this.drawTile(ctx, g, box)),
         };
       }),
       {
@@ -147,17 +152,33 @@ export class GameSelectScene implements Scene {
   private drawTile(ctx: CanvasRenderingContext2D, game: GameCard, b: Box): void {
     const isLast = game === this.last;
     drawGlassCard(ctx, b.x, b.y, b.w, b.h, 20, game.accent, isLast);
-    this.drawPreview(ctx, game, { x: b.x + 7, y: b.y + 7, w: b.w - 14, h: 112 }, 14);
+    this.drawPreview(ctx, game, { x: b.x + 7, y: b.y + 7, w: b.w - 14, h: 92 }, 14);
     if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 12, b.y + 12, THEME.lime);
     else if (isLast) this.badge(ctx, 'ZULETZT', b.x + 12, b.y + 12, 'rgba(255,255,255,0.9)');
-    const size = fitSize(ctx, game.title, b.w - 16, 17, 11);
-    drawText(ctx, game.title, b.x + b.w / 2, b.y + 137, { size, weight: 900 });
-    drawText(ctx, game.tagline, b.x + b.w / 2, b.y + 156, {
-      size: fitSize(ctx, game.tagline, b.w - 14, 11, 8, 700),
+    const size = fitSize(ctx, game.title, b.w - 16, 16, 11);
+    drawText(ctx, game.title, b.x + b.w / 2, b.y + 113, { size, weight: 900 });
+    drawText(ctx, game.tagline, b.x + b.w / 2, b.y + 129, {
+      size: fitSize(ctx, game.tagline, b.w - 14, 10.5, 8, 700),
       weight: 700,
       color: THEME.textSoft,
     });
-    this.statRow(ctx, game, b, b.y + 178);
+    this.statRow(ctx, game, b, b.y + 146);
+  }
+
+  /** The wide tile on top: big preview on the left, name and record on the right. */
+  private drawFeature(ctx: CanvasRenderingContext2D, game: GameCard, b: Box): void {
+    const isLast = game === this.last;
+    drawGlassCard(ctx, b.x, b.y, b.w, b.h, 22, game.accent, true);
+    const pw = 206;
+    this.drawPreview(ctx, game, { x: b.x + 7, y: b.y + 7, w: pw, h: b.h - 14 }, 16);
+    if (game.isNew(this.app.save)) this.badge(ctx, 'NEU', b.x + 13, b.y + 13, THEME.lime);
+    else if (isLast) this.badge(ctx, 'ZULETZT', b.x + 13, b.y + 13, 'rgba(255,255,255,0.9)');
+    const tx = b.x + pw + 14;
+    const tw = b.w - pw - 24;
+    const cx = tx + tw / 2;
+    drawText(ctx, game.title, cx, b.y + 34, { size: fitSize(ctx, game.title, tw, 30, 16), weight: 900, glow: game.accent });
+    drawText(ctx, game.tagline, cx, b.y + 60, { size: fitSize(ctx, game.tagline, tw, 13, 9, 700), weight: 700, color: THEME.textSoft });
+    this.statRow(ctx, game, { x: tx - 6, y: b.y, w: tw + 12, h: b.h }, b.y + 92);
   }
 
   update(dt: number): void {
@@ -167,7 +188,7 @@ export class GameSelectScene implements Scene {
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
     drawLogo(ctx, 52, this.t, 44);
-    drawText(ctx, 'Neun Spiele. Ein Universum.', W / 2, 92, { size: 15, weight: 700, color: THEME.textSoft });
+    drawText(ctx, 'Zehn Spiele. Ein Universum.', W / 2, 90, { size: 15, weight: 700, color: THEME.textSoft });
     for (const b of this.buttons()) drawButton(ctx, b);
   }
 

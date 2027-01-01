@@ -57,7 +57,22 @@ export type SfxName =
   | 'save'
   | 'zap'
   | 'boing'
-  | 'post';
+  | 'post'
+  // Nose Up
+  | 'sneeze'
+  | 'bigSneeze'
+  | 'boop'
+  | 'crumble'
+  | 'puff'
+  | 'stomp'
+  | 'splat'
+  | 'growl'
+  | 'ohno'
+  | 'fizz'
+  | 'whirr'
+  | 'gulp'
+  | 'bubble'
+  | 'tick';
 
 export interface AudioApi {
   /** Must be called from a user gesture (browsers block sound before that). */

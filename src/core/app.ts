@@ -138,24 +138,33 @@ export class App implements AppContext {
     window.addEventListener('blur', () => this.scene?.onRelease?.());
 
     // Listen on the whole window: a tap next to the canvas still counts as an action.
+    // Scenes with multiTouch get every finger (with its id); all others one press at a time.
     let pointerDown = false;
+    const fingers = new Set<number>();
     window.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       this.audio.unlock();
       pointerDown = true;
+      fingers.add(e.pointerId);
       const p = this.toGame(e);
-      this.scene?.onPointerDown?.(p.x, p.y);
+      this.scene?.onPointerDown?.(p.x, p.y, e.pointerId);
     });
     window.addEventListener('pointermove', (e) => {
-      if (!pointerDown) return;
+      if (this.scene?.multiTouch ? !fingers.has(e.pointerId) : !pointerDown) return;
       const p = this.toGame(e);
-      this.scene?.onPointerMove?.(p.x, p.y);
+      this.scene?.onPointerMove?.(p.x, p.y, e.pointerId);
     });
     const up = (e: PointerEvent): void => {
-      if (!pointerDown) return;
-      pointerDown = false;
+      const had = fingers.delete(e.pointerId);
+      if (this.scene?.multiTouch) {
+        if (!had) return;
+        pointerDown = fingers.size > 0;
+      } else {
+        if (!pointerDown) return;
+        pointerDown = false;
+      }
       const p = this.toGame(e);
-      this.scene?.onPointerUp?.(p.x, p.y);
+      this.scene?.onPointerUp?.(p.x, p.y, e.pointerId);
     };
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
