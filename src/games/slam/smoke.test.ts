@@ -74,13 +74,13 @@ function otherCoins(app: AppContext): number {
 
 describe('Slam Hop smoke test', () => {
   it('sits in the old Daumen-Duell tile; the home screen opens the hub, the hub starts the game', () => {
-    expect(GAMES.length).toBe(9);
-    expect(GAMES[4].id).toBe('slam');
+    expect(GAMES.length).toBe(10);
+    expect(GAMES[5].id).toBe('slam');
     const app = fakeApp();
     const select = new GameSelectScene(app);
     select.update(0.1);
     select.render(fakeCtx());
-    const tile = tileBox(4);
+    const tile = tileBox(5);
     select.onPointerDown(tile.x + tile.w / 2, tile.y + tile.h / 2);
     expect(app.scene).toBeInstanceOf(SlamHubScene);
     expect(app.save.lastGame).toBe('slam');

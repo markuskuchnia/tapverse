@@ -1,10 +1,10 @@
 export type Device = 'computer' | 'touch';
 
-export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop' | 'rico' | 'dash' | 'slam' | 'kick';
-export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop', 'rico', 'dash', 'slam', 'kick'];
+export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop' | 'rico' | 'dash' | 'slam' | 'kick' | 'nose';
+export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop', 'rico', 'dash', 'slam', 'kick', 'nose'];
 
 /**
- * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Slam Hop, Kick Flick).
+ * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Slam Hop, Kick Flick, Nose Up).
  * Every game uses the fields it needs and ignores the rest.
  */
 export interface GameSave {
@@ -46,6 +46,8 @@ export interface SaveData {
   dash: GameSave;
   slam: GameSave;
   kick: GameSave;
+  /** Nose Up (since 2027-01-01). Older saves get a fresh one; `picks.steer` = 'tilt' | 'touch'. */
+  nose: GameSave;
   /** Game opened last; shown big on the home screen. */
   lastGame: GameId;
   musicOn: boolean;
@@ -134,6 +136,7 @@ export function defaultSave(): SaveData {
     dash: defaultDashSave(),
     slam: defaultSlamSave(),
     kick: defaultGameSave(),
+    nose: defaultGameSave(),
     lastGame: 'beat',
     musicOn: true,
     sfxOn: true,
@@ -203,6 +206,8 @@ export function parseSave(raw: string | null): SaveData {
       dash: migrateDash(parseGameSave(o.dash)),
       slam: migrateSlam(parseGameSave(o.slam), o.thumb),
       kick: parseGameSave(o.kick),
+      // a save from before Nose Up has no `nose` key: it starts fresh, everything else stays
+      nose: parseGameSave(o.nose),
       // the Daumen-Duell's tile now holds Slam Hop
       lastGame: o.lastGame === 'thumb' ? 'slam' : GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,
       musicOn: o.musicOn !== false,

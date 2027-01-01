@@ -1,9 +1,10 @@
 # Tapverse
 
-Neun Spiele. Ein Universum. Eine kleine Spieleseite für den Browser.
+Zehn Spiele. Ein Universum. Eine kleine Spieleseite für den Browser.
 
 Live: https://markuskuchnia.github.io/tapverse/
 
+- **Nose Up**: Hüpf mit Niesel und seiner langen Nase von Plattform zu Plattform immer höher, nies Monster mit Seifenblasen weg und weich Strudeln aus. Sechs Höhenzonen vom Wiesenhimmel bis zur Nebula; mit lila Münzen kaufst du 18 Figuren.
 - **Sky Stack**: Staple Blöcke mit perfektem Timing durch zehn Höhenzonen bis ins Tiefe All. Mit blauen Münzen kaufst du neue Blöcke wie Glas, Wackelpudding oder Lava.
 - **Pixel Pilot**: Flieg als Viereck durch enge Lücken, sammle Goldmünzen, kaufe 16 Figuren und schalte zehn Landschaften frei.
 - **Beat Rush**: Spring, flieg, zickzacke und trommle im Takt der Musik durch 16 Level.
@@ -31,8 +32,8 @@ Dann im Browser `http://localhost:5173` öffnen.
 
 ## Steuerung
 
-- Computer: **Leertaste** (oder Klick), in mehreren Spielen auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
-- Tablet/Handy: **Tippen** (auch in Slam Hop), in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen** (Street Dash: doppelt tippen für das Hoverboard, am Computer Taste H)
+- Computer: **Leertaste** (oder Klick), in mehreren Spielen auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück (Nose Up: Pfeiltasten oder A/D lenken, Leertaste oder Klick niest)
+- Tablet/Handy: **Tippen** (auch in Slam Hop), in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen** (Street Dash: doppelt tippen für das Hoverboard, am Computer Taste H). Nose Up: Handy neigen oder links/rechts halten, tippen niest
 
 ## Online stellen (GitHub Pages)
 

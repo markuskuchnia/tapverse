@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DASH_CUT_FLAG, DASH_RECORD_CUT, DASH_RESTORE_FLAG, SLAM_THUMB_FLAG, defaultSave, parseSave } from './storage';
+import { DASH_CUT_FLAG, DASH_RECORD_CUT, DASH_RESTORE_FLAG, SLAM_THUMB_FLAG, defaultGameSave, defaultSave, parseSave } from './storage';
 
 describe('parseSave', () => {
   it('returns defaults for missing or broken data', () => {
@@ -199,5 +199,21 @@ describe('parseSave', () => {
     expect(older.slam.coins).toBe(0);
     expect(older.slam.progress[SLAM_THUMB_FLAG]).toBe(1);
     expect(older.pilotCoins).toBe(3);
+  });
+  it('a save from before Nose Up gets a fresh Nose Up save; the other games keep theirs', () => {
+    const old = defaultSave() as unknown as Record<string, unknown>;
+    delete old.nose;
+    (old.kick as { coins: number }).coins = 321;
+    (old.slam as { best: number }).best = 44;
+    const parsed = parseSave(JSON.stringify(old));
+    expect(parsed.nose).toEqual(defaultGameSave());
+    expect(parsed.kick.coins).toBe(321);
+    expect(parsed.slam.best).toBe(44);
+    const kept = parseSave(
+      JSON.stringify({ nose: { coins: 900, best: 5123, owned: ['mint', 7], selected: 'mint', progress: { played: 1, kills: 12 }, picks: { steer: 'touch' } } }),
+    );
+    expect(kept.nose).toMatchObject({ coins: 900, best: 5123, selected: 'mint', progress: { played: 1, kills: 12 }, picks: { steer: 'touch' } });
+    expect(kept.nose.owned).toEqual(['classic', 'mint']);
+    expect(parseSave(JSON.stringify({ nose: 'kaputt' })).nose).toEqual(defaultGameSave());
   });
 });

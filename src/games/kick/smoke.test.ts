@@ -142,8 +142,9 @@ describe('Kick Flick smoke test', () => {
     const select = new GameSelectScene(app);
     select.update(0.1);
     select.render(fakeCtx());
+    // Kick Flick leads the 3 x 3 grid, below the wide tile of the newest game
     const i = GAMES.findIndex((g) => g.id === 'kick');
-    expect(i).toBe(0);
+    expect(i).toBe(1);
     const box = tileBox(i);
     select.onPointerDown(box.x + box.w / 2, box.y + box.h / 2);
     expect(app.scene).toBeInstanceOf(KickHubScene);

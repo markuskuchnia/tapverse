@@ -79,7 +79,7 @@ export class DeviceSelectScene implements Scene {
   render(ctx: CanvasRenderingContext2D): void {
     drawMenuBackground(ctx, this.t);
     drawLogo(ctx, 200, this.t, 66);
-    drawText(ctx, 'Neun Spiele. Ein Universum.', W / 2, 254, { size: 19, weight: 700, color: THEME.textSoft });
+    drawText(ctx, 'Zehn Spiele. Ein Universum.', W / 2, 254, { size: 19, weight: 700, color: THEME.textSoft });
     drawText(ctx, 'Wie spielst du?', W / 2, 352, { size: 26, weight: 900 });
     for (const b of this.buttons()) drawButton(ctx, b);
     // which version is running (helps to check that a home-screen app got the new one)
