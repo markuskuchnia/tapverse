@@ -10,7 +10,7 @@ import type { GameCard } from '../games/types';
  * Step 1: pick a game. Step 2: type a coin amount. Step 3: type the cheat code.
  * The right code sets that game's coins to the amount. Everything has a hacker look.
  */
-export const CHEAT_CODE = '12346';
+export const CHEAT_CODE = '54321';
 /** Largest amount that can be typed (9 digits). */
 export const CHEAT_MAX_DIGITS = 9;
 
