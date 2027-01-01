@@ -12,7 +12,7 @@ Live: https://markuskuchnia.github.io/tapverse/
 - **Rico Shot**: Ziel mit dem Laser, lass Kugeln abprallen und erledige alle Ninjas mit möglichst wenig Schüssen.
 - **Street Dash**: Renn über drei Spuren, spring, rutsch, hüpf über fahrende Züge und entkomm der Wach-Drohne. Wird immer schneller; mit Jetpack, Sprungstab und Hoverboard.
 - **Kick Flick**: Lenk den Ball mit dem Finger an roten Gegnern vorbei, lass sie umfallen und schieß ein Tor. 60 Level in 6 Welten mit Bossen.
-- **Daumen-Duell**: Daumenhakeln gegen den Bot, zu zweit oder online mit Code gegen einen Freund.
+- **Slam Hop**: Tipp, damit der Basketball hüpft, und dunke ihn von oben in Körbe links und rechts, bevor die Zeit abläuft. Swishes ohne Ring setzen den Ball in Flammen; mit Bronze-Münzen kaufst du 18 Bälle.
 
 Jedes Spiel hat eigene Musik. Sie wird live im Browser erzeugt.
 
@@ -32,7 +32,7 @@ Dann im Browser `http://localhost:5173` öffnen.
 ## Steuerung
 
 - Computer: **Leertaste** (oder Klick), in mehreren Spielen auch **Pfeiltasten** bzw. Maus ziehen, **Escape** = zurück
-- Tablet/Handy: **Tippen**, in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen** (Street Dash: doppelt tippen für das Hoverboard, am Computer Taste H)
+- Tablet/Handy: **Tippen** (auch in Slam Hop), in Spin Drop, Rico Shot und Kick Flick **Ziehen**, in Hop Town und Street Dash **Wischen** (Street Dash: doppelt tippen für das Hoverboard, am Computer Taste H)
 
 ## Online stellen (GitHub Pages)
 

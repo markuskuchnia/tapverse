@@ -278,9 +278,9 @@ export const TRACKS: Record<string, Track> = {
   'dash-2': t('house', 126, 62, dorian, [0, 3, 6, 4], 92),
   'dash-3': t('electro', 132, 57, minor, [0, 5, 6, 4], 93),
 
-  // Daumen-Duell: battle music
-  'thumb-menu': t('chiptune', 128, 62, major, [0, 4, 5, 3], 101),
-  'thumb-battle': t('electro', 140, 55, phrygianDominant, [0, 1, 6, 1], 102),
+  // Slam Hop: laid-back streetball beat in the menu, bouncy party groove on the court
+  'slam-menu': t('lofi', 92, 58, dorian, [0, 3, 4, 3], 121),
+  'slam-play': t('house', 124, 57, minor, [0, 5, 2, 6], 122),
 
   // Kick Flick: one track per world, plus boss music
   'kick-1': t('house', 124, 62, major, [0, 5, 3, 4], 111),

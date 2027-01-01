@@ -41,11 +41,12 @@ export type SfxName =
   | 'slide'
   | 'land'
   | 'powerup'
-  // Daumen-Duell
-  | 'thumb'
-  | 'pin'
+  // Slam Hop (beep = timer running out)
+  | 'rim'
+  | 'board'
+  | 'swish'
+  | 'dunk'
   | 'beep'
-  | 'go'
   // Kick Flick
   | 'kick'
   | 'whistle'

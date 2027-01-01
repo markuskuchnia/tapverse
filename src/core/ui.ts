@@ -302,7 +302,7 @@ export function drawPanel(
 
 /**
  * Every game has its own coins: gold = Pixel Pilot, blue = Sky Stack, pink = Beat Rush,
- * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Daumen-Duell,
+ * orange = Spin Drop, green = Hop Town, red = Rico Shot, silver = Street Dash, bronze = Slam Hop,
  * cyan (türkis) = Kick Flick.
  */
 export type CoinKind = 'gold' | 'blue' | 'pink' | 'orange' | 'green' | 'red' | 'silver' | 'bronze' | 'cyan';
@@ -403,10 +403,20 @@ export function drawCoin(
       ctx.fill();
       break;
     case 'bronze':
-      // a thumbs-up
-      fillRoundRect(ctx, -r * 0.42, -r * 0.05, r * 0.6, r * 0.5, r * 0.12, mark);
-      fillRoundRect(ctx, -r * 0.2, -r * 0.55, r * 0.24, r * 0.6, r * 0.12, mark);
-      fillRoundRect(ctx, r * 0.2, -r * 0.02, r * 0.18, r * 0.46, r * 0.08, mark);
+      // a basketball: ring with its seams
+      ctx.strokeStyle = mark;
+      ctx.lineWidth = r * 0.13;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+      ctx.moveTo(-r * 0.5, 0);
+      ctx.lineTo(r * 0.5, 0);
+      ctx.moveTo(0, -r * 0.5);
+      ctx.lineTo(0, r * 0.5);
+      ctx.moveTo(-r * 0.3, -r * 0.4);
+      ctx.quadraticCurveTo(-r * 0.08, 0, -r * 0.3, r * 0.4);
+      ctx.moveTo(r * 0.3, -r * 0.4);
+      ctx.quadraticCurveTo(r * 0.08, 0, r * 0.3, r * 0.4);
+      ctx.stroke();
       break;
     case 'cyan': {
       // a football: a pentagon with five spokes

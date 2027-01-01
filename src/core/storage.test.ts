@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DASH_CUT_FLAG, DASH_RECORD_CUT, DASH_RESTORE_FLAG, defaultSave, parseSave } from './storage';
+import { DASH_CUT_FLAG, DASH_RECORD_CUT, DASH_RESTORE_FLAG, SLAM_THUMB_FLAG, defaultSave, parseSave } from './storage';
 
 describe('parseSave', () => {
   it('returns defaults for missing or broken data', () => {
@@ -149,5 +149,55 @@ describe('parseSave', () => {
     expect(parseSave(JSON.stringify(fresh)).dash.best).toBe(25_000);
     // a save from before Street Dash existed
     expect(parseSave(JSON.stringify({ pilotCoins: 3 })).dash.best).toBe(0);
+  });
+
+  it('moves the Daumen-Duell coins to Slam Hop once; hand designs are dropped, other games stay', () => {
+    const old = {
+      thumb: { coins: 345, best: 9, level: 3, owned: ['classic', 'tattoo', 'gold'], selected: 'gold', progress: { botLevel: 2 } },
+      kick: { coins: 77, best: 4, level: 8, owned: ['beach'], selected: 'beach', progress: { 'stars-1': 3 } },
+      dash: { coins: 1200, best: 5000, progress: { [DASH_CUT_FLAG]: 1, [DASH_RESTORE_FLAG]: 1 } },
+      pilotCoins: 40,
+      lastGame: 'thumb',
+    };
+    const once = parseSave(JSON.stringify(old));
+    expect(once.slam.coins).toBe(345);
+    expect(once.slam.best).toBe(0);
+    expect(once.slam.owned).toEqual(['classic']);
+    expect(once.slam.selected).toBe('classic');
+    expect(once.slam.progress[SLAM_THUMB_FLAG]).toBe(1);
+    expect(once.lastGame).toBe('slam');
+    expect('thumb' in once).toBe(false);
+    expect(once.kick.coins).toBe(77);
+    expect(once.kick.owned).toEqual(['classic', 'beach']);
+    expect(once.dash.coins).toBe(1200);
+    expect(once.dash.best).toBe(5000);
+    expect(once.pilotCoins).toBe(40);
+    // saved and loaded again: no second transfer, the old key is gone
+    const json = JSON.stringify(once);
+    expect(json).not.toContain('"thumb"');
+    once.slam.coins -= 100;
+    expect(parseSave(JSON.stringify(once)).slam.coins).toBe(245);
+  });
+
+  it('does not transfer twice even if an old thumb key is still stored next to Slam Hop', () => {
+    const both = {
+      slam: { coins: 20, best: 80, owned: ['classic', 'neon'], selected: 'neon', progress: { [SLAM_THUMB_FLAG]: 1, played: 1 } },
+      thumb: { coins: 500 },
+    };
+    const parsed = parseSave(JSON.stringify(both));
+    expect(parsed.slam.coins).toBe(20);
+    expect(parsed.slam.best).toBe(80);
+    expect(parsed.slam.selected).toBe('neon');
+  });
+
+  it('a new device or a save from before the Daumen-Duell has nothing to transfer', () => {
+    const fresh = defaultSave();
+    expect(fresh.slam.coins).toBe(0);
+    expect(fresh.slam.progress[SLAM_THUMB_FLAG]).toBe(1);
+    expect(parseSave(JSON.stringify(fresh)).slam.coins).toBe(0);
+    const older = parseSave(JSON.stringify({ pilotCoins: 3, thumb: 'kaputt' }));
+    expect(older.slam.coins).toBe(0);
+    expect(older.slam.progress[SLAM_THUMB_FLAG]).toBe(1);
+    expect(older.pilotCoins).toBe(3);
   });
 });

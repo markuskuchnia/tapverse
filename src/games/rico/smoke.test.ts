@@ -56,7 +56,7 @@ interface Inside {
 
 function otherCoins(app: AppContext): number {
   const s = app.save;
-  return s.pilotCoins + s.stackCoins + s.beat.coins + s.spin.coins + s.hop.coins + s.dash.coins + s.thumb.coins;
+  return s.pilotCoins + s.stackCoins + s.beat.coins + s.spin.coins + s.hop.coins + s.dash.coins + s.slam.coins;
 }
 
 /** Runs a scene with mouse drags, arrow keys, Space and button taps. */

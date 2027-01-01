@@ -61,7 +61,7 @@ const inside = (s: KickScene): Inside => s as unknown as Inside;
 
 function otherCoins(app: AppContext): number {
   const s = app.save;
-  return s.pilotCoins + s.stackCoins + s.beat.coins + s.spin.coins + s.hop.coins + s.dash.coins + s.thumb.coins + s.rico.coins;
+  return s.pilotCoins + s.stackCoins + s.beat.coins + s.spin.coins + s.hop.coins + s.dash.coins + s.slam.coins + s.rico.coins;
 }
 
 /** Holds the arrow keys like the stored solution and presses Space at the right steps. */

@@ -2,7 +2,7 @@
 
 ## Grundsätze
 
-- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework und ohne eigenen Server. Einzige Laufzeit-Abhängigkeit ist PeerJS für das Online-Daumen-Duell; sie wird erst geladen, wenn man online spielt; das fertige Spiel ist mit allen neun Spielen und der Musik etwa 290 KB groß (gzip), PeerJS kommt bei Bedarf mit 23 KB dazu.
+- **So schlank wie möglich:** Vite, TypeScript und HTML-Canvas, ohne Spiele-Engine, ohne Framework, ohne eigenen Server und ohne Laufzeit-Abhängigkeiten (PeerJS ist mit dem Online-Daumen-Duell entfernt worden). Das fertige Spiel ist mit allen neun Spielen und der Musik etwa 320 KB groß (gzip).
 - **Design „Midnight Aurora":** Menüs haben einen dunklen Nachthimmel mit Polarlicht-Bändern, Glas-Karten und ein leuchtendes Logo. Farben stehen in `THEME` in `core/ui.ts`.
 - **Alles wird gezeichnet:** Auch die Menüs sind Canvas. Damit gibt es nur ein System für Bild und Eingabe.
 - **Logik und Zeichnen sind getrennt:** Die Spielregeln liegen in `logic.ts` als reine Funktionen und haben Tests.
@@ -19,7 +19,7 @@ src/
   core/
     app.ts                Canvas, Skalierung, Spielschleife, Eingabe, Überblendung zwischen Bildschirmen
     scene.ts              Schnittstellen Scene und AppContext
-    storage.ts            Speichern im localStorage, robust gegen kaputte Daten, Umzug von v1
+    storage.ts            Speichern im localStorage, robust gegen kaputte Daten, Umzug von v1, einmaliger Münz-Umzug Daumen-Duell → Slam Hop
     update.ts             Neue Version erkennen (version.json) und auf einem Menü-Bildschirm neu laden
     ui.ts                 Text, Buttons (mit Drück-Animation), Glas-Panels, Leuchten, Münzen, Logo
     particles.ts          Partikel (Funken, Splitter, Spritzer, Glitzer)
@@ -27,7 +27,7 @@ src/
   audio/
     types.ts              Schnittstelle AudioApi, Liste der Sounds, stumme Variante für Tests
     engine.ts             Audio-Graph (Kompressor, Hall, Echo), Musik-Takt, Überblenden, An/Aus
-    music.ts              Musikstile, Tonleitern, 21 Stücke; stepEvents() berechnet die Noten pro Schritt
+    music.ts              Musikstile, Tonleitern, 49 Stücke; stepEvents() berechnet die Noten pro Schritt
     instruments.ts        Synthesizer-Klänge: Kick, Snare, Clap, Hi-Hat, Stimme, Sweep
     sfx.ts                Soundeffekte
   scenes/
@@ -96,11 +96,12 @@ src/
     balls.ts              18 Bälle
     draw/                 Perspektive (view.ts), Böden, Deko, Figuren, Tor, Hintergrund, Farben, Bild-Zwischenspeicher
     hub.ts, levelSelect.ts, shop.ts, scene.ts, preview.ts, card.ts
-  games/thumb/            Daumen-Duell
-    config.ts, logic.ts   Regeln: Schlag, Pin, Gleichzeitig, Druck-Leiste
-    bot.ts                Bot mit drei Stärken
-    net.ts, peer.ts, online.ts  Online: Protokoll (Gastgeber entscheidet), PeerJS-Verbindung, Code-Eingabe
-    hands.ts, arena.ts, hud.ts, skins.ts  Hände, Stadion, Anzeigen, Designs
+  games/slam/             Slam Hop (Basketball, ersetzt seit 2027-01-01 das Daumen-Duell)
+    config.ts, logic.ts   Spielwerte; Ball-Physik (Schwerkraft, Tipp, Ring, Brett, Bumper), Korb nur von oben, Swish, Serie, Feuer, Zeit, Körbe-Erzeugung; ein Lauf ist reine Daten (stepRun)
+    bot.ts                Test-Spieler mit Vorausschau (nur für Tests)
+    balls.ts              18 Bälle: Aussehen, Spur, Swish-Effekt
+    court.ts              4 Plätze (Hintergründe, zwischengespeichert), Korb mit Netz, Bumper, schwebende Münzen
+    preview.ts            Demo-Schleife (echte Physik mit 2 Tipps) für Kachel und Startseite
     hub.ts, shop.ts, scene.ts, card.ts
   games/types.ts          GameCard: wie ein Spiel auf der Startseite erscheint
   games/registry.ts       Liste aller Spiele
@@ -110,7 +111,7 @@ src/
 - `App` hält genau eine aktive `Scene` und ruft pro Takt `update(dt)` auf, pro Bild `render(ctx)`.
 - Eingaben gehen an die Scene. Die Leertaste löst `onAction()` aus, beim Loslassen `onRelease()`. Ein Pointer-Ereignis kommt als `onPointerDown(x, y)` in Spielkoordinaten an; trifft es keinen Button, gilt es als Aktion. Ziehen und Loslassen kommen als `onPointerMove` und `onPointerUp` (für Halten, Drehen und Wischen). Pfeiltasten und W/A/S/D kommen als `onKey(richtung, gedrückt)`. Andere Tasten (ohne Wiederholung und ohne Strg/Alt/Cmd) kommen als `onKeyCode(code)`, z. B. `'KeyH'` für das Hoverboard in Street Dash. Escape löst `onBack()` aus.
 - **Spiele-Verzeichnis:** Jedes Spiel exportiert in `card.ts` eine `GameCard` (Name, Farbe, Münzsorte, Rekordtext, Mini-Vorschau, Startseite). `games/registry.ts` listet alle Spiele; die Startseite baut sich daraus. Ein neues Spiel braucht nur einen eigenen Ordner und einen Eintrag dort.
-- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`, `'extra:hoverboard'`). Einmalige Umzüge laufen beim Laden über eine Marke in `progress` (Street Dash: `record-cut-v6` hat den alten Rekord einmal um 20.000 gekürzt, `record-restore-v7` gibt sie einmal zurück). Zähler, die keine Dinge sind, stehen ebenfalls in `progress`: Street Dash speichert dort den Hoverboard-Vorrat (`hoverboards`); wer das alte `extra:hoverboard` besitzt, bekommt beim ersten Öffnen von Startseite, Shop oder Lauf einmal 3 Boards (Marke `hoverboards-comp`, Code in `dash/extras.ts`, nicht in `storage.ts`).
+- **Spielstand der neueren Spiele:** Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Slam Hop und Kick Flick speichern in je einem `GameSave` (`coins`, `best`, `level`, `owned`, `selected`, `progress`, `picks`). So braucht ein neues Spiel keine Änderung an `storage.ts`. `picks` hält weitere Auswahlen neben `selected`, z. B. `{ drone: 'classic', pet: 'none' }`; Dinge dieser Kategorien stehen mit Präfix in `owned` (`'drone:shark'`, `'pet:kitten'`, `'extra:hoverboard'`). Einmalige Umzüge laufen beim Laden über eine Marke in `progress` (Street Dash: `record-cut-v6` hat den alten Rekord einmal um 20.000 gekürzt, `record-restore-v7` gibt sie einmal zurück). Zähler, die keine Dinge sind, stehen ebenfalls in `progress`: Street Dash speichert dort den Hoverboard-Vorrat (`hoverboards`); wer das alte `extra:hoverboard` besitzt, bekommt beim ersten Öffnen von Startseite, Shop oder Lauf einmal 3 Boards (Marke `hoverboards-comp`, Code in `dash/extras.ts`, nicht in `storage.ts`). Slam Hop (`save.slam`) hat das Daumen-Duell (`save.thumb`) ersetzt: Beim Laden werden die Bronze-Münzen aus `thumb` einmal zu `slam.coins` addiert (Marke `thumb-coins` in `slam.progress`, neue Spielstände haben sie schon), die Hand-Designs entfallen. `thumb` wird nicht mehr geschrieben und verschwindet mit dem nächsten Speichern; ein gespeichertes `lastGame: 'thumb'` wird zu `'slam'`.
 - Scenes kennen die App nur über `AppContext` (Spielstand, Speichern, Audio, Scene wechseln). Darum laufen sie auch in Tests ohne Browser; dort gibt es statt Audio die stumme Variante `silentAudio`.
 
 ## Audio
@@ -140,7 +141,9 @@ src/
 - `dash/abilities.test.ts`: Superkräfte lösen zur richtigen Zeit aus, Punkte-Boost ändert nie die Münzen, Extra-Leben rettet vor Crash und Drohne
 - `dash/boards.test.ts`: Hoverboard-Designs ohne Hoverboard kaufbar, Preise steigend bis 400.000, Wahl bleibt gespeichert
 - `dash/extras.test.ts`: Hoverboards kaufen (800 je Stück), verbrauchen, einmaliger Ausgleich von 3 Boards, Vorrat übersteht Speichern und Laden
-- `thumb/net.test.ts`: Online-Protokoll mit einem nachgebauten Netz (Tests gehen nie ins echte Internet)
+- `slam/logic.test.ts`: Sprung und Schwerkraft, Seitenwechsel am Rand, Brett, Ring (auch Rollen), Bumper, Münzen, Korb nur von oben (nicht von unten durch), Swish gegen Ring-Treffer, Serie und Feuer, Zeit und Auffüllen, faire Körbe (Höhe, Öffnung, Hindernisse erst später und nie am Korb)
+- `slam/playability.test.ts`: ein Test-Spieler mit Vorausschau schafft die erste Minute ohne Zeitablauf (mindestens 25 Körbe) und spätere Stufen (ab 30, 60, 90 Körben); ein einfacher Spieler ohne Vorausschau trifft auch
+- `storage.test.ts`: dazu der einmalige Münz-Umzug vom Daumen-Duell zu Slam Hop
 - je Spiel ein `smoke.test.ts` im eigenen Ordner
 - `smoke.test.ts`: lässt alle Bildschirme, Blöcke, Figuren und Landschaften mit einem Fake-Canvas laufen. Prüft auch, dass jeder Shop nur die eigene Münzsorte ausgibt.
 

@@ -1,17 +1,17 @@
 # Tapverse – Anforderungen
 
-Stand: 2026-12-24, Version 4
+Stand: 2027-01-01, Version 5
 
-Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt allein, im Daumen-Duell auch zu zweit oder online gegen einen Freund.
+Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt allein. (Version 5: Slam Hop ersetzt das Daumen-Duell, das man zu zweit und online spielen konnte.)
 
 ## Allgemein
 
 - **Gerätewahl bei jedem Start:** „Computer" oder „Tablet / Handy". Die letzte Wahl ist markiert. Wer die Leertaste drückt, wählt „Computer".
 - **Startseite:** Design „Midnight Aurora" (dunkler Nachthimmel, Polarlicht in Türkis, Blau und Limette, Glas-Karten, kein Lila). Alle neun Spiele als Kacheln in einem 3×3-Raster, mit animierter Vorschau, Rekord und Münzen. Das zuletzt gespielte Spiel leuchtet, die Leertaste startet es. Neue Spiele tragen ein „NEU"-Schild.
-- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Menüs bedient man per Klick oder Touch. Escape führt zurück.
+- **Steuerung:** Sky Stack und Pixel Pilot haben genau eine Aktion: am Computer die Leertaste, auf dem Tablet ein Tipp. Slam Hop ebenfalls (Tipp = hüpfen). Die neueren Spiele nutzen zusätzlich Halten (Beat Rush), Ziehen (Spin Drop, Rico Shot) und Wischen oder Pfeiltasten (Hop Town, Street Dash). Menüs bedient man per Klick oder Touch. Escape führt zurück.
 - **Hochformat** mit fester Spielfläche (450 × 800). Sie wird auf jeden Bildschirm skaliert und nutzt die volle Pixeldichte (scharf auf Retina-Bildschirmen).
 - **Speichern:** Rekorde, Münzen, Käufe und Auswahl liegen im Browser (localStorage). Sie gelten **pro Gerät**.
-- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Daumen-Duell bronze, Kick Flick türkis. Münzen aus Version 1 wurden zu Goldmünzen.
+- **Getrennte Münzen:** Jedes Spiel hat seine eigene Münzsorte und seinen eigenen Shop: Sky Stack blau, Pixel Pilot gold, Beat Rush pink, Spin Drop orange, Hop Town grün, Rico Shot rot, Street Dash silber, Slam Hop bronze (übernommen vom Daumen-Duell, jetzt mit Basketball-Zeichen), Kick Flick türkis. Münzen aus Version 1 wurden zu Goldmünzen.
 - **Eigene Ideen:** Die neuen Spiele sind von bekannten Spielarten inspiriert, aber Namen, Figuren, Level, Grafik und Musik sind eigene Erfindungen.
 - **Musik und Sound (neu in v2):** Jede Landschaft und jede Höhenzone hat eigene Musik, dazu Soundeffekte. Musik und Sound lassen sich getrennt aus- und einschalten (🎵 und 🔊). Die Einstellung wird gespeichert.
 - Alle Texte auf Deutsch.
@@ -20,7 +20,7 @@ Tapverse ist eine Spieleseite für den Browser mit neun Spielen. Man spielt alle
 
 - Die Musik ist modern (Lo-Fi, House, Synthwave, Chiptune, Drum & Bass, Ambient, Trap, Weltmusik), nicht klassisch.
 - Sie entsteht **live im Browser** (Web Audio) und nicht aus Musikdateien. Darum gibt es keine Lizenzfragen und das Spiel lädt schnell.
-- 49 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für das Daumen-Duell. Beim Wechsel wird übergeblendet.
+- 49 Stücke: eines für die Menüs, je zehn für Sky Stack und Pixel Pilot, sieben für Kick Flick (eins je Welt plus Boss), sechs für Beat Rush, vier für Spin Drop, je drei für Hop Town, Rico Shot und Street Dash, zwei für Slam Hop (lockerer Lo-Fi-Beat im Menü, Party-House auf dem Platz). Beim Wechsel wird übergeblendet.
 - Browser erlauben Ton erst nach der ersten Eingabe. Die Musik startet deshalb mit dem ersten Klick, Tipp oder Tastendruck.
 
 ## Spiel 1: Sky Stack (Turmbau), Schwierigkeit „normal"
@@ -206,14 +206,41 @@ Shop: 16 Klötzchen-Figuren, von Hoppel dem Hasen (gratis) bis Goldhase.
 - **Pause:** Escape oder ✕ pausiert den Lauf ("Weiter" mit 3-2-1 oder "Lauf beenden").
 - **Fairness:** Ein Test-Bot findet auf vielen Strecken immer einen Weg.
 
-## Spiel 8: Daumen-Duell (zu zweit)
+## Spiel 8: Slam Hop (Basketball, ersetzt seit Version 5 das Daumen-Duell)
 
-- Zwei Hände sind ineinander verhakt. Wer seinen Knopf drückt, schlägt mit dem Daumen zu. Landet dein Daumen, während der andere unten ist, hast du ihn gepinnt: ein Punkt. Wer zuerst 5 hat, gewinnt.
-- Gleichzeitig (innerhalb von 0,07 s) = niemand bekommt einen Punkt. Die Daumen schwanken; ein Pin klappt nur, wenn sie nah beieinander sind.
-- **Druck-Leiste:** Wer zu lange wartet, dessen Daumen zuckt nach 2,5 s von selbst.
-- **Modi:** gegen Bot (Leicht, Mittel, Schwer), zu zweit am selben Gerät (jeder seine Bildschirmhälfte; Leertaste gegen Pfeiltasten), gegen Freund online.
-- **Online:** „Spiel erstellen" zeigt einen 5-stelligen Code, der Freund tippt ihn ein. Die Verbindung vermittelt der kostenlose Dienst PeerJS; danach spielen die Geräte direkt miteinander. Hinweis im Spiel: „Teile den Code nur mit Freunden."
-- **Münzen (bronze)** für Siege, Shop: 16 Hand-Designs.
+- Spielweise inspiriert von bekannten „Tippen und dunken"-Basketballspielen (Wunsch des Spielers); Name, Plätze, Bälle, Grafik und Musik sind eigen. Nur allein spielbar.
+- **Steuerung:** Jeder Tipp (Klick oder Leertaste) lässt den Ball hochspringen und seitwärts zum aktuellen Korb fliegen. Die Schwerkraft zieht ihn nach unten. Wer links oder rechts aus dem Bild fliegt, kommt auf der anderen Seite wieder herein. Oben unter der Anzeige ist eine unsichtbare Decke.
+- **Physik:** Schwerkraft 1900 px/s², ein Tipp setzt den Ball auf 760 px/s nach oben (etwa 150 px Sprunghöhe) und 250 px/s zur Seite des Korbs; seitlich bremst die Luft leicht. Der Ball prallt vom Ring ab, kann auf ihm rollen, prallt vom Brett ab (das Brett reicht 150 px über den Ring, damit zu weite Würfe zurückkommen) und hüpft auf dem Boden.
+- **Körbe:** abwechselnd links und rechts, in wechselnder Höhe. Ein Korb zählt nur, wenn der Ball **von oben** durch den Ring fällt; von unten durch den Ring zählt nie.
+- **Swish:** Ein Korb ohne Ring- und Brett-Berührung. Ein normaler Korb gibt 1 Punkt, ein Swish 1 + Serie (2, 3, 4 … bis 9). Nach **3 Swishes in Folge** steht der Ball **in Flammen**: doppelte Punkte, Flammen, Zeitlupe und Wackeln beim Korb, bis ein Korb mit Ring-Berührung das Feuer löscht.
+- **Zeit:** Die Leiste läuft ab dem ersten Korb. Jeder Korb füllt sie auf 8 s auf, pro Korb 0,05 s weniger, nie unter 5 s (ab 60 Körben); ein Swish gibt 0,6 s extra. Leer = Spielende („Zeit um!"). Die letzten 3 Sekunden piepen.
+- **Schwieriger mit der Zeit, immer fair:** Die Korbhöhen werden bis 40 Körbe extremer (von 430–560 auf 240–640). Ab 12 Körben bewegen sich manche Körbe auf und ab, ab 20 gibt es Bumper in der Mitte (stoßen den Ball weg), ab 25 manche engere Ringe (Öffnung 62 statt 70 px bei 44 px Ball). Tests prüfen, dass Körbe im Bild bleiben, der Ball immer durch passt und Hindernisse nie am Korb stehen; ein Test-Spieler schafft die erste Minute und spätere Stufen.
+- **Plätze:** Dachplatz bei Nacht (ab 0 Körben), Neon-Halle (15), Sonnenstrand (35), Sternen-Arena (60).
+- **Münzen (bronze):** 1 pro Korb, +1 für einen Swish, +1 für einen Swish in Flammen, dazu schwebende Münzen (je 3) in etwa jedem dritten Korb-Weg. Eine Minute Spielen bringt je nach Können etwa 30–100 Münzen. Die Münzen werden am Ende des Laufs gutgeschrieben (auch bei „Beenden" in der Pause).
+- **Umzug:** Die Bronze-Münzen aus dem Daumen-Duell wurden einmalig zu Slam Hop übernommen; gekaufte Hand-Designs gibt es nicht mehr.
+- **Startseite:** Rekord, Demo mit dem gewählten Ball, Ball-Shop, Spielen. **Pause** mit Escape oder II ("Weiter"/"Beenden"); die Zeit steht dann still. Spielende zeigt Punkte, Rekord, Körbe, Swishes, beste Serie und Münzen ("Nochmal"/"Menü").
+- **Ball-Shop (18 Bälle, nur Aussehen):** je teurer, desto mehr Effekt (Leuchten, Spur, bewegte Muster, eigener Swish-Effekt):
+
+| Ball | Preis | Besonderheit |
+|---|---|---|
+| Klassik | 0 | orange mit schwarzen Nähten |
+| Asphalt | 100 | abgewetzt, Staubspur |
+| Kaugummi | 250 | pink, Kaugummiblase, Blasenspur |
+| Melone | 400 | Melonenstreifen, Saftspritzer |
+| Filzball | 600 | neongelb mit weißer Naht |
+| Disko | 850 | Spiegelkacheln, Glitzer |
+| Eiskristall | 1.200 | Eiskristalle, Schneeflocken |
+| Grinsi | 1.600 | Smiley, der blinzelt, Herzen beim Swish |
+| Pixel | 2.000 | 8-Bit-Pixel, Pixelspur |
+| Planet | 2.600 | Kontinente und Ring, Leuchtspur |
+| Lava | 3.300 | glühende Risse, Glut |
+| Neon | 4.200 | Leuchtnähte mit Farbwechsel |
+| Goldstück | 5.200 | Gold mit wanderndem Glanz |
+| Donnerball | 6.500 | Blitze um den Ball, Zickzack-Spur |
+| Galaxie | 8.000 | drehende Sternenspirale |
+| Regenbogen | 10.000 | laufende Regenbogenstreifen, Regenbogenspur |
+| Drachenauge | 12.500 | Schuppen, goldenes Auge schaut in Flugrichtung, Feuerspur |
+| Supernova | 15.000 | glühender Stern mit Strahlenkranz, Sternenschweif, Supernova-Swish |
 
 ## Spiel 9: Kick Flick (Dribbeln und Tore)
 

@@ -184,19 +184,34 @@ export function playSfx(ctx: AudioContext, out: AudioNode, noise: AudioBuffer, n
     case 'powerup':
       arpeggio(ctx, out, t, 440, [0, 4, 7, 12, 16, 19, 24], 0.045, 'square', 0.08);
       break;
-    case 'thumb':
-      sweep(ctx, out, t, 240, 110, 0.07, 'sine', 0.45);
-      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 1200, dur: 0.05, gain: 0.25 });
+    case 'rim': {
+      // a metal clang, brighter for harder hits
+      const p = Math.min(pitch, 5);
+      [620, 937, 1380].forEach((f, i) =>
+        voice(ctx, out, t, f * (1 + p * 0.04), 0.015, { wave: 'triangle', cutoff: 6000, gain: (0.16 + p * 0.02) / (i + 1), release: 0.28 }),
+      );
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 2200, q: 2, dur: 0.04, gain: 0.15 });
       break;
-    case 'pin':
-      sweep(ctx, out, t, 200, 80, 0.15, 'square', 0.15);
-      arpeggio(ctx, out, t + 0.08, 523, [0, 4, 7, 12], 0.06, 'square', 0.1);
+    }
+    case 'board':
+      sweep(ctx, out, t, 180, 90, 0.09, 'sine', 0.4);
+      noiseHit(ctx, out, noise, t, { type: 'bandpass', freq: 700, q: 1.2, dur: 0.07, gain: 0.3 });
+      break;
+    case 'swish': {
+      // net whoosh plus a rising chime for a swish streak
+      const p = Math.min(pitch, 5);
+      noiseHit(ctx, out, noise, t, { type: 'highpass', freq: 2800, dur: 0.22, gain: 0.3 });
+      noiseHit(ctx, out, noise, t + 0.03, { type: 'bandpass', freq: 5200, q: 0.8, dur: 0.16, gain: 0.16 });
+      arpeggio(ctx, out, t + 0.04, 659 * 2 ** ((PENTATONIC[p % 5] + 12 * Math.floor(p / 5)) / 12), [0, 7, 12], 0.05, 'triangle', 0.1);
+      break;
+    }
+    case 'dunk':
+      sweep(ctx, out, t, 150, 60, 0.14, 'sine', 0.5);
+      noiseHit(ctx, out, noise, t, { type: 'lowpass', freq: 900, dur: 0.18, gain: 0.35 });
+      noiseHit(ctx, out, noise, t + 0.02, { type: 'highpass', freq: 3000, dur: 0.14, gain: 0.15 });
       break;
     case 'beep':
       voice(ctx, out, t, 880, 0.1, { wave: 'square', cutoff: 4000, gain: 0.1, release: 0.05 });
-      break;
-    case 'go':
-      voice(ctx, out, t, 1320, 0.25, { wave: 'square', cutoff: 5000, gain: 0.12, release: 0.1 });
       break;
     case 'kick': {
       const p = Math.min(pitch, 10);

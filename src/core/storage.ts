@@ -1,10 +1,10 @@
 export type Device = 'computer' | 'touch';
 
-export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop' | 'rico' | 'dash' | 'thumb' | 'kick';
-export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop', 'rico', 'dash', 'thumb', 'kick'];
+export type GameId = 'stack' | 'pilot' | 'beat' | 'spin' | 'hop' | 'rico' | 'dash' | 'slam' | 'kick';
+export const GAME_IDS: readonly GameId[] = ['stack', 'pilot', 'beat', 'spin', 'hop', 'rico', 'dash', 'slam', 'kick'];
 
 /**
- * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Daumen-Duell, Kick Flick).
+ * Save data of one of the newer games (Beat Rush, Spin Drop, Hop Town, Rico Shot, Street Dash, Slam Hop, Kick Flick).
  * Every game uses the fields it needs and ignores the rest.
  */
 export interface GameSave {
@@ -44,7 +44,7 @@ export interface SaveData {
   hop: GameSave;
   rico: GameSave;
   dash: GameSave;
-  thumb: GameSave;
+  slam: GameSave;
   kick: GameSave;
   /** Game opened last; shown big on the home screen. */
   lastGame: GameId;
@@ -93,6 +93,28 @@ function migrateDash(dash: GameSave): GameSave {
   return dash;
 }
 
+/**
+ * Slam Hop replaced the Daumen-Duell (save key `thumb`). Its bronze coins move over to
+ * Slam Hop once (flag `thumb-coins` in `slam.progress`); the hand designs are dropped.
+ * The `thumb` key is no longer written, so the old save disappears with the next save.
+ */
+export const SLAM_THUMB_FLAG = 'thumb-coins';
+
+function defaultSlamSave(): GameSave {
+  const slam = defaultGameSave();
+  // a new save has no Daumen-Duell coins to take over
+  slam.progress[SLAM_THUMB_FLAG] = 1;
+  return slam;
+}
+
+/** Adds the coins of the old Daumen-Duell save to Slam Hop, once. */
+function migrateSlam(slam: GameSave, oldThumb: unknown): GameSave {
+  if ((slam.progress[SLAM_THUMB_FLAG] ?? 0) >= 1) return slam;
+  slam.coins += parseGameSave(oldThumb).coins;
+  slam.progress[SLAM_THUMB_FLAG] = 1;
+  return slam;
+}
+
 export function defaultSave(): SaveData {
   return {
     device: null,
@@ -110,7 +132,7 @@ export function defaultSave(): SaveData {
     hop: defaultGameSave(),
     rico: defaultGameSave(),
     dash: defaultDashSave(),
-    thumb: defaultGameSave(),
+    slam: defaultSlamSave(),
     kick: defaultGameSave(),
     lastGame: 'beat',
     musicOn: true,
@@ -179,9 +201,10 @@ export function parseSave(raw: string | null): SaveData {
       hop: parseGameSave(o.hop),
       rico: parseGameSave(o.rico),
       dash: migrateDash(parseGameSave(o.dash)),
-      thumb: parseGameSave(o.thumb),
+      slam: migrateSlam(parseGameSave(o.slam), o.thumb),
       kick: parseGameSave(o.kick),
-      lastGame: GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,
+      // the Daumen-Duell's tile now holds Slam Hop
+      lastGame: o.lastGame === 'thumb' ? 'slam' : GAME_IDS.includes(o.lastGame as GameId) ? (o.lastGame as GameId) : fallback.lastGame,
       musicOn: o.musicOn !== false,
       sfxOn: o.sfxOn !== false,
     };
